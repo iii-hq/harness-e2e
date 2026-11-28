@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import hashlib
 import importlib.util
 import json
 import logging
@@ -600,6 +601,42 @@ class TerminalBenchAgentTest(unittest.IsolatedAsyncioTestCase):
             AGENT.IIIHarnessAgent(self.tmp, "claude-x", engine_url="ws://x", namespace="tbench")
         with mock.patch.object(AGENT, "MAGICK", None), self.assertRaisesRegex(ValueError, "ImageMagick"):
             self.agent()
+
+    async def test_stock_edited_sends_the_served_built_in_with_each_edit_applied_once(self):
+        built_in = ("Head. For future/event work,\nobserve it with `harness::observe`; x.\n\n# System rules\nA\n"
+                    "## Observing a function\nobs\n# Executing actions with care\nB\n"
+                    "## Observable functions\nof\n## Code files\nNever use `curl` for HTTP calls, even localhost. C\n"
+                    'If work continues after your reply ("when X happens, tell me") w\n'
+                    "If you spawned children, check: k\n\nIf you end with observers armed, check each one: z\n")
+        self.iii.script["harness::system-prompt::get"] = {"parts": [{"kind": "built_in", "body": built_in}]}
+        agent = await self.ready(prompt="stock-edited")
+        self.assertEqual(self.iii.payloads("harness::system-prompt::get"),
+                         [{"session_id": agent._iii_session_id, "default_only": True}])
+        edited = ("Head.\n\n# System rules\nA\n# Executing actions with care\nB\n## Code files\n"
+                  "Never use `curl` to reach the iii engine or its functions, even on localhost. C\n"
+                  "If you spawned children, check: k\n")
+        payload = agent.send_payload("Fix the regex.", TRIAL, "regex-log")
+        # Only the prompt text changes: the stock note, agent_call and the allow list stay.
+        self.assertEqual(payload["options"], {
+            "functions": {"allow": [agent._fn_id, agent._view_id]}, "max_turns": 1_000_000,
+            "system_prompt": edited, "system_prompt_strategy": "override"})
+        self.assertTrue(payload["message"].startswith("Fix the regex.\n\n"))
+        self.assertIn(f'agent_call with {{"function": "{agent._fn_id}"', payload["message"])
+        self.iii.script["harness::metrics"] = metrics(True)
+        self.iii.script["harness::status"] = status("completed")
+        ctx = context()
+        await agent.run("x", FakeEnv(), ctx)
+        self.assertEqual(ctx.metadata["prompt"], "stock-edited")
+        self.assertEqual(ctx.metadata["system_prompt_sha256"], hashlib.sha256(edited.encode()).hexdigest())
+        # A built-in that lost, doubled or reordered a marker fails setup before any bridge exists.
+        reordered = built_in.replace("## Observable functions\nof\n## Code files\n", "## Code files\n## Observable functions\nof\n")
+        for body in (built_in.replace("## Code files\n", ""), built_in + "## Observing a function\n", reordered):
+            self.iii = FakeIII()
+            self.register_worker.return_value = self.iii
+            self.iii.script["harness::system-prompt::get"] = {"parts": [{"kind": "built_in", "body": body}]}
+            with mock.patch.object(AGENT, "_client", None), self.assertRaisesRegex(ValueError, "copies|before"):
+                await self.ready(prompt="stock-edited")
+            self.assertEqual(self.iii.functions, {})
 
     def test_skill_note_goes_after_the_frontmatter(self):
         note = "\nNOTE\n"

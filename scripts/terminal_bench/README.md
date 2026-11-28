@@ -31,6 +31,7 @@ It never touches the live stack: the agent requires `engine_url` and
 | `--ak engine_url=...` | Required. The isolated engine, `ws://127.0.0.1:49634`. |
 | `--ak namespace=...` | Required. `tbench`. |
 | `--ak prompt=stock` | Default. The harness's own system prompt and default `agent_call` exposure; the task message names the bridge function, as the Kanban family does. |
+| `--ak prompt=stock-edited` | The stock prompt with `STOCK_CUTS` and `STOCK_SWAPS` applied, sent with `system_prompt_strategy: override` and otherwise run as `stock`: the `harness::observe` guidance, which the run denies, is gone (the opening sentence, the observing sections and two checklist items), and the curl ban covers only the iii engine. Setup fails when a marker is not in the engine's built-in exactly once. |
 | `--ak prompt=override` | A short Terminal-Bench system prompt (`system_prompt_strategy: override`) and `native` exposure, so the bridge is a real tool. |
 | `--ak max_turns=1000000` | Generate steps per turn. The default leaves Harbor's task timeout as the only limit, as for terminus-2. A turn that runs out is graded as it stands. |
 | `--ak thinking_level=<level>` | Router thinking level: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`. Without it the provider's default applies (`minimal` for anthropic, openai and openai-codex; GPT-6.x sends that as effort `low`, 6 Sol and 6 Luna as `none`) and the metadata records `provider default`. `xhigh` is the ceiling; `max` is rejected. A published number names its level. |
