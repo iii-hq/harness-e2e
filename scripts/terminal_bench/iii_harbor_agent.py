@@ -11,7 +11,7 @@ Harbor's AgentContext from `harness::metrics`.
     PYTHONPATH=scripts/terminal_bench harbor run -d terminal-bench@2.0 \
       -a iii_harbor_agent:IIIHarnessAgent -m anthropic/<router catalog id> \
       --ak engine_url=ws://127.0.0.1:49634 --ak namespace=tbench [--ak prompt=stock-edited|override] \
-      [--ak builtins=observe|none]
+      [--ak builtins=observe|none] [--ak note=stock|network]
 """
 import asyncio
 import base64
@@ -120,6 +120,14 @@ STOCK_NOTE = (
     '{{"function": "{fn}", "description": "Inspect the task", "payload": {{"command": "pwd"}}}}. '
     "{desc}\n\nTo look at an image file in the container, call {view} the same way, with the "
     'payload {{"path": "<image file>"}}. {view_desc}')
+# note=network: STOCK_NOTE with its first sentence swapped for one that matches what Codex is told
+# about the network and says the trial ends with the turn; the rest stays byte for byte.
+STOCK_SENTENCE = "The task's machine is an isolated Linux container, not your host."
+NETWORK_SENTENCE = ("The task's machine is a Linux container, not your host. Network access is enabled. "
+                    "When your turn ends, the trial ends and the container is graded, so finish and verify "
+                    "the task before you reply.")
+assert STOCK_NOTE.count(STOCK_SENTENCE) == 1
+NETWORK_NOTE = STOCK_NOTE.replace(STOCK_SENTENCE, NETWORK_SENTENCE)
 # prompt=stock-edited: the stock built-in without its harness::observe guidance, which this run
 # denies, and with the curl ban narrowed to the iii engine. A cut removes start up to stop (kept;
 # None is the end of the text); a swap replaces old with new. Every marker must occur exactly once
@@ -377,7 +385,7 @@ class IIIHarnessAgent(BaseAgent):
     capabilities = AgentCapabilities(skills=True, mcp_servers=True)
 
     def __init__(self, logs_dir, model_name=None, *, engine_url=None, namespace=None,
-                 prompt="stock", builtins="observe", max_turns=1_000_000, thinking_level=None, **kwargs):
+                 prompt="stock", builtins="observe", note="stock", max_turns=1_000_000, thinking_level=None, **kwargs):
         super().__init__(logs_dir, model_name, **kwargs)
         # Never fall back to III_URL: that is the live stack.
         if not engine_url or not namespace:
@@ -388,6 +396,10 @@ class IIIHarnessAgent(BaseAgent):
             raise ValueError(f"--ak builtins must be observe or none, not {builtins!r}")
         if prompt == "stock-edited" and builtins != "none":
             raise ValueError("--ak prompt=stock-edited cuts the harness::observe guidance; use builtins=none")
+        if note not in ("stock", "network"):
+            raise ValueError(f"--ak note must be stock or network, not {note!r}")
+        if note == "network" and prompt == "override":
+            raise ValueError("--ak note=network edits the stock note, which prompt=override does not send")
         if thinking_level not in (None, "off", "minimal", "low", "medium", "high", "xhigh"):
             raise ValueError("--ak thinking_level must be off|minimal|low|medium|high|xhigh "
                              "(xhigh is the ceiling; there is no max)")
@@ -398,7 +410,7 @@ class IIIHarnessAgent(BaseAgent):
             raise ValueError("view_image needs ImageMagick 7 (magick) on the host")
         self._engine_url, self._namespace = engine_url, namespace
         self._prompt, self._max_turns, self._thinking_level = prompt, max_turns, thinking_level
-        self._builtins = builtins
+        self._builtins, self._note = builtins, note
         self._builtins_used = None
         self._system_prompt = TB_SYSTEM_PROMPT if prompt == "override" else None
         self._hex = uuid.uuid4().hex[:12]
@@ -673,7 +685,7 @@ class IIIHarnessAgent(BaseAgent):
             options.update(system_prompt=TB_SYSTEM_PROMPT, system_prompt_strategy="override")
             message = instruction
         else:
-            message = instruction + STOCK_NOTE.format(
+            message = instruction + (NETWORK_NOTE if self._note == "network" else STOCK_NOTE).format(
                 fn=self._fn_id, desc=EXEC_DESCRIPTION, view=self._view_id, view_desc=VIEW_DESCRIPTION)
             if self._system_prompt:
                 options.update(system_prompt=self._system_prompt, system_prompt_strategy="override")
@@ -807,7 +819,7 @@ class IIIHarnessAgent(BaseAgent):
                 **{k: t.get(k) for k in ("turns", "sessions", "function_calls", "function_call_errors",
                                          "reasoning_tokens", "cache_write_tokens", "unreported_generations")},
                 "bridge_calls": self._n, "cancelled_by_harbor": self._cancelled, "prompt": self._prompt,
-                "builtins": self._builtins, "builtins_used": self._builtins_used, "observers_removed": removed,
+                "builtins": self._builtins, "note": self._note, "builtins_used": self._builtins_used, "observers_removed": removed,
                 "provider": self._provider, "model": self._model, "max_turns": self._max_turns,
                 "thinking_level": self._thinking_level or "provider default",
                 "system_prompt_sha256": hashlib.sha256(self._system_prompt.encode()).hexdigest()
