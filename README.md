@@ -1019,6 +1019,9 @@ figure and verdict is the runner's. Read it this way:
   with no vector when setup stopped waiting. A memory-consolidate that reads
   vector coverage defers its semantic tier then; an older one judges without
   them. The report does not read that count.
+  The report counts a pass's notes; the run's `memory_evaluation.json` keeps
+  their text, in order, as `consolidation_notes` (absent when the pass wrote
+  none).
 - One line per model says, per arm, how many of the twelve values of
   `memory_precise_long_message` its runs' banks kept word for word, how many
   after consolidation on the memory-consolidated arm, and how many extraction
