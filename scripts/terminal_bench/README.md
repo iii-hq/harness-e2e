@@ -12,11 +12,15 @@ Terminal-Bench leaderboard. For each trial the agent:
    `workspace::t<12 hex>::view_image` shows the model an image file from it;
 3. loads the task's skills into iii-directory and connects its MCP servers
    through mcp-client, when the task declares them (below);
-4. calls `harness::send` with only those functions allowed;
+4. calls `harness::send` with only those functions allowed, plus four wake
+   builtins (`harness::observe`, `harness::unobserve`, `harness::on-timer`,
+   `harness::observers::list`) unless `builtins=none`;
 5. polls `harness::metrics` and `harness::status` every 5 s until the session
-   tree is done, filling Harbor's token and cost counters as it goes;
-6. on a Harbor timeout, calls `harness::stop`, collects the final state and
-   unregisters the functions, skills and MCP servers. Harbor then grades the
+   tree is done and no armed timer would wake it, filling Harbor's token and
+   cost counters as it goes;
+6. calls `harness::teardown` on the session tree; on a Harbor timeout it then
+   calls `harness::stop`. It collects the final state and unregisters the
+   functions, skills and MCP servers. Harbor then grades the
    container as it is.
 
 It never touches the live stack: the agent requires `engine_url` and
@@ -31,7 +35,9 @@ It never touches the live stack: the agent requires `engine_url` and
 | `--ak engine_url=...` | Required. The isolated engine, `ws://127.0.0.1:49634`. |
 | `--ak namespace=...` | Required. `tbench`. |
 | `--ak prompt=stock` | Default. The harness's own system prompt and default `agent_call` exposure; the task message names the bridge function, as the Kanban family does. |
+| `--ak prompt=stock-edited` | The stock prompt with `STOCK_CUTS` and `STOCK_SWAPS` applied, sent with `system_prompt_strategy: override` and otherwise run as `stock`: the `harness::observe` guidance, which the run denies, is gone (the opening sentence, the observing sections and two checklist items), and the curl ban covers only the iii engine. Setup fails when a marker is not in the engine's built-in exactly once. Needs `builtins=none`: with observe allowed, the cut would hide a tool the model has. |
 | `--ak prompt=override` | A short Terminal-Bench system prompt (`system_prompt_strategy: override`) and `native` exposure, so the bridge is a real tool. |
+| `--ak builtins=observe` | Default. Also allows `harness::observe`, `harness::unobserve`, `harness::on-timer` and `harness::observers::list` (see Observers and timers), and the task message ends with `OBSERVE_NOTE` on how to wait on a timer. `builtins=none` sends the earlier allow list and message byte for byte; the frozen configs `h2h-ci.yaml`, `h2h-ic.yaml` and `prompt-ab.yaml` set it. Harbor writes the kwarg into each trial's `config.json`. |
 | `--ak max_turns=1000000` | Generate steps per turn. The default leaves Harbor's task timeout as the only limit, as for terminus-2. A turn that runs out is graded as it stands. |
 | `--ak thinking_level=<level>` | Router thinking level: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`. Without it the provider's default applies (`minimal` for anthropic, openai and openai-codex; GPT-6.x sends that as effort `low`, 6 Sol and 6 Luna as `none`) and the metadata records `provider default`. `xhigh` is the ceiling; `max` is rejected. A published number names its level. |
 
@@ -41,6 +47,55 @@ keeps the first and last 20 KB, about where Codex CLI's default 10000-token cut 
 killed: the result carries its output so far, its `pid` and `log_path`. The
 command leads its own process group, so `kill -- -PID` ends its whole tree, and
 it keeps the default SIGINT handling.
+
+### Observers and timers
+
+The stock prompt tells the model to observe future work instead of polling.
+Nothing in the container emits iii events, so the useful wake source is
+`harness::on-timer`: the model arms a timer with `harness::observe` and ends its
+turn. The harness reports the root as parked (`expects_wake`), and the adapter
+keeps waiting. A wake injects a new turn with the same model, policy and a fresh
+`max_turns` budget. The trial ends when the tree is complete and nothing would
+wake it. The bridge counters, `harness::metrics` totals and the transcript cover
+every wake turn; `status.json` is the last one.
+
+Observer targets are checked against the trial's allow list when they are
+created and again on delivery, and they may not target `harness::*`, so a
+delivery calls nothing the model could not call. Sources are checked only
+against the allow list too (see the last limit below). Everything else in `harness::*` stays denied:
+`harness::ask` (no human), the functions that take any session id (`send`,
+`stop`, `status`, `metrics`...), `spawn` (a child can switch model), the ones
+that write host or console data, `teardown`, and every event source. `coder::*`,
+shell and worker functions stay off.
+
+Limits:
+
+- Harbor's agent timeout is the only budget. A timer that outlasts it ends the
+  trial as `AgentTimeoutError`, graded with a valid reward, like a long turn.
+  Timers can be up to 7 days away.
+- A binding that targets the exec bridge, or one with `once: false`, does not
+  park the session: the trial can end before it fires.
+- At trial end `harness::teardown` removes every binding and validator in the
+  tree without a wake notice (`observers_removed` in the metadata, summed over
+  calls). A cancelled trial then gets `harness::stop`, and teardown runs again
+  on each poll until the tree is complete, so an observer the stopped turn armed
+  after the first teardown goes too. A delivery claimed just before teardown
+  can still start a turn: when the tree is incomplete after teardown, the trial
+  takes the same `harness::stop` path as a cancelled one.
+- A direct `agent_call` of `harness::on-timer` with a chosen `scheduled_at`
+  fires the observers armed for that exact millisecond in any session. It
+  touches no host or container; the fix belongs in the harness's
+  `agent_call_forbidden` list.
+- An observer receives every call of its source, other sessions' included. The
+  bridge, `view_image` and `mcp::t<hex>-...::*` ids are per trial, but
+  `directory::skills::get` (skills tasks) and possibly `engine::functions::info`
+  (MCP tasks) are shared by every concurrent trial on the engine. Observing one
+  shows this session the other trials' calls, and their payloads become its
+  wake turns. The adapter cannot deny a source it allows to call; the fix
+  belongs in the harness, which drops deliveries of calls it made itself in
+  harness/#1968. Until the stack runs that harness, a skills task, or an MCP task
+  outside `prompt=override`, sends `builtins=none` whatever the kwarg says;
+  `builtins_used` in the metadata records what was sent.
 
 `view_image {path}` is Codex CLI 0.170.0's `view_image`: a path only, no crop
 or detail argument. It reads the file with `base64` in the container and
@@ -119,7 +174,7 @@ In `jobs/<job>/<trial>/agent/`: `iii-send.json` (request and response, written a
 `system-prompt.json`, `exec.jsonl` (one line per bridge call), `metrics.json`,
 `status.json` and `transcript.json`. `result.json` holds the usage and
 `agent_result.metadata` (harness session id, status, stop reason, failure,
-function calls, prompt mode, thinking level, and from the transcript `models_seen`,
+function calls, prompt mode, builtins mode, `observers_removed`, thinking level, and from the transcript `models_seen`,
 `generations`, `reasoning_generations` and `first_model_response`, plus the
 `base_tools` probe and `packages_installed`). A generation is an assistant
 message with content or output tokens: harness 1.10 appends an empty assistant
@@ -306,7 +361,9 @@ execs. Gate before going on; look in `jobs/smoke-regex-log/<trial>/`:
   no pricing for the model, as for every GPT-6.x on both OpenAI providers).
 - `agent/metrics.json`: `totals.function_calls > 0`.
 - `agent/system-prompt.json`: the `runtime` part lists only the
-  `workspace::t<hex>::exec` and `::view_image` ids and has no working-directory or `Co-authored-by`
+  `workspace::t<hex>::exec` and `::view_image` ids, plus `harness::observe`,
+  `harness::unobserve`, `harness::on-timer` and `harness::observers::list`
+  unless `builtins=none`, and has no working-directory or `Co-authored-by`
   line. With `prompt=override` the `built_in` part is the Terminal-Bench
   prompt. Note any `skills` or `injected` part.
 - `agent/exec.jsonl`: the commands ran in the container.
@@ -335,7 +392,7 @@ leaderboard rows recomputed on those same 63 tasks, not the published
 
 Pin exact worker versions in `worker-compose.yaml`, and keep
 `worker-compose.lock` and the dataset digest with the job. Publish the mean
-with its confidence interval, the prompt mode, the thinking level and Harbor's
+with its confidence interval, the prompt mode, the builtins mode, the thinking level and Harbor's
 `exception_stats`.
 
 ```bash
@@ -364,7 +421,7 @@ windows, host load and model drift. Only the harness differs.
 
 | Arm | What runs |
 |---|---|
-| `iii` | iii loop + stock prompt + provider, bash-only bridge. Harness 1.10.0, llm-router 1.5.7 and provider-openai-codex 0.5.6 on the isolated stack, `prompt=stock`, `thinking_level=xhigh`, model `openai-codex/codex/gpt-6.2-sol`. Every stock tool is denied and the model gets only the bridge, so a result is about this setup, not about iii's own tool surface. |
+| `iii` | iii loop + stock prompt + provider, bash-only bridge. Harness 1.10.0, llm-router 1.5.7 and provider-openai-codex 0.5.6 on the isolated stack, `prompt=stock`, `thinking_level=xhigh`, model `openai-codex/codex/gpt-6.2-sol`. `builtins=none`: every stock tool is denied and the model gets only the bridge, so a result is about this setup, not about iii's own tool surface. |
 | `codex` | Harbor's built-in `codex` agent: Codex CLI 0.170.0 inside the task container with its own prompt and tools, `reasoning_effort=xhigh`, `web_search=disabled`, `config={features: {apps: false}}`, model `openai/gpt-6.2-sol`. |
 
 `apps: false` matters: without it Codex loads the ChatGPT connectors of the login

@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import hashlib
 import importlib.util
 import json
 import logging
@@ -105,6 +106,7 @@ class FakeIII:
         self.script = {
             "engine::functions::info": {}, "harness::send": {"accepted": True, "session_id": "x", "turn_id": "t1"},
             "harness::system-prompt::get": {"parts": []}, "harness::stop": {"stopping": True},
+            "harness::teardown": {"removed": 0},
             "session::messages": {"messages": [{"role": "user"}], "next_cursor": None}}
         self.calls, self.unregistered, self.functions, self.state = [], [], {}, "connected"
 
@@ -313,6 +315,8 @@ class TerminalBenchAgentTest(unittest.IsolatedAsyncioTestCase):
         lean = [p for p in self.iii.payloads("harness::status") if not p.get("verbose")]
         self.assertEqual(len(lean), 3)
         self.assertEqual(self.iii.payloads("harness::stop"), [])
+        # A finished tree still gets a teardown: standing bindings must not pile up on the engine.
+        self.assertEqual(self.iii.payloads("harness::teardown"), [{"root_session_id": agent._iii_session_id}])
         self.assertEqual(self.iii.unregistered, [agent._fn_id, agent._view_id])
         self.assertTrue(all(p["omit_traces"] for p in self.iii.payloads("harness::metrics")))
         send = self.iii.payloads("harness::send")[0]
@@ -323,6 +327,7 @@ class TerminalBenchAgentTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ctx.metadata["status"], "completed")
         self.assertFalse(ctx.metadata["cancelled_by_harbor"])
         self.assertEqual(ctx.metadata["thinking_level"], "provider default")
+        self.assertEqual((ctx.metadata["builtins"], ctx.metadata["observers_removed"]), ("observe", 0))
         self.assertEqual({k: ctx.metadata[k] for k in (
             "models_seen", "generations", "reasoning_generations", "first_model_response")},
             {"models_seen": ["codex/gpt-6.2-sol"], "generations": 3, "reasoning_generations": 2,
@@ -379,6 +384,10 @@ class TerminalBenchAgentTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.iii.payloads("harness::stop"),
                          [{"session_id": agent._iii_session_id, "quiet_deadlines": True}])
         stop_at = next(i for i, (f, _) in enumerate(self.iii.calls) if f == "harness::stop")
+        tears = [i for i, (f, _) in enumerate(self.iii.calls) if f == "harness::teardown"]
+        self.assertEqual(len(tears), 2)  # before the stop, and again before the first post-stop poll
+        self.assertLess(tears[0], stop_at)
+        self.assertLess(stop_at, tears[1])
         after = [p for f, p in self.iii.calls[stop_at:] if f == "harness::metrics"]
         self.assertEqual(after[-1], {"root_session_id": agent._iii_session_id,
                                      "omit_context": False, "omit_traces": True})
@@ -387,6 +396,63 @@ class TerminalBenchAgentTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(ctx.metadata["cancelled_by_harbor"])
         self.assertEqual(ctx.n_output_tokens, 20)
         self.assertTrue((agent.logs_dir / "transcript.json").exists())
+
+    async def test_harbor_cancellation_while_parked_on_a_timer_tears_down_before_the_stop(self):
+        agent = await self.ready()
+        # The turn ended with a timer armed: the root stays parked until teardown removes it.
+        self.iii.script["harness::status"] = status("completed", wake=True)
+        self.iii.script["harness::metrics"] = lambda _: metrics(bool(self.iii.payloads("harness::teardown")))
+        self.iii.script["harness::teardown"] = [{"removed": 1}, {"removed": 0}]
+        ctx = context()
+        with self.assertRaises(asyncio.TimeoutError):
+            await asyncio.wait_for(agent.run("Fix the regex.", FakeEnv(), ctx), 0.2)
+        order = [f for f, _ in self.iii.calls if f in ("harness::teardown", "harness::stop")]
+        self.assertEqual(order, ["harness::teardown", "harness::stop", "harness::teardown"])
+        self.assertEqual(ctx.metadata["observers_removed"], 1)
+        self.assertTrue(ctx.metadata["cancelled_by_harbor"])
+        self.assertEqual(self.iii.unregistered, [agent._fn_id, agent._view_id])
+
+    async def test_an_observer_armed_after_the_first_teardown_is_removed_by_the_next(self):
+        agent = await self.ready()
+        self.iii.script["harness::status"] = status("running")
+        # The running turn's harness::observe lands after the first teardown: only a later
+        # teardown removes it, and the tree is complete only after that.
+        armed = {"n": 0}
+
+        def teardown(_):
+            removed = armed["n"]
+            armed["n"] = 1 if not self.iii.payloads("harness::stop") else 0
+            return {"removed": removed}
+        self.iii.script["harness::teardown"] = teardown
+        self.iii.script["harness::metrics"] = lambda _: metrics(
+            bool(self.iii.payloads("harness::stop")) and armed["n"] == 0)
+        ctx = context()
+        with self.assertRaises(asyncio.TimeoutError):
+            await asyncio.wait_for(agent.run("Fix the regex.", FakeEnv(), ctx), 0.2)
+        self.assertEqual(len(self.iii.payloads("harness::teardown")), 2)
+        self.assertEqual(ctx.metadata["observers_removed"], 1)
+        self.assertTrue((agent.logs_dir / "metrics.json").exists())
+
+    async def test_a_failed_teardown_on_a_finished_tree_is_retried_once(self):
+        agent = await self.ready()
+        self.iii.script.update({"harness::metrics": metrics(True), "harness::status": status("completed"),
+                                "harness::teardown": [RuntimeError("engine hiccup"), {"removed": 2}]})
+        ctx = context()
+        await agent.run("x", FakeEnv(), ctx)
+        self.assertEqual(len(self.iii.payloads("harness::teardown")), 2)
+        self.assertEqual(ctx.metadata["observers_removed"], 2)
+        self.assertEqual(self.iii.payloads("harness::stop"), [])
+
+    async def test_a_wake_that_starts_during_teardown_on_a_finished_tree_is_stopped(self):
+        agent = await self.ready()
+        # Complete while waiting; a timer delivery claimed just before teardown reopens the tree.
+        self.iii.script.update({"harness::status": status("completed"), "harness::teardown": {"removed": 1},
+                                "harness::metrics": lambda _: metrics(
+                                    not self.iii.payloads("harness::teardown") or bool(self.iii.payloads("harness::stop")))})
+        ctx = context()
+        await agent.run("x", FakeEnv(), ctx)
+        order = [f for f, _ in self.iii.calls if f in ("harness::teardown", "harness::stop")]
+        self.assertEqual(order, ["harness::teardown", "harness::stop", "harness::teardown"])
 
     async def test_idempotency_key_differs_between_two_instances_of_one_trial(self):
         first, second = self.agent(), self.agent()
@@ -580,19 +646,29 @@ class TerminalBenchAgentTest(unittest.IsolatedAsyncioTestCase):
             "kind": "e2e", "title": "Harness E2E: regex-log",
             "metadata": {"e2e_run_id": TRIAL, "e2e_scenario": "regex-log", "e2e_execution_kind": "harbor"}})
         self.assertEqual((payload["provider"], payload["model"]), ("anthropic", "claude-x"))
-        self.assertEqual(payload["options"], {"functions": {"allow": [stock._fn_id, stock._view_id]},
+        self.assertEqual(payload["options"], {"functions": {"allow": [stock._fn_id, stock._view_id, *AGENT.BUILTINS]},
                                               "max_turns": 1_000_000})
+        self.assertTrue(payload["message"].endswith(AGENT.OBSERVE_NOTE))
         self.assertTrue(payload["message"].startswith("Fix the regex.\n\n"))
         self.assertIn(f'agent_call with {{"function": "{stock._fn_id}"', payload["message"])
         self.assertIn(f'call {stock._view_id} the same way, with the payload {{"path": ', payload["message"])
         override = self.agent(prompt="override", thinking_level="high", max_turns=200)
         payload = override.send_payload("Fix the regex.", TRIAL, "regex-log")
-        self.assertEqual(payload["message"], "Fix the regex.")
+        self.assertEqual(payload["message"], "Fix the regex." + AGENT.OBSERVE_NOTE)
         self.assertEqual(payload["options"], {
-            "functions": {"allow": [override._fn_id, override._view_id], "expose": "native"}, "max_turns": 200,
+            "functions": {"allow": [override._fn_id, override._view_id, *AGENT.BUILTINS], "expose": "native"},
+            "max_turns": 200,
             "system_prompt": AGENT.TB_SYSTEM_PROMPT, "system_prompt_strategy": "override",
             "thinking_level": "high"})
-        for kwargs in ({"prompt": "terminus"}, {"engine_url": None}, {"namespace": ""}, {"thinking_level": "max"}):
+        # builtins=none: the allow list and the message from before the wake builtins.
+        for prompt in ("stock", "override"):
+            bare = self.agent(prompt=prompt, builtins="none")
+            payload = bare.send_payload("Fix the regex.", TRIAL, "regex-log")
+            self.assertEqual(payload["options"]["functions"]["allow"], [bare._fn_id, bare._view_id])
+            self.assertNotIn(AGENT.OBSERVE_NOTE, payload["message"])
+        with self.assertRaisesRegex(ValueError, "builtins=none"):
+            self.agent(prompt="stock-edited")
+        for kwargs in ({"prompt": "terminus"}, {"builtins": "bogus"}, {"engine_url": None}, {"namespace": ""}, {"thinking_level": "max"}):
             with self.assertRaises(ValueError):
                 AGENT.IIIHarnessAgent(self.tmp, "anthropic/claude-x", **{
                     "engine_url": "ws://127.0.0.1:49634", "namespace": "tbench", **kwargs})
@@ -600,6 +676,42 @@ class TerminalBenchAgentTest(unittest.IsolatedAsyncioTestCase):
             AGENT.IIIHarnessAgent(self.tmp, "claude-x", engine_url="ws://x", namespace="tbench")
         with mock.patch.object(AGENT, "MAGICK", None), self.assertRaisesRegex(ValueError, "ImageMagick"):
             self.agent()
+
+    async def test_stock_edited_sends_the_served_built_in_with_each_edit_applied_once(self):
+        built_in = ("Head. For future/event work,\nobserve it with `harness::observe`; x.\n\n# System rules\nA\n"
+                    "## Observing a function\nobs\n# Executing actions with care\nB\n"
+                    "## Observable functions\nof\n## Code files\nNever use `curl` for HTTP calls, even localhost. C\n"
+                    'If work continues after your reply ("when X happens, tell me") w\n'
+                    "If you spawned children, check: k\n\nIf you end with observers armed, check each one: z\n")
+        self.iii.script["harness::system-prompt::get"] = {"parts": [{"kind": "built_in", "body": built_in}]}
+        agent = await self.ready(prompt="stock-edited", builtins="none")
+        self.assertEqual(self.iii.payloads("harness::system-prompt::get"),
+                         [{"session_id": agent._iii_session_id, "default_only": True}])
+        edited = ("Head.\n\n# System rules\nA\n# Executing actions with care\nB\n## Code files\n"
+                  "Never use `curl` to reach the iii engine or its functions, even on localhost. C\n"
+                  "If you spawned children, check: k\n")
+        payload = agent.send_payload("Fix the regex.", TRIAL, "regex-log")
+        # Only the prompt text changes: the stock note, agent_call and the allow list stay.
+        self.assertEqual(payload["options"], {
+            "functions": {"allow": [agent._fn_id, agent._view_id]}, "max_turns": 1_000_000,
+            "system_prompt": edited, "system_prompt_strategy": "override"})
+        self.assertTrue(payload["message"].startswith("Fix the regex.\n\n"))
+        self.assertIn(f'agent_call with {{"function": "{agent._fn_id}"', payload["message"])
+        self.iii.script["harness::metrics"] = metrics(True)
+        self.iii.script["harness::status"] = status("completed")
+        ctx = context()
+        await agent.run("x", FakeEnv(), ctx)
+        self.assertEqual(ctx.metadata["prompt"], "stock-edited")
+        self.assertEqual(ctx.metadata["system_prompt_sha256"], hashlib.sha256(edited.encode()).hexdigest())
+        # A built-in that lost, doubled or reordered a marker fails setup before any bridge exists.
+        reordered = built_in.replace("## Observable functions\nof\n## Code files\n", "## Code files\n## Observable functions\nof\n")
+        for body in (built_in.replace("## Code files\n", ""), built_in + "## Observing a function\n", reordered):
+            self.iii = FakeIII()
+            self.register_worker.return_value = self.iii
+            self.iii.script["harness::system-prompt::get"] = {"parts": [{"kind": "built_in", "body": body}]}
+            with mock.patch.object(AGENT, "_client", None), self.assertRaisesRegex(ValueError, "copies|before"):
+                await self.ready(prompt="stock-edited", builtins="none")
+            self.assertEqual(self.iii.functions, {})
 
     def test_skill_note_goes_after_the_frontmatter(self):
         note = "\nNOTE\n"
@@ -629,14 +741,17 @@ class TerminalBenchAgentTest(unittest.IsolatedAsyncioTestCase):
             + AGENT.SKILL_NOTE.format(dir=f"{root}/Perf Audit") + "Run scripts/cls.mjs\n")}])
         options = agent.send_payload("x", TRIAL, "t")["options"]
         self.assertEqual(options["skills"], [skill_id])
-        self.assertEqual(options["functions"]["allow"], [agent._fn_id, agent._view_id, "directory::skills::get"])
+        # directory::skills::get is shared by concurrent trials, so observing stays off.
+        self.assertEqual(options["functions"]["allow"],
+                         [agent._fn_id, agent._view_id, "directory::skills::get"])
         self.iii.script.update({"harness::metrics": metrics(True), "harness::status": status("completed")})
         ctx = context()
         await agent.run("x", FakeEnv(), ctx)
         self.assertEqual(ctx.metadata["skills"], [skill_id])
+        self.assertEqual((ctx.metadata["builtins"], ctx.metadata["builtins_used"]), ("observe", "none"))
         self.assertEqual(self.iii.payloads("directory::skills::delete"), [{"id": skill_id}])
         # A task without skills gets no index: the get function is not allowed.
-        self.assertEqual(self.agent().send_payload("x", TRIAL, "t")["options"]["functions"]["allow"][2:], [])
+        self.assertNotIn("directory::skills::get", self.agent().send_payload("x", TRIAL, "t")["options"]["functions"]["allow"])
 
     def mcp_stack(self, states):
         """mcp-client and configuration as the adapter sees them; states feeds servers::list."""
@@ -691,6 +806,7 @@ class TerminalBenchAgentTest(unittest.IsolatedAsyncioTestCase):
         payload = agent.send_payload("x", TRIAL, "t")
         self.assertEqual(payload["options"]["functions"]["allow"],
                          [agent._fn_id, agent._view_id, f"mcp::{name}::*", "engine::functions::info"])
+        self.assertNotIn(AGENT.OBSERVE_NOTE, payload["message"])
         self.assertIn(f"MCP server playwright is connected through these functions, called the same way: "
                       f"mcp::{name}::browser_click.", payload["message"])
         self.iii.script.update({"harness::metrics": metrics(True), "harness::status": status("completed")})

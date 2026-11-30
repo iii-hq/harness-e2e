@@ -4,12 +4,14 @@ Harbor owns the task container and its verifier. Per trial this agent
 installs the system packages Harbor's Codex agent installs, registers two
 bridge functions on an isolated iii engine (a shell executor and view_image),
 loads the task's skills into iii-directory and connects its MCP servers through
-mcp-client, sends the task to `harness::send` with only those allowed, waits
-for the session tree, and fills Harbor's AgentContext from `harness::metrics`.
+mcp-client, sends the task to `harness::send` with only those and the wake-only
+builtins allowed, waits for the session tree and its armed timers, and fills
+Harbor's AgentContext from `harness::metrics`.
 
     PYTHONPATH=scripts/terminal_bench harbor run -d terminal-bench@2.0 \
       -a iii_harbor_agent:IIIHarnessAgent -m anthropic/<router catalog id> \
-      --ak engine_url=ws://127.0.0.1:49634 --ak namespace=tbench [--ak prompt=override]
+      --ak engine_url=ws://127.0.0.1:49634 --ak namespace=tbench [--ak prompt=stock-edited|override] \
+      [--ak builtins=observe|none]
 """
 import asyncio
 import base64
@@ -118,6 +120,27 @@ STOCK_NOTE = (
     '{{"function": "{fn}", "description": "Inspect the task", "payload": {{"command": "pwd"}}}}. '
     "{desc}\n\nTo look at an image file in the container, call {view} the same way, with the "
     'payload {{"path": "<image file>"}}. {view_desc}')
+# prompt=stock-edited: the stock built-in without its harness::observe guidance, which this run
+# denies, and with the curl ban narrowed to the iii engine. A cut removes start up to stop (kept;
+# None is the end of the text); a swap replaces old with new. Every marker must occur exactly once
+# in the built-in the engine serves, so a changed stock prompt fails setup instead of sending a
+# different edit.
+STOCK_CUTS = (
+    (" For future/event work,\nobserve it with `harness::observe`;", "\n\n# System rules\n"),
+    ("## Observing a function\n", "# Executing actions with care\n"),
+    ("## Observable functions\n", "## Code files\n"),
+    ('If work continues after your reply ("when X happens, tell me")', "If you spawned children, check:"),
+    ("\nIf you end with observers armed, check each one:", None),
+)
+# builtins=observe: wake-only builtins, each acting on the caller's own session only. The rest stay
+# denied: ask (no human), the ones that take any session id (send, stop, status...), spawn (a child
+# can switch model), the host-writing ones, teardown (adapter-only) and every event source.
+BUILTINS = ("harness::observe", "harness::unobserve", "harness::on-timer", "harness::observers::list")
+OBSERVE_NOTE = ("\n\nNothing in the container emits iii events. To wait for a background job without "
+                "polling, observe `harness::on-timer` with `harness::observe` and end your turn: the run "
+                "waits for armed timers and wakes you when one fires.")
+STOCK_SWAPS = (("Never use `curl` for HTTP calls, even localhost.",
+                "Never use `curl` to reach the iii engine or its functions, even on localhost."),)
 # Harbor 0.27.0 Codex.install() runs ensure_system_dependencies with these before its first
 # model call; the iii arm gets the same packages from the same helper. Still Codex-only: the
 # nvm Node 22 it symlinks over /usr/local/bin/node (apt's node stays here) and its own CLI.
@@ -300,6 +323,22 @@ def _unique(name, limit, taken):
 FRONTMATTER = re.compile(r"---\r?\n.*?\r?\n---[^\n]*(?:\n|$)", re.S)
 
 
+def edit_stock(text):
+    def at(marker):
+        if text.count(marker) != 1:
+            raise ValueError(f"the stock prompt holds {text.count(marker)} copies of {marker.strip()[:48]!r}, not 1")
+        return text.index(marker)
+
+    for start, stop in STOCK_CUTS:
+        i, j = at(start), len(text) if stop is None else at(stop)
+        if j < i:
+            raise ValueError(f"the stock prompt has {stop.strip()[:48]!r} before {start.strip()[:48]!r}")
+        text = text[:i] + text[j:]
+    for old, new in STOCK_SWAPS:
+        text = text[:at(old)] + new + text[at(old) + len(old):]
+    return text
+
+
 def with_note(content, note):
     """Put note right after the SKILL.md frontmatter, which must still open the file."""
     if m := FRONTMATTER.match(content):
@@ -338,13 +377,17 @@ class IIIHarnessAgent(BaseAgent):
     capabilities = AgentCapabilities(skills=True, mcp_servers=True)
 
     def __init__(self, logs_dir, model_name=None, *, engine_url=None, namespace=None,
-                 prompt="stock", max_turns=1_000_000, thinking_level=None, **kwargs):
+                 prompt="stock", builtins="observe", max_turns=1_000_000, thinking_level=None, **kwargs):
         super().__init__(logs_dir, model_name, **kwargs)
         # Never fall back to III_URL: that is the live stack.
         if not engine_url or not namespace:
             raise ValueError("--ak engine_url=... and --ak namespace=... are required")
-        if prompt not in ("stock", "override"):
-            raise ValueError("--ak prompt must be stock or override")
+        if prompt not in ("stock", "stock-edited", "override"):
+            raise ValueError("--ak prompt must be stock, stock-edited or override")
+        if builtins not in ("observe", "none"):
+            raise ValueError(f"--ak builtins must be observe or none, not {builtins!r}")
+        if prompt == "stock-edited" and builtins != "none":
+            raise ValueError("--ak prompt=stock-edited cuts the harness::observe guidance; use builtins=none")
         if thinking_level not in (None, "off", "minimal", "low", "medium", "high", "xhigh"):
             raise ValueError("--ak thinking_level must be off|minimal|low|medium|high|xhigh "
                              "(xhigh is the ceiling; there is no max)")
@@ -355,6 +398,9 @@ class IIIHarnessAgent(BaseAgent):
             raise ValueError("view_image needs ImageMagick 7 (magick) on the host")
         self._engine_url, self._namespace = engine_url, namespace
         self._prompt, self._max_turns, self._thinking_level = prompt, max_turns, thinking_level
+        self._builtins = builtins
+        self._builtins_used = None
+        self._system_prompt = TB_SYSTEM_PROMPT if prompt == "override" else None
         self._hex = uuid.uuid4().hex[:12]
         # Neutral ids: both reach the model, and the Codex arm sees no benchmark name either.
         self._iii_session_id = f"s_{self._hex}"
@@ -386,6 +432,10 @@ class IIIHarnessAgent(BaseAgent):
         # register_worker returns a client that keeps retrying when the engine is down.
         if self._iii.get_connection_state() != "connected":
             raise ApiConnectionError(f"cannot reach the iii engine at {self._engine_url}")
+        if self._prompt == "stock-edited":
+            stock = await self._call("harness::system-prompt::get",
+                                     {"session_id": self._iii_session_id, "default_only": True})
+            self._system_prompt = edit_stock(stock["parts"][0]["body"])
         self._wrap = (await environment.exec(PROBE, timeout_sec=30)).return_code == 0
         self._base_tools = await self._tools(environment)
         # Harbor's own helper: same commands as the Codex arm, and the same exception on failure.
@@ -605,7 +655,13 @@ class IIIHarnessAgent(BaseAgent):
         return {"exit_code": r.return_code, "output": _clip(r.stdout or ""), "timed_out": False}
 
     def send_payload(self, instruction, trial, task):
-        allow = [self._fn_id, self._view_id, *(f"mcp::{m['server']}::*" for m in self._mcp)]
+        # shortcut: harness 1.11.x delivers every session's calls of an observed source, so a skills
+        # or bridged-MCP trial could read concurrent trials' calls; drop this once the stack runs a
+        # harness that drops harness-made deliveries.
+        shared = bool(self._skill_ids) or (bool(self._mcp) and self._prompt != "override")
+        self._builtins_used = "none" if shared else self._builtins
+        allow = [self._fn_id, self._view_id, *(f"mcp::{m['server']}::*" for m in self._mcp),
+                 *(BUILTINS if self._builtins_used == "observe" else ())]
         functions = {"allow": allow}
         options = {"functions": functions, "max_turns": self._max_turns}
         if self._skill_ids:
@@ -619,9 +675,13 @@ class IIIHarnessAgent(BaseAgent):
         else:
             message = instruction + STOCK_NOTE.format(
                 fn=self._fn_id, desc=EXEC_DESCRIPTION, view=self._view_id, view_desc=VIEW_DESCRIPTION)
+            if self._system_prompt:
+                options.update(system_prompt=self._system_prompt, system_prompt_strategy="override")
             if self._mcp:
                 allow.append("engine::functions::info")
                 message += "".join(MCP_NOTE.format(name=m["name"], ids=", ".join(m["tools"])) for m in self._mcp)
+        if self._builtins_used == "observe":  # in the message, so the override system prompt stays as it was
+            message += OBSERVE_NOTE
         if self._thinking_level:
             options["thinking_level"] = self._thinking_level
         return {
@@ -688,23 +748,44 @@ class IIIHarnessAgent(BaseAgent):
             self._fill(context, metrics)
             if status.get("open_asks"):
                 raise HarnessTurnError("the harness is waiting on a human ask")
-            # metrics.complete covers children and armed wakes; expects_wake is a parked root.
+            # metrics.complete covers children and armed wakes; expects_wake is a parked root, e.g. one
+            # waiting on a harness::on-timer observer. Harbor's agent timeout bounds the wait.
             if metrics.get("complete") and status.get("status") in TERMINAL and not status.get("expects_wake"):
                 self._done = True
                 return metrics, status
             await asyncio.sleep(POLL_S)
 
     async def _collect(self, context):
-        sid, metrics, status, transcript = self._iii_session_id, None, None, None
+        sid, metrics, status, transcript, removed = self._iii_session_id, None, None, None, None
         try:
             if not self._sent:
                 return
-            if not self._done:
+
+            async def teardown():
+                nonlocal removed
+                r = await self._quietly("teardown", self._call(
+                    "harness::teardown", {"root_session_id": sid}, CLEANUP_CALL_MS))
+                if r is not None:
+                    removed = (removed or 0) + (r.get("removed") or 0)
+                return r
+            # Before stop: a timer delivery ignores a quiet stop, and teardown removes the tree's
+            # observers and validators without the wake notice engine::observers::dispose would send.
+            if await teardown() is None and self._done:
+                await teardown()
+            finished = self._done
+            if finished:
+                # A timer delivery claimed just before teardown can still start a turn.
+                m = await self._quietly("metrics", self._metrics(timeout_ms=CLEANUP_CALL_MS))
+                finished = bool(m and m.get("complete"))
+            if not finished:
                 await self._quietly("stop", self._call(
                     "harness::stop", {"session_id": sid, "quiet_deadlines": True}, CLEANUP_CALL_MS))
                 for fut in list(self._inflight):
                     fut.cancel()
                 for _ in range(10):
+                    # The stopped turn's observe call can land after the first teardown: stop
+                    # only takes effect between calls and leaves a binding a delivery still wakes.
+                    await teardown()
                     m = await self._quietly("metrics", self._metrics(timeout_ms=CLEANUP_CALL_MS))
                     if m and m.get("complete"):
                         break
@@ -726,10 +807,11 @@ class IIIHarnessAgent(BaseAgent):
                 **{k: t.get(k) for k in ("turns", "sessions", "function_calls", "function_call_errors",
                                          "reasoning_tokens", "cache_write_tokens", "unreported_generations")},
                 "bridge_calls": self._n, "cancelled_by_harbor": self._cancelled, "prompt": self._prompt,
+                "builtins": self._builtins, "builtins_used": self._builtins_used, "observers_removed": removed,
                 "provider": self._provider, "model": self._model, "max_turns": self._max_turns,
                 "thinking_level": self._thinking_level or "provider default",
-                "system_prompt_sha256": hashlib.sha256(TB_SYSTEM_PROMPT.encode()).hexdigest()
-                if self._prompt == "override" else None,
+                "system_prompt_sha256": hashlib.sha256(self._system_prompt.encode()).hexdigest()
+                if self._system_prompt else None,
                 "engine_url": self._engine_url, "namespace": self._namespace,
                 **transcript_stats(transcript, t),
                 "base_tools": self._base_tools, "packages_installed": self._packages_installed,

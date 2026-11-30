@@ -1,0 +1,16 @@
+# Stock prompt against stock-edited: both arms are the iii loop with the same model, effort and
+# bridge, and differ only in --ak prompt. Arms are told apart by the trial's config.json kwargs.
+jobs_dir: jobs
+n_attempts: 1
+retry:
+  # No retries: Harbor deletes a retried attempt's directory, and its default policy retries
+  # unknown exception names (the adapter's), so one arm would be scored best-of-2.
+  max_retries: 0
+environment: {type: docker}
+agents:
+  - name: iii_harbor_agent:IIIHarnessAgent
+    model_name: openai-codex/codex/gpt-6.2-sol
+    kwargs: {engine_url: "ws://127.0.0.1:49634", namespace: tbench, thinking_level: xhigh, prompt: stock, builtins: none}
+  - name: iii_harbor_agent:IIIHarnessAgent
+    model_name: openai-codex/codex/gpt-6.2-sol
+    kwargs: {engine_url: "ws://127.0.0.1:49634", namespace: tbench, thinking_level: xhigh, prompt: stock-edited, builtins: none}
