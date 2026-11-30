@@ -399,6 +399,7 @@ class IIIHarnessAgent(BaseAgent):
         self._engine_url, self._namespace = engine_url, namespace
         self._prompt, self._max_turns, self._thinking_level = prompt, max_turns, thinking_level
         self._builtins = builtins
+        self._builtins_used = None
         self._system_prompt = TB_SYSTEM_PROMPT if prompt == "override" else None
         self._hex = uuid.uuid4().hex[:12]
         # Neutral ids: both reach the model, and the Codex arm sees no benchmark name either.
@@ -654,8 +655,13 @@ class IIIHarnessAgent(BaseAgent):
         return {"exit_code": r.return_code, "output": _clip(r.stdout or ""), "timed_out": False}
 
     def send_payload(self, instruction, trial, task):
+        # shortcut: harness 1.11.x delivers every session's calls of an observed source, so a skills
+        # or bridged-MCP trial could read concurrent trials' calls; drop this once the stack runs a
+        # harness that drops harness-made deliveries.
+        shared = bool(self._skill_ids) or (bool(self._mcp) and self._prompt != "override")
+        self._builtins_used = "none" if shared else self._builtins
         allow = [self._fn_id, self._view_id, *(f"mcp::{m['server']}::*" for m in self._mcp),
-                 *(BUILTINS if self._builtins == "observe" else ())]
+                 *(BUILTINS if self._builtins_used == "observe" else ())]
         functions = {"allow": allow}
         options = {"functions": functions, "max_turns": self._max_turns}
         if self._skill_ids:
@@ -674,7 +680,7 @@ class IIIHarnessAgent(BaseAgent):
             if self._mcp:
                 allow.append("engine::functions::info")
                 message += "".join(MCP_NOTE.format(name=m["name"], ids=", ".join(m["tools"])) for m in self._mcp)
-        if self._builtins == "observe":  # in the message, so the override system prompt stays as it was
+        if self._builtins_used == "observe":  # in the message, so the override system prompt stays as it was
             message += OBSERVE_NOTE
         if self._thinking_level:
             options["thinking_level"] = self._thinking_level
@@ -766,7 +772,12 @@ class IIIHarnessAgent(BaseAgent):
             # observers and validators without the wake notice engine::observers::dispose would send.
             if await teardown() is None and self._done:
                 await teardown()
-            if not self._done:
+            finished = self._done
+            if finished:
+                # A timer delivery claimed just before teardown can still start a turn.
+                m = await self._quietly("metrics", self._metrics(timeout_ms=CLEANUP_CALL_MS))
+                finished = bool(m and m.get("complete"))
+            if not finished:
                 await self._quietly("stop", self._call(
                     "harness::stop", {"session_id": sid, "quiet_deadlines": True}, CLEANUP_CALL_MS))
                 for fut in list(self._inflight):
@@ -796,7 +807,7 @@ class IIIHarnessAgent(BaseAgent):
                 **{k: t.get(k) for k in ("turns", "sessions", "function_calls", "function_call_errors",
                                          "reasoning_tokens", "cache_write_tokens", "unreported_generations")},
                 "bridge_calls": self._n, "cancelled_by_harbor": self._cancelled, "prompt": self._prompt,
-                "builtins": self._builtins, "observers_removed": removed,
+                "builtins": self._builtins, "builtins_used": self._builtins_used, "observers_removed": removed,
                 "provider": self._provider, "model": self._model, "max_turns": self._max_turns,
                 "thinking_level": self._thinking_level or "provider default",
                 "system_prompt_sha256": hashlib.sha256(self._system_prompt.encode()).hexdigest()

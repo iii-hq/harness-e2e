@@ -80,7 +80,8 @@ Limits:
   calls). A cancelled trial then gets `harness::stop`, and teardown runs again
   on each poll until the tree is complete, so an observer the stopped turn armed
   after the first teardown goes too. A delivery claimed just before teardown
-  can still start a turn; it finds the bridge unregistered.
+  can still start a turn: when the tree is incomplete after teardown, the trial
+  takes the same `harness::stop` path as a cancelled one.
 - A direct `agent_call` of `harness::on-timer` with a chosen `scheduled_at`
   fires the observers armed for that exact millisecond in any session. It
   touches no host or container; the fix belongs in the harness's
@@ -91,9 +92,10 @@ Limits:
   (MCP tasks) are shared by every concurrent trial on the engine. Observing one
   shows this session the other trials' calls, and their payloads become its
   wake turns. The adapter cannot deny a source it allows to call; the fix
-  belongs in the harness (an observe-only deny, or a session filter required
-  on shared sources). Use `builtins=none` for skills or MCP tasks run with
-  `--n-concurrent-agents` above 1 when that matters.
+  belongs in the harness, which drops deliveries of calls it made itself in
+  harness/#1968. Until the stack runs that harness, a skills task, or an MCP task
+  outside `prompt=override`, sends `builtins=none` whatever the kwarg says;
+  `builtins_used` in the metadata records what was sent.
 
 `view_image {path}` is Codex CLI 0.170.0's `view_image`: a path only, no crop
 or detail argument. It reads the file with `base64` in the container and

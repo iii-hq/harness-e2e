@@ -443,6 +443,17 @@ class TerminalBenchAgentTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ctx.metadata["observers_removed"], 2)
         self.assertEqual(self.iii.payloads("harness::stop"), [])
 
+    async def test_a_wake_that_starts_during_teardown_on_a_finished_tree_is_stopped(self):
+        agent = await self.ready()
+        # Complete while waiting; a timer delivery claimed just before teardown reopens the tree.
+        self.iii.script.update({"harness::status": status("completed"), "harness::teardown": {"removed": 1},
+                                "harness::metrics": lambda _: metrics(
+                                    not self.iii.payloads("harness::teardown") or bool(self.iii.payloads("harness::stop")))})
+        ctx = context()
+        await agent.run("x", FakeEnv(), ctx)
+        order = [f for f, _ in self.iii.calls if f in ("harness::teardown", "harness::stop")]
+        self.assertEqual(order, ["harness::teardown", "harness::stop", "harness::teardown"])
+
     async def test_idempotency_key_differs_between_two_instances_of_one_trial(self):
         first, second = self.agent(), self.agent()
         keys = [a.send_payload("x", TRIAL, "regex-log")["idempotency_key"] for a in (first, second)]
@@ -730,12 +741,14 @@ class TerminalBenchAgentTest(unittest.IsolatedAsyncioTestCase):
             + AGENT.SKILL_NOTE.format(dir=f"{root}/Perf Audit") + "Run scripts/cls.mjs\n")}])
         options = agent.send_payload("x", TRIAL, "t")["options"]
         self.assertEqual(options["skills"], [skill_id])
+        # directory::skills::get is shared by concurrent trials, so observing stays off.
         self.assertEqual(options["functions"]["allow"],
-                         [agent._fn_id, agent._view_id, *AGENT.BUILTINS, "directory::skills::get"])
+                         [agent._fn_id, agent._view_id, "directory::skills::get"])
         self.iii.script.update({"harness::metrics": metrics(True), "harness::status": status("completed")})
         ctx = context()
         await agent.run("x", FakeEnv(), ctx)
         self.assertEqual(ctx.metadata["skills"], [skill_id])
+        self.assertEqual((ctx.metadata["builtins"], ctx.metadata["builtins_used"]), ("observe", "none"))
         self.assertEqual(self.iii.payloads("directory::skills::delete"), [{"id": skill_id}])
         # A task without skills gets no index: the get function is not allowed.
         self.assertNotIn("directory::skills::get", self.agent().send_payload("x", TRIAL, "t")["options"]["functions"]["allow"])
@@ -792,7 +805,8 @@ class TerminalBenchAgentTest(unittest.IsolatedAsyncioTestCase):
         writer.close()
         payload = agent.send_payload("x", TRIAL, "t")
         self.assertEqual(payload["options"]["functions"]["allow"],
-                         [agent._fn_id, agent._view_id, f"mcp::{name}::*", *AGENT.BUILTINS, "engine::functions::info"])
+                         [agent._fn_id, agent._view_id, f"mcp::{name}::*", "engine::functions::info"])
+        self.assertNotIn(AGENT.OBSERVE_NOTE, payload["message"])
         self.assertIn(f"MCP server playwright is connected through these functions, called the same way: "
                       f"mcp::{name}::browser_click.", payload["message"])
         self.iii.script.update({"harness::metrics": metrics(True), "harness::status": status("completed")})
