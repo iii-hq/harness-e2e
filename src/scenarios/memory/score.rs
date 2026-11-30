@@ -208,11 +208,12 @@ impl Extraction {
 }
 
 /// What a `memory-consolidate::run` pass did to the attempt's bank.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Consolidation {
     pub superseded: u64,
     pub llm_calls: u64,
-    pub notes: u64,
+    /// The pass's notes, in order: why a tier stopped, deferred or skipped.
+    pub notes: Vec<String>,
     /// The semantic tier's applied decisions, part of `superseded`.
     pub semantic: u64,
     /// Live memories with no vector when setup stopped waiting, just before
@@ -296,6 +297,9 @@ pub struct Evidence {
     /// The bank once memory's extraction read the measured session.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bank_after: Option<Extraction>,
+    /// The notes of the consolidation pass, in order, on a stack that runs one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub consolidation_notes: Vec<String>,
     pub measurements: Vec<Measurement>,
 }
 
@@ -530,6 +534,7 @@ fn assemble(
         teacher: snapshot.teacher,
         bank_consolidated: snapshot.bank_consolidated,
         bank_after: snapshot.bank_after,
+        consolidation_notes: Vec::new(),
         measurements: Vec::new(),
     };
     evidence.measurements = measurements(case, &evidence);
@@ -542,13 +547,14 @@ fn assemble(
         evidence.measurements.extend([
             count("memory_consolidation_superseded", pass.superseded),
             count("memory_consolidation_llm_calls", pass.llm_calls),
-            count("memory_consolidation_notes", pass.notes),
+            count("memory_consolidation_notes", pass.notes.len() as u64),
             count("memory_consolidation_semantic", pass.semantic),
         ]);
         let unembedded = pass
             .unembedded
             .map(|n| count("memory_consolidation_unembedded", n));
         evidence.measurements.extend(unembedded);
+        evidence.consolidation_notes = pass.notes;
     }
     evidence
 }
@@ -2398,19 +2404,22 @@ mod tests {
         assert_eq!(score(&[]), Some(0));
     }
 
-    /// A consolidated arm says what its pass did; every other arm's runs
-    /// keep the measurements they had. Vectors still missing count only when
-    /// memory reported them.
+    /// A consolidated arm says what its pass did, its notes word for word;
+    /// every other arm's runs keep the measurements they had. Vectors still
+    /// missing count only when memory reported them.
     #[test]
-    fn a_consolidation_pass_adds_its_counts() {
+    fn a_consolidation_pass_adds_its_counts_and_notes() {
         let case = case_named("memory_precise_port");
-        let ids = |consolidation: Option<Consolidation>| {
+        let evidence = |consolidation: Option<Consolidation>| {
             let mut seen = observed(&["a"], Vec::new());
             let snapshot = Snapshot {
                 consolidation,
                 ..recorded(case, &mut seen, PROMPT, Some("ok"))
             };
             assemble(case, RUN, seen, snapshot, None)
+        };
+        let ids = |consolidation: Option<Consolidation>| {
+            evidence(consolidation)
                 .measurements
                 .into_iter()
                 .filter(|m| m.id.starts_with("memory_consolidation_"))
@@ -2418,11 +2427,13 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert!(ids(None).is_empty());
+        assert!(evidence(None).consolidation_notes.is_empty());
         let count = |id: &str, value: f64| (id.to_string(), value, "count".to_string());
+        let notes: Vec<String> = ["one", "two", "three"].map(String::from).into();
         let pass = Consolidation {
             superseded: 1,
             llm_calls: 2,
-            notes: 3,
+            notes: notes.clone(),
             semantic: 4,
             unembedded: None,
         };
@@ -2432,7 +2443,17 @@ mod tests {
             count("memory_consolidation_notes", 3.0),
             count("memory_consolidation_semantic", 4.0),
         ];
-        assert_eq!(ids(Some(pass)), four);
+        assert_eq!(ids(Some(pass.clone())), four);
+        let kept = evidence(Some(pass.clone()));
+        assert_eq!(kept.consolidation_notes, notes);
+        let json = serde_json::to_value(&kept).unwrap();
+        assert_eq!(json["consolidation_notes"], json!(["one", "two", "three"]));
+        let quiet = serde_json::to_value(evidence(Some(Consolidation {
+            notes: Vec::new(),
+            ..pass.clone()
+        })))
+        .unwrap();
+        assert!(quiet.get("consolidation_notes").is_none(), "{quiet}");
         let unembedded = ids(Some(Consolidation {
             unembedded: Some(5),
             ..pass

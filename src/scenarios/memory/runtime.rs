@@ -290,7 +290,13 @@ fn consolidated(reply: &Value, unembedded: Option<u64>) -> Result<Consolidation>
         superseded: reply["superseded"].as_u64().unwrap_or_default(),
         // Absent from a worker that predates the count, and when it is 0.
         llm_calls: report["llm_calls"].as_u64().unwrap_or_default(),
-        notes: report["notes"].as_array().map_or(0, Vec::len) as u64,
+        // A note that is not a string is kept as its JSON, so the count holds.
+        notes: report["notes"].as_array().map_or_else(Vec::new, |notes| {
+            notes
+                .iter()
+                .map(|n| n.as_str().map_or_else(|| n.to_string(), str::to_string))
+                .collect()
+        }),
         // Absent when the semantic tier applied nothing.
         semantic: report["semantic"].as_array().map_or(0, Vec::len) as u64,
         unembedded,
@@ -1287,7 +1293,7 @@ pub fn snapshot(run_id: &str) -> Snapshot {
                 .collect(),
             changes: run.changes.clone(),
             teacher: run.taught.clone(),
-            consolidation: run.consolidation,
+            consolidation: run.consolidation.clone(),
             bank_consolidated: run.bank_consolidated.clone(),
             bank_after: None,
             generation_messages_unavailable: true,
@@ -1704,7 +1710,7 @@ mod tests {
             Consolidation {
                 superseded: 2,
                 llm_calls: 3,
-                notes: 1,
+                notes: vec!["semantic tier skipped: no semantic recall".to_string()],
                 semantic: 1,
                 unembedded: Some(0)
             }
@@ -1719,11 +1725,14 @@ mod tests {
             Consolidation {
                 superseded: 0,
                 llm_calls: 0,
-                notes: 0,
+                notes: Vec::new(),
                 semantic: 0,
                 unembedded: None
             }
         );
+        // A note that is not a string still counts, as its JSON.
+        let odd = json!({"superseded": 0, "banks": [{"bank": "e2e-a", "notes": ["x", 7]}]});
+        assert_eq!(consolidated(&odd, None).unwrap().notes, ["x", "7"]);
         let failed = json!({
             "dry_run": false, "superseded": 0, "checkpointed": false,
             "banks": [{"bank": "e2e-a", "scanned": 0, "groups": [], "superseded": 0,
@@ -1824,7 +1833,7 @@ mod tests {
             Some(Consolidation {
                 superseded: 1,
                 llm_calls: 2,
-                notes: 1,
+                notes: vec!["a note".to_string()],
                 semantic: 0,
                 unembedded: Some(2)
             })
