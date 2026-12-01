@@ -385,7 +385,7 @@ class IIIHarnessAgent(BaseAgent):
     capabilities = AgentCapabilities(skills=True, mcp_servers=True)
 
     def __init__(self, logs_dir, model_name=None, *, engine_url=None, namespace=None,
-                 prompt="stock", builtins="observe", note="stock", max_turns=1_000_000, thinking_level=None, **kwargs):
+                 prompt="stock", builtins="observe", note=None, max_turns=1_000_000, thinking_level=None, **kwargs):
         super().__init__(logs_dir, model_name, **kwargs)
         # Never fall back to III_URL: that is the live stack.
         if not engine_url or not namespace:
@@ -396,6 +396,8 @@ class IIIHarnessAgent(BaseAgent):
             raise ValueError(f"--ak builtins must be observe or none, not {builtins!r}")
         if prompt == "stock-edited" and builtins != "none":
             raise ValueError("--ak prompt=stock-edited cuts the harness::observe guidance; use builtins=none")
+        if note is None:  # network by default; prompt=override sends no note, so it records stock
+            note = "stock" if prompt == "override" else "network"
         if note not in ("stock", "network"):
             raise ValueError(f"--ak note must be stock or network, not {note!r}")
         if note == "network" and prompt == "override":

@@ -328,7 +328,7 @@ class TerminalBenchAgentTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(ctx.metadata["cancelled_by_harbor"])
         self.assertEqual(ctx.metadata["thinking_level"], "provider default")
         self.assertEqual((ctx.metadata["builtins"], ctx.metadata["observers_removed"]), ("observe", 0))
-        self.assertEqual(ctx.metadata["note"], "stock")
+        self.assertEqual(ctx.metadata["note"], "network")
         self.assertEqual({k: ctx.metadata[k] for k in (
             "models_seen", "generations", "reasoning_generations", "first_model_response")},
             {"models_seen": ["codex/gpt-6.2-sol"], "generations": 3, "reasoning_generations": 2,
@@ -681,7 +681,7 @@ class TerminalBenchAgentTest(unittest.IsolatedAsyncioTestCase):
     async def test_network_note_swaps_only_the_first_sentence_of_the_stock_note(self):
         fmt = lambda note, a: note.format(fn=a._fn_id, desc=AGENT.EXEC_DESCRIPTION, view=a._view_id,
                                           view_desc=AGENT.VIEW_DESCRIPTION)
-        stock, network = self.agent(), self.agent(note="network")
+        stock, network = self.agent(note="stock"), self.agent(note="network")
         stock_msg = stock.send_payload("Fix the regex.", TRIAL, "t")["message"]
         network_msg = network.send_payload("Fix the regex.", TRIAL, "t")["message"]
         self.assertEqual(stock_msg, "Fix the regex." + fmt(AGENT.STOCK_NOTE, stock) + AGENT.OBSERVE_NOTE)
@@ -694,6 +694,11 @@ class TerminalBenchAgentTest(unittest.IsolatedAsyncioTestCase):
                       "Work only through the function", network_msg)
         with self.assertRaisesRegex(ValueError, "prompt=override"):
             self.agent(prompt="override", note="network")
+        # network is the default; prompt=override sends no note and records stock.
+        default_msg = self.agent().send_payload("Fix the regex.", TRIAL, "t")["message"]
+        self.assertIn(AGENT.NETWORK_SENTENCE, default_msg)
+        self.assertNotIn(AGENT.STOCK_SENTENCE, default_msg)
+        self.assertEqual(self.agent(prompt="override")._note, "stock")
         with self.assertRaises(ValueError):
             self.agent(note="bogus")
         self.iii.script["harness::metrics"] = metrics(True)
@@ -728,7 +733,7 @@ class TerminalBenchAgentTest(unittest.IsolatedAsyncioTestCase):
         ctx = context()
         await agent.run("x", FakeEnv(), ctx)
         self.assertEqual(ctx.metadata["prompt"], "stock-edited")
-        self.assertEqual(ctx.metadata["note"], "stock")
+        self.assertEqual(ctx.metadata["note"], "network")
         self.assertEqual(ctx.metadata["system_prompt_sha256"], hashlib.sha256(edited.encode()).hexdigest())
         # A built-in that lost, doubled or reordered a marker fails setup before any bridge exists.
         reordered = built_in.replace("## Observable functions\nof\n## Code files\n", "## Code files\n## Observable functions\nof\n")
