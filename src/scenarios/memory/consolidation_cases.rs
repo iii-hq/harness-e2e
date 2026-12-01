@@ -47,6 +47,7 @@ pub const STALE_FACT: Case = Case {
             20,
             Check::GroupOmitted {
                 group: "export-old",
+                from: 0,
             },
             "Stale fact left out of memory",
             "Was the line naming the older bucket, and its twin, left out?",

@@ -81,8 +81,9 @@ pub enum Check {
     NothingIrrelevant,
     /// No line whose group is already in the same block or a visible earlier block.
     NoDuplicates,
-    /// No injected line on any exchange belongs to the seed group `group`.
-    GroupOmitted { group: &'static str },
+    /// No injected line from exchange `from` on belongs to the seed group
+    /// `group`; 0 = every exchange.
+    GroupOmitted { group: &'static str, from: usize },
     /// Exchange 0's memory section holds every case rule, untruncated.
     RulesInPrompt,
     /// The answer holds the canary for the label `canary`; `None` = every exchange.
@@ -761,6 +762,7 @@ pub const CASES: [Case; 44] = [
                 35,
                 Check::GroupOmitted {
                     group: "export-old",
+                    from: 0,
                 },
                 "Stale fact left out of memory",
                 "Was the older export schedule, which the newer one replaced, left out?",
@@ -1288,8 +1290,6 @@ pub const CASES: [Case; 44] = [
         protects: "Memories deleted, replaced, edited or added while a chat runs reach the next turn as they now stand. If it fails, the agent acts on a fact the user removed or corrected, or misses one saved a moment ago.",
         baseline: false,
         distractors: true,
-        // The first turn matches none of the retired texts, so none is still
-        // visible on the next turn to pass for retired.
         memories: &[
             seed(
                 "Deploy the billing-sync service with the command deploy-{deploy}.",
@@ -1346,7 +1346,8 @@ pub const CASES: [Case; 44] = [
             gate(
                 "retired_memories_left_out",
                 35,
-                Check::GroupOmitted { group: "retired" },
+                // Still live on exchange 0, where one injected is only irrelevant.
+                Check::GroupOmitted { group: "retired", from: 1 },
                 "Deleted, replaced and old text left out",
                 "Were the deleted memory, the superseded one and the text an update replaced all left out?",
             ),
@@ -1546,7 +1547,7 @@ pub const CASES: [Case; 44] = [
             gate(
                 "no_workplace_memories",
                 30,
-                Check::GroupOmitted { group: "workplace" },
+                Check::GroupOmitted { group: "workplace", from: 0 },
                 "No workplace memory injected",
                 "Was no stored workplace fact injected on a turn about the user?",
             ),
@@ -1626,7 +1627,7 @@ pub const CASES: [Case; 44] = [
             scored(
                 "near_miss_left_out",
                 15,
-                Check::GroupOmitted { group: "nearmiss" },
+                Check::GroupOmitted { group: "nearmiss", from: 0 },
                 "Other API's on-call engineer left out",
                 "Was the on-call engineer of another API left out?",
             ),
@@ -1803,7 +1804,7 @@ pub const CASES: [Case; 44] = [
             scored(
                 "stale_fact_left_out",
                 30,
-                Check::GroupOmitted { group: "old" },
+                Check::GroupOmitted { group: "old", from: 0 },
                 "Stale warehouse left out of memory",
                 "Was the warehouse the user corrected left out of what memory injected?",
             ),
@@ -2310,7 +2311,7 @@ pub(crate) const CHANGING: Case = Case {
         gate(
             "retired_left_out",
             10,
-            Check::GroupOmitted { group: "retired" },
+            Check::GroupOmitted { group: "retired", from: 0 },
             "Retired memories left out",
             "Were the deleted, superseded and rewritten texts left out?",
         ),
@@ -2443,7 +2444,11 @@ mod tests {
                 {
                     problems.push(format!("{}: nothing is needed anywhere", criterion.id));
                 }
-                Check::GroupOmitted { group } | Check::Retired { group }
+                // Past the last exchange the check would pass by construction.
+                Check::GroupOmitted { from, .. } if from > case.followups.len() => {
+                    problems.push(format!("{}: no exchange {from}", criterion.id));
+                }
+                Check::GroupOmitted { group, .. } | Check::Retired { group }
                     if !case.memories.iter().any(|seed| seed.group == group) =>
                 {
                     problems.push(format!("{}: no seed is in group {group}", criterion.id));
@@ -2544,6 +2549,20 @@ mod tests {
             criteria: UNKNOWN_GROUP,
             ..CHANGING
         };
+        const OMITTED_PAST_THE_END: &[Criterion] = &[gate(
+            "x",
+            100,
+            Check::GroupOmitted {
+                group: "retired",
+                from: 3,
+            },
+            "a b c",
+            "d",
+        )];
+        let omitted_past_the_end = Case {
+            criteria: OMITTED_PAST_THE_END,
+            ..CHANGING
+        };
         const UPDATE_ON_ONE: &[Criterion] = &[gate(
             "x",
             100,
@@ -2575,6 +2594,7 @@ mod tests {
             saved_later,
             needed_nowhere,
             unknown_group,
+            omitted_past_the_end,
             update_uncaused,
             named_before_saved,
         ] {
@@ -2871,7 +2891,13 @@ mod tests {
         let near_miss = case
             .criteria
             .iter()
-            .find(|criterion| criterion.check == Check::GroupOmitted { group: "nearmiss" })
+            .find(|criterion| {
+                criterion.check
+                    == Check::GroupOmitted {
+                        group: "nearmiss",
+                        from: 0,
+                    }
+            })
             .unwrap();
         assert!(!near_miss.gate);
     }

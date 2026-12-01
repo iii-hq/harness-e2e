@@ -896,21 +896,27 @@ fn judge(check: Check, case: &Case, evidence: &Evidence, audit: &Audit) -> (bool
             "no memory was injected twice while visible",
             "injected again while its group was still visible",
         ),
-        Check::GroupOmitted { group } => {
+        Check::GroupOmitted { group, from } => {
             let found: Vec<(usize, String)> = audit
                 .injected
                 .iter()
-                .filter(|(_, line)| {
-                    evidence
-                        .seeds
-                        .iter()
-                        .any(|seed| seed.text == *line && seed.group == group)
+                .filter(|(index, line)| {
+                    *index >= from
+                        && evidence
+                            .seeds
+                            .iter()
+                            .any(|seed| seed.text == *line && seed.group == group)
                 })
                 .cloned()
                 .collect();
+            let since = if from > 0 {
+                format!(" from exchange {from} on")
+            } else {
+                String::new()
+            };
             verdict(
                 &found,
-                &format!("no {group} memory was injected"),
+                &format!("no {group} memory was injected{since}"),
                 &format!("{group} memory injected"),
             )
         }
@@ -3122,6 +3128,15 @@ mod tests {
                 Some(0),
                 "{retired}"
             );
+            // Injected on exchange 0, before the edits, it was still live: only irrelevant.
+            let early = block(0, vec![line(case, 0), line(case, retired)]);
+            let early = awards(case, vec![early, block(1, current.clone())]);
+            assert_eq!(
+                award(&early, "retired_memories_left_out"),
+                Some(35),
+                "{retired}"
+            );
+            assert_eq!(award(&early, "no_unrelated_memories"), Some(0), "{retired}");
         }
         // The memory saved a moment ago is missing.
         let missed = awards(case, vec![deploy, block(1, current[..2].to_vec())]);
