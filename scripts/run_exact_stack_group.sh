@@ -191,7 +191,7 @@ iii_trigger() {
 compose_trigger() {
   local function_id=$1
   shift
-  iii_trigger 600000 "$function_id" --namespace "$namespace" "$@"
+  iii_trigger 600000 "$function_id" --namespace "$namespace" "${compose_cli_args[@]}" "$@"
 }
 
 start_compose() {
@@ -597,6 +597,13 @@ observed_cli_version=$("$iii_bin" --version 2>&1)
 printf '%s\n' "$observed_cli_version" >"$artifact_dir/iii-version.txt"
 [[ "$observed_cli_version" == *"$cli_version"* ]] || fail \
   "iii CLI version mismatch: expected $cli_version, observed $observed_cli_version"
+# Stream-following CLIs omit the JSON receipt from stdout. Older pinned CLIs
+# already print it and do not recognize --no-follow.
+compose_cli_args=()
+trigger_help=$("$iii_bin" trigger --help)
+if [[ "$trigger_help" == *--no-follow* ]]; then
+  compose_cli_args+=(--no-follow)
+fi
 
 if [[ "$campaign_group_id" == case-kanban-* ]] && [[ -z "$assemble_only" ]]; then
   fixture_root=${HARNESS_E2E_KANBAN_FIXTURE_ROOT:-"$repo_root/target/kanban-fixture"}

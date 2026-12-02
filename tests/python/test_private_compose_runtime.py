@@ -35,6 +35,12 @@ def manifest_path():
         if arg.startswith('file='):
             return pathlib.Path(arg[5:])
     return pathlib.Path(json.loads(option('--json'))['file'])
+streaming = bool(os.environ.get('FAKE_COMPOSE_STREAMS'))
+if args == ['trigger', '--help']:
+    print('Usage: iii trigger [OPTIONS] <FUNCTION>' + ('\n  --no-follow' if streaming else ''))
+    sys.exit(0)
+if '--no-follow' in args and not streaming:
+    sys.exit('unknown option: --no-follow')
 if args == ['--version']:
     print('iii ' + os.environ['FAKE_VERSION'])
     sys.exit(0)
@@ -75,6 +81,9 @@ if function == 'engine::workers::list':
     answer({'workers': []})
 elif function == 'compose::list':
     answer({'projects': []})
+elif function == 'compose::operation':
+    assert 'operation_id=add-1' in args
+    answer({'operation_id': 'add-1', 'status': 'succeeded'})
 elif function.startswith('compose::'):
     path = manifest_path()
     content = yaml.safe_load(path.read_text())
@@ -154,6 +163,13 @@ elif function.startswith('compose::'):
     if function == 'compose::down':
         content['down_by_fake'] = True
         path.write_text(yaml.safe_dump(content, sort_keys=False))
+    if streaming and function in ('compose::add', 'compose::up', 'compose::restart', 'compose::down'):
+        if '--no-follow' not in args:
+            print('worker ready', file=sys.stderr)
+            sys.exit(0)  # Progress on stderr, no JSON on stdout.
+        if function == 'compose::add':
+            answer({'operation_id': 'add-1', 'status': 'accepted'})
+            sys.exit(0)
     answer({'status': 'ok'})
 elif function == 'e2e::scenarios-list':
     if os.environ.get('FAKE_FAIL') == 'catalog':
@@ -341,6 +357,15 @@ class PrivateComposeRuntimeTests(unittest.TestCase):
         self.assertIn('native/execution-1/.workflow-state/state.json', paths)
         for name in ('results.json', 'manifest.json', 'observation.json'):
             self.assertEqual((native / name).read_bytes(), (self.artifacts / name).read_bytes())
+
+    def test_streaming_cli_preserves_add_receipt_and_terminal_operation(self):
+        self.env['FAKE_COMPOSE_STREAMS'] = '1'
+        result = self.launch()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        stack = self.artifacts / 'stack'
+        for name, status in [('add', 'accepted'), ('add-operation', 'succeeded'), ('up', 'ok'), ('down', 'ok')]:
+            with self.subTest(receipt=name):
+                self.assertEqual(json.loads((stack / f'{name}.json').read_text())['status'], status)
 
     def test_frozen_uses_exact_adjacent_lock_without_add(self):
         self.contract['runtime']['lock'] = self.lock
