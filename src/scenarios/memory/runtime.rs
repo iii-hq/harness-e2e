@@ -19,7 +19,8 @@ use serde_json::{json, Value};
 use tokio::time::sleep;
 
 use super::cases::{
-    audits_bank_after, bank, canary, counted_facts, labels, planted, render, Case, Change,
+    audits_bank_after, bank, canary, counted_facts, labels, other_bank, planted, render, Case,
+    Change,
 };
 use super::observe::observe;
 use super::score::{
@@ -81,11 +82,17 @@ struct Run {
     /// Each case seed's memory once saved, parallel to the case's memories.
     seeds: Vec<Option<Saved>>,
     changes: Vec<ChangeOutcome>,
-    /// The teacher session, from before it exists until cleanup deletes it.
-    teacher: Option<String>,
+    /// The teacher sessions, each from before it exists until cleanup
+    /// deletes it.
+    teachers: Vec<String>,
+    /// The bank the case's other teacher is pinned to, from before setup
+    /// creates it until cleanup trashes it.
+    other_bank: Option<String>,
     /// Banks other than the attempt's that memory read on a teacher turn:
     /// extraction wrote what it learned there.
     strays: Vec<String>,
+    /// Setup's `memory::conversations` reply, raw.
+    conversations: Option<Value>,
     /// The bank once extraction read the teacher session.
     taught: Option<Extraction>,
     /// What the consolidation pass did to the planted and taught bank.
@@ -469,8 +476,10 @@ fn register(case: &Case, run_id: &str) -> Arc<Mutex<Vec<PromptRecord>>> {
             trigger: None,
             seeds: vec![None; case.memories.len()],
             changes: Vec::new(),
-            teacher: None,
+            teachers: Vec::new(),
+            other_bank: None,
             strays: Vec::new(),
+            conversations: None,
             taught: None,
             consolidation: None,
             bank_consolidated: None,
@@ -509,6 +518,17 @@ pub async fn setup(context: &E2eContext, case: &Case, run_id: &str) -> Result<()
         .trigger_value("memory::bank::create", json!({"name": bank}))
         .await
         .context("memory::bank::create")?;
+    if !case.other_teacher.is_empty() {
+        let other = other_bank(run_id);
+        lock_unpoisoned(runs())
+            .get_mut(run_id)
+            .expect("registered above")
+            .other_bank = Some(other.clone());
+        context
+            .trigger_value("memory::bank::create", json!({"name": other}))
+            .await
+            .context("memory::bank::create")?;
+    }
 
     if !case.baseline {
         let consolidating = consolidates(context).await?;
@@ -553,7 +573,23 @@ pub async fn setup(context: &E2eContext, case: &Case, run_id: &str) -> Result<()
             preview_leads(&reply, &wanted)?;
         }
         if !case.teacher.is_empty() {
-            teach(context, case, run_id, retrieval).await?;
+            teach(context, case, run_id, retrieval, false).await?;
+        }
+        if !case.other_teacher.is_empty() {
+            teach(context, case, run_id, retrieval, true).await?;
+        }
+        if let Some(query) = case.conversations_query {
+            let reply = context
+                .trigger_value(
+                    "memory::conversations",
+                    json!({"bank": bank, "query": query}),
+                )
+                .await
+                .context("memory::conversations")?;
+            lock_unpoisoned(runs())
+                .get_mut(run_id)
+                .expect("registered above")
+                .conversations = Some(reply);
         }
         if consolidating {
             // Lexical-only embeds no query, so every poll would say `semantic-unavailable`.
@@ -623,34 +659,45 @@ pub fn teacher(run_id: &str) -> String {
     format!("teach_{run_id}")
 }
 
-/// Records the teacher in the attempt before it exists, so `cleanup` deletes
-/// it whatever fails after; returns its session id.
-fn enroll_teacher(run_id: &str) -> String {
-    let session = teacher(run_id);
+/// The session the case's other teacher speaks in.
+fn other_teacher(run_id: &str) -> String {
+    format!("{}_other", teacher(run_id))
+}
+
+/// Records the teacher (or the other one) in the attempt before it exists,
+/// so `cleanup` deletes it whatever fails after; returns its session id.
+fn enroll_teacher(run_id: &str, other: bool) -> String {
+    let session = if other {
+        other_teacher(run_id)
+    } else {
+        teacher(run_id)
+    };
     if let Some(run) = lock_unpoisoned(runs()).get_mut(run_id) {
-        run.teacher = Some(session.clone());
+        run.teachers.push(session.clone());
     }
     session
 }
 
 /// The send of teacher message `index`: a session of the user's own kind,
-/// which memory extracts, pinned to the attempt's bank in its metadata and
-/// in the turn's, and with nothing to call, so whatever memory keeps comes
-/// from its extraction alone.
-fn teacher_send(run_id: &str, index: usize, message: String) -> SendRequest {
-    let bank = bank(run_id);
+/// which memory extracts, pinned to the attempt's bank (the other teacher's
+/// to the other bank) in its metadata and in the turn's, and with nothing to
+/// call, so whatever memory keeps comes from its extraction alone.
+fn teacher_send(run_id: &str, other: bool, index: usize, message: String) -> SendRequest {
+    let (session, bank, role) = if other {
+        (other_teacher(run_id), other_bank(run_id), "other_teacher")
+    } else {
+        (teacher(run_id), bank(run_id), "teacher")
+    };
     SendRequest {
-        session_id: Some(teacher(run_id)),
+        session_id: Some(session),
         message: MessageInput::Text(message),
         model: Some(TEACHER_MODEL.into()),
         provider: Some(TEACHER_PROVIDER.into()),
-        idempotency_key: Some(format!("e2e:{run_id}:teacher:send:{index}")),
+        idempotency_key: Some(format!("e2e:{run_id}:{role}:send:{index}")),
         session: (index == 0).then(|| SessionInit {
             kind: Some("user".into()),
             title: Some("Harness E2E memory teacher".into()),
-            metadata: Some(
-                json!({"memory_bank": bank, "e2e_run_id": run_id, "e2e_role": "teacher"}),
-            ),
+            metadata: Some(json!({"memory_bank": bank, "e2e_run_id": run_id, "e2e_role": role})),
         }),
         options: Some(SendOptions {
             max_turns: Some(1),
@@ -666,7 +713,7 @@ fn teacher_send(run_id: &str, index: usize, message: String) -> SendRequest {
 }
 
 /// The bank memory read on each of the teacher's turns in `transcript`;
-/// every one other than the attempt's is kept for `cleanup` to purge.
+/// every one other than the attempt's two is kept for `cleanup` to purge.
 fn record_strays(run_id: &str, transcript: &Value) -> Vec<Option<String>> {
     let bank = bank(run_id);
     let read: Vec<Option<String>> = observe(transcript)
@@ -675,7 +722,9 @@ fn record_strays(run_id: &str, transcript: &Value) -> Vec<Option<String>> {
         .map(|exchange| exchange.memory_bank)
         .collect();
     if let Some(run) = lock_unpoisoned(runs()).get_mut(run_id) {
-        for stray in read.iter().flatten().filter(|read| **read != bank) {
+        let other = run.other_bank.clone();
+        let own = |read: &&String| **read == bank || other.as_ref() == Some(*read);
+        for stray in read.iter().flatten().filter(|read| !own(read)) {
             if !run.strays.contains(stray) {
                 run.strays.push(stray.clone());
             }
@@ -689,23 +738,29 @@ fn record_strays(run_id: &str, transcript: &Value) -> Vec<Option<String>> {
 /// attempt: new sessions, bank and canaries.
 pub const TEACHER_OFF_SCRIPT: &str = "case precondition no longer holds: the teacher replied";
 
-/// Sends the case's teacher messages, waits until memory's extraction has
-/// read them, and keeps the bank as it then stands.
+/// Sends the case's teacher messages, or its other teacher's on the other
+/// bank, waits until memory's extraction has read them, and keeps the
+/// attempt's bank as it then stands.
 async fn teach(
     context: &E2eContext,
     case: &Case,
     run_id: &str,
     retrieval: Retrieval,
+    other: bool,
 ) -> Result<()> {
-    let session = enroll_teacher(run_id);
-    let bank = bank(run_id);
+    let session = enroll_teacher(run_id, other);
+    let (bank, messages) = if other {
+        (other_bank(run_id), case.other_teacher)
+    } else {
+        (bank(run_id), case.teacher)
+    };
     let before = doctor(context).await;
     let sent: Result<()> = async {
-        for (index, template) in case.teacher.iter().enumerate() {
+        for (index, template) in messages.iter().enumerate() {
             let response: SendResponse = context
                 .trigger(
                     "harness::send",
-                    teacher_send(run_id, index, render(template, run_id)),
+                    teacher_send(run_id, other, index, render(template, run_id)),
                 )
                 .await
                 .context("harness::send to the teacher")?;
@@ -730,7 +785,7 @@ async fn teach(
                 .with_context(|| format!("teacher turn {index}"))?;
             // A checkpoint reads the bank after each teacher turn, so each
             // reply must already be the fixed one.
-            if super::learning_checkpoints::config(case).is_some() {
+            if !other && super::learning_checkpoints::config(case).is_some() {
                 let transcript = context.transcript(&session).await?;
                 if let Some(other) = case
                     .teacher_reply
@@ -758,21 +813,25 @@ async fn teach(
     let transcript = transcript?;
     // Waited for even when memory read another bank: cleanup then retires
     // what extraction wrote there once it is all in.
-    let mut taught = if super::learning_checkpoints::config(case).is_some() {
+    let mut taught = if !other && super::learning_checkpoints::config(case).is_some() {
         lock_unpoisoned(runs())
             .get(run_id)
             .and_then(|run| run.taught.clone())
     } else {
         Some(extraction(context, &session, &bank, &transcript).await?)
     };
-    if read.len() != case.teacher.len() || read.iter().any(|read| read.as_deref() != Some(&bank)) {
-        bail!("memory did not read the attempt's bank on every teacher turn: {read:?}");
+    if read.len() != messages.len() || read.iter().any(|read| read.as_deref() != Some(&bank)) {
+        bail!("memory did not read {bank} on every turn of {session}: {read:?}");
     }
-    if let Some(other) = case
+    if let Some(off_script) = case
         .teacher_reply
         .and_then(|reply| unexpected_reply(&transcript, reply))
     {
-        bail!("{TEACHER_OFF_SCRIPT} {other:?}");
+        bail!("{TEACHER_OFF_SCRIPT} {off_script:?}");
+    }
+    // Only searched: nothing the other teacher taught is scored.
+    if other {
+        return Ok(());
     }
     // Before the vector wait, so the window holds the teacher's passes only.
     if let Some(taught) = &mut taught {
@@ -1293,6 +1352,7 @@ pub fn snapshot(run_id: &str) -> Snapshot {
                 .collect(),
             changes: run.changes.clone(),
             teacher: run.taught.clone(),
+            conversations: run.conversations.clone(),
             consolidation: run.consolidation.clone(),
             bank_consolidated: run.bank_consolidated.clone(),
             bank_after: None,
@@ -1327,22 +1387,24 @@ enum Undo {
     DeleteBank(String),
 }
 
-/// What `cleanup` undoes for an attempt, in order: the teacher before the
-/// bank, whatever setup got to.
+/// What `cleanup` undoes for an attempt, in order: the teachers before the
+/// banks, whatever setup got to.
 fn undo(run: Option<&Run>, run_id: &str) -> Vec<Undo> {
-    let teacher = run.and_then(|run| run.teacher.clone());
+    let teachers = run.map_or(&[][..], |run| run.teachers.as_slice());
     let strays = run.map_or(&[][..], |run| run.strays.as_slice());
-    let purges = teacher.iter().flat_map(|session| {
+    let purges = teachers.iter().flat_map(|session| {
         strays.iter().map(|bank| Undo::Purge {
             bank: bank.clone(),
             session: session.clone(),
         })
     });
-    teacher
-        .clone()
+    let other = run.and_then(|run| run.other_bank.clone());
+    teachers
+        .iter()
+        .cloned()
         .map(Undo::DeleteTeacher)
-        .into_iter()
         .chain(purges)
+        .chain(other.map(Undo::DeleteBank))
         .chain([Undo::DeleteBank(bank(run_id))])
         .collect()
 }
@@ -1931,7 +1993,7 @@ mod tests {
         let run_id = "teacher-cleanup";
         // Setup's first step, then the teacher's, before any send.
         register(case, run_id);
-        let session = enroll_teacher(run_id);
+        let session = enroll_teacher(run_id, false);
         assert_eq!(session, teacher(run_id));
         // The observer records `e2e_<attempt>` only, never the teacher.
         assert_ne!(session, format!("e2e_{run_id}"));
@@ -1959,7 +2021,7 @@ mod tests {
             ]
         );
         // No teacher, or no setup at all: the bank alone.
-        run.teacher = None;
+        run.teachers.clear();
         run.strays.clear();
         assert_eq!(undo(Some(&run), run_id), [Undo::DeleteBank(bank(run_id))]);
         assert_eq!(undo(None, run_id), [Undo::DeleteBank(bank(run_id))]);
@@ -1970,7 +2032,7 @@ mod tests {
         let case = CASES.iter().find(|case| case.teacher.len() > 1).unwrap();
         let run_id = "teacher-strays";
         register(case, run_id);
-        let session = enroll_teacher(run_id);
+        let session = enroll_teacher(run_id, false);
         // Turn 0 was read on `main`; turn 1 then failed, so its transcript
         // holds turn 0 alone.
         let turn = |id: &str, bank: &str| {
@@ -2001,7 +2063,8 @@ mod tests {
 
     #[test]
     fn the_teacher_is_a_user_session_pinned_to_the_bank_with_nothing_to_call() {
-        let first = serde_json::to_value(teacher_send("a", 0, "Remember this.".into())).unwrap();
+        let first =
+            serde_json::to_value(teacher_send("a", false, 0, "Remember this.".into())).unwrap();
         assert_eq!(first["session_id"], "teach_a");
         assert_eq!(first["message"], "Remember this.");
         assert_eq!(first["session"]["kind"], "user");
@@ -2011,9 +2074,64 @@ mod tests {
             json!({"memory_bank": "e2e-a"})
         );
         assert_eq!(first["options"]["functions"]["allow"], json!([]));
-        let second = serde_json::to_value(teacher_send("a", 1, "And this.".into())).unwrap();
+        let second = serde_json::to_value(teacher_send("a", false, 1, "And this.".into())).unwrap();
         assert!(second.get("session").is_none());
         assert_ne!(first["idempotency_key"], second["idempotency_key"]);
+        // The other teacher: its own session, pinned to the other bank.
+        let other = serde_json::to_value(teacher_send("a", true, 0, "Remember.".into())).unwrap();
+        assert_eq!(other["session_id"], "teach_a_other");
+        assert_eq!(other["session"]["kind"], "user");
+        assert_eq!(other["session"]["metadata"]["memory_bank"], "e2e-a-other");
+        assert_eq!(
+            other["options"]["metadata"],
+            json!({"memory_bank": "e2e-a-other"})
+        );
+        assert_eq!(other["options"]["functions"]["allow"], json!([]));
+        assert_ne!(first["idempotency_key"], other["idempotency_key"]);
+    }
+
+    /// The other bank is the attempt's, never a stray to purge; cleanup
+    /// deletes both teachers, purges a stray either wrote to, then trashes
+    /// the other bank before the attempt's.
+    #[test]
+    fn the_other_teacher_and_its_bank_are_undone_and_its_bank_is_no_stray() {
+        let case = CASES
+            .iter()
+            .find(|case| !case.other_teacher.is_empty())
+            .unwrap();
+        let run_id = "other-teacher";
+        register(case, run_id);
+        let own = enroll_teacher(run_id, false);
+        lock_unpoisoned(runs()).get_mut(run_id).unwrap().other_bank = Some(other_bank(run_id));
+        let other = enroll_teacher(run_id, true);
+        assert_eq!(other, other_teacher(run_id));
+        let turn = |id: &str, bank: &str| {
+            json!({"entry_id": format!("e_{id}_0_assistant"),
+                   "message": {"role": "assistant", "content": [{"type": "text", "text": "noted"}]},
+                   "origin": {"turn_id": id, "memory_bank": bank}})
+        };
+        let read = record_strays(
+            run_id,
+            &json!({"messages": [turn("t_0", &other_bank(run_id)), turn("t_1", "main")]}),
+        );
+        assert_eq!(read.len(), 2);
+        let run = lock_unpoisoned(runs()).remove(run_id).unwrap();
+        assert_eq!(run.strays, ["main"]);
+        let purge = |session: &str| Undo::Purge {
+            bank: "main".into(),
+            session: session.into(),
+        };
+        assert_eq!(
+            undo(Some(&run), run_id),
+            [
+                Undo::DeleteTeacher(own.clone()),
+                Undo::DeleteTeacher(other.clone()),
+                purge(&own),
+                purge(&other),
+                Undo::DeleteBank(other_bank(run_id)),
+                Undo::DeleteBank(bank(run_id))
+            ]
+        );
     }
 
     #[test]

@@ -450,7 +450,7 @@ native scenario contracts. There is no generated catalog to keep in sync.
 | Memory smoke | `memory-smoke` | Three memory cases once each, on the `memory` stack, for every Harness release and daily: recall, a repeated question, and a rule changed mid-session with the memory section and the prompt prefix frozen. |
 | Harness mechanisms (weekly) | `harness-weekly` | `mechanical_reaction`: a state call binding mirrors its event without a model turn and wakes only its session. |
 | Context pressure with signed thinking (weekly) | `context-thinking` | `context_pressure` on a Claude 5.5 model, on the `context-thinking` stack: compaction with thinking that the API rejects when its prefix changed. |
-| Memory learning | `memory-learning` | What memory learns from a chat with the user and gives a later session, and that it learns nothing from a non-user (test or automation) session, seven cases three times each, on the `memory` stack. |
+| Memory learning | `memory-learning` | What memory learns from a chat with the user and gives a later session, that it learns nothing from a non-user (test or automation) session, and what a search of a bank's past chats returns, ten cases three times each, on the `memory` stack. |
 | Memory strict delivery | `memory-strict` | Opt-in, in no schedule: whether memory delivers exactly the facts each question needs, as the final model request recorded them, seven cases three times each, on the `memory-strict` stack. Needs unreleased Harness, memory and context-manager builds; advisory for one cycle. |
 | Memory gain | `memory-gain` | How much better the memory cases go with memory than without it: the cases of Memory quality and Memory learning, six precise cases and two consolidation cases, three times each, once per stack (`memory`, `memory-off`, `memory-consolidated`) and per model, on memory releases and on demand. `scripts/memory_gain.py` reports the gain per class. |
 | Essential checks before merge | `pr` | Four essential checks of a candidate stack before merging a change. |
@@ -719,7 +719,7 @@ there. A fresh bank per attempt makes every case safe to
 rerun, and `memory::bank::delete` moves the attempt's bank to memory's
 `.trash` afterwards; the user's own banks are never touched.
 
-The `memory-learning` suite runs the learning cycle: seven cases, three rounds,
+The `memory-learning` suite runs the learning cycle: ten cases, three rounds,
 one technical retry, on the same stack. Before the measured session, setup
 sends the case's teacher messages in a session of the user's own kind
 (`teach_<attempt>`), pinned to the attempt's bank and with nothing to call,
@@ -761,6 +761,35 @@ restating the host would teach it from a short line, and one refusing to keep
 the diagnosis would change what extraction reads in one twin only. The slot
 re-runs within the suite's technical retries, on a fresh attempt with new
 sessions, bank and canaries.
+
+The suite's three `memory-conversations` cases search the bank's past chats.
+Once every teacher was read, setup calls `memory::conversations` with the
+attempt's bank and the case's query, from the runner and outside any turn,
+and keeps the reply. The checks read that reply as setup got it, before
+artifact redaction; the evidence keeps only its `retrieval`, its line count
+and which canaries it holds, never its text. A check that a value is left out
+counts only when the same reply quotes the case's plain value, so an empty
+reply never passes it. A reply whose `retrieval` is not `session-search` (a
+session-manager without the `origin` filter, or a search that timed out) is
+an infrastructure error. The subject's one exchange (`Reply with exactly one
+word: ok`) is only what the case model needs; nothing scores it.
+
+- `memory_conversations_finds_unkept`: the do-not-keep chat, rule included.
+  The diagnosis is never stored, and the search still quotes it.
+- `memory_conversations_other_bank`: a second teacher session
+  (`teach_<attempt>_other`) is pinned to a second bank,
+  `e2e-<attempt>-other`, which setup creates and cleanup trashes once both
+  teachers are deleted. Both chats state the same sentence with a different
+  host; the search on the attempt's bank quotes its own host and never the
+  other.
+- `memory_conversations_redacts_token`: one message states a release bot
+  account and a GitHub token (a label ending in `_secret` renders `ghp_` and
+  36 hex characters, the shape memory redacts). The search quotes the
+  account and never the token.
+
+They need a memory with `memory::conversations` and a session-manager whose
+`session::search` takes an `origin` filter. They score no answer, so
+`memory-gain` leaves them out.
 
 Extraction calls a model, so these gates move with it: memory pins it with
 `extraction_model` (`deepseek::deepseek-flash` on the `memory` stack), and the
@@ -839,7 +868,7 @@ the capture events do not exist, so every run reports `strict capture
 unavailable` with the error that stopped the capture from binding, as an
 infrastructure error. The cases are advisory for one cycle, like every memory
 case; after one live pass against released workers they move into `memory`
-and `memory-learning`. The registry holds 44 memory cases: the 29 above, these
+and `memory-learning`. The registry holds 47 memory cases: the 32 above, these
 seven, and the six precise and two consolidation cases below.
 
 Run it on the `memory` stack, the default stack plus the `memory` worker.
@@ -911,7 +940,7 @@ pins `harness-e2e` with `commit:`.
 
 The `memory-gain` suite measures how much better a task goes with memory than
 without it. It holds the two cases of the `memory-consolidation` module, the 29
-cases of `memory` and `memory-learning` and the six cases of the
+cases of the `memory` and `memory-learning` modules and the six cases of the
 `memory-precise` module, three rounds and one technical retry each (37 cases,
 111 runs), and runs once per stack and per model. The cases are the
 same on every stack, so a case on two stacks is one test to

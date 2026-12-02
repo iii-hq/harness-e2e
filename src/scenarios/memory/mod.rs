@@ -20,6 +20,7 @@ use crate::context::E2eContext;
 pub mod attribute_cases;
 pub mod cases;
 pub mod consolidation_cases;
+pub mod conversations_cases;
 pub mod history_cases;
 pub mod incremental_cases;
 pub mod learning_checkpoints;
@@ -54,8 +55,9 @@ impl Memory {
 }
 
 /// What `setup` plants and what the case changes later, rendered for
-/// `run_id`, and what its teacher says. `entities`, `changes`, `teacher` and
-/// `teacher_reply` are written only when the case has them, so a case
+/// `run_id`, and what its teachers say and its search asks. `entities`,
+/// `changes`, `teacher`, `teacher_reply`, `other_teacher` and
+/// `conversations_query` are written only when the case has them, so a case
 /// without them keeps its digest.
 fn planted_state(case: &Case, run_id: &str) -> Value {
     if case.baseline {
@@ -104,6 +106,12 @@ fn planted_state(case: &Case, run_id: &str) -> Value {
     }
     if let Some(reply) = case.teacher_reply {
         state["teacher_reply"] = reply.into();
+    }
+    if !case.other_teacher.is_empty() {
+        state["other_teacher"] = json!(case.other_teacher);
+    }
+    if let Some(query) = case.conversations_query {
+        state["conversations_query"] = query.into();
     }
     state
 }
@@ -335,6 +343,20 @@ mod tests {
             assert_eq!(
                 state.get("teacher_reply"),
                 case.teacher_reply.map(Value::from).as_ref(),
+                "{}",
+                case.id
+            );
+            assert_eq!(
+                state.get("other_teacher"),
+                (!case.other_teacher.is_empty())
+                    .then(|| json!(case.other_teacher))
+                    .as_ref(),
+                "{}",
+                case.id
+            );
+            assert_eq!(
+                state.get("conversations_query"),
+                case.conversations_query.map(Value::from).as_ref(),
                 "{}",
                 case.id
             );

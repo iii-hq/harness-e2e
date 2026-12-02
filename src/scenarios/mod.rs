@@ -720,6 +720,9 @@ scenarios! {
     MemoryPreciseLongMessage = "memory_precise_long_message" => memory::Memory(41),
     MemoryConsolidationStaleFact = "memory_consolidation_stale_fact" => memory::Memory(42),
     MemoryConsolidationRewordedFact = "memory_consolidation_reworded_fact" => memory::Memory(43),
+    MemoryConversationsFindsUnkept = "memory_conversations_finds_unkept" => memory::Memory(44),
+    MemoryConversationsOtherBank = "memory_conversations_other_bank" => memory::Memory(45),
+    MemoryConversationsRedactsToken = "memory_conversations_redacts_token" => memory::Memory(46),
     JudgeQualityJevbenchEasy = "judge_quality_jevbench_easy" => judge_quality::JudgeQuality(0),
     JudgeQualityJevbenchOriginal = "judge_quality_jevbench_original" => judge_quality::JudgeQuality(1),
     JudgeQualityJevbenchHard = "judge_quality_jevbench_hard" => judge_quality::JudgeQuality(2),
@@ -1112,7 +1115,7 @@ mod tests {
                 .materialize("run", scenario.canonical_seed())
                 .unwrap();
         }
-        assert_eq!(ids.len(), 127);
+        assert_eq!(ids.len(), 130);
     }
 
     #[test]
@@ -1535,7 +1538,7 @@ memory_rule_fit sha256:7a1773ee7a8228dfc1cb2226563aeb553e3990d1578b8a8a69cb4f891
             ScenarioId::MemoryCurrentAndHistory,
             ScenarioId::MemoryIncrementalLongRecall,
         ];
-        assert_eq!(memory::IDS.len(), 44);
+        assert_eq!(memory::IDS.len(), 47);
         assert_eq!(memory::IDS[22], "memory_learn_then_recall");
         assert_eq!(memory::IDS[28], "memory_keeps_without_a_rule");
         for case in &CASES {

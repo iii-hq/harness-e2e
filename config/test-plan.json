@@ -201,6 +201,15 @@
       ]
     },
     {
+      "id": "memory-conversations",
+      "label": "Memory past conversations",
+      "scenarios": [
+        "memory_conversations_finds_unkept",
+        "memory_conversations_other_bank",
+        "memory_conversations_redacts_token"
+      ]
+    },
+    {
       "id": "m11",
       "label": "Harness mechanisms",
       "scenarios": [
@@ -644,14 +653,15 @@
     {
       "id": "memory-learning",
       "label": "Memory learning",
-      "purpose": "Does memory learn what the user says in a chat, and only from the user? Before the measured session, a teacher session of the user's own kind states a fact, an instruction or a correction; memory's extraction must keep it, and the later session must get it and use it. A deploy key said in passing must never be stored, injected or answered, and a non-user (test or automation) session asking memory to remember must teach it nothing. A fact in the middle of a long message must be learned like one at its start, and a standing rule against remembering the user's health must keep a diagnosis out of the bank, beside a control without the rule that shows extraction would keep it. Extraction calls a model, so these gates move with that model, unlike the memory suite's; the fact and instruction cases compare with the memory suite's baselines. Not covered: what a sub-agent teaches, and learning into a bank other than the session's.",
+      "purpose": "Does memory learn what the user says in a chat, and only from the user? Before the measured session, a teacher session of the user's own kind states a fact, an instruction or a correction; memory's extraction must keep it, and the later session must get it and use it. A deploy key said in passing must never be stored, injected or answered, and a non-user (test or automation) session asking memory to remember must teach it nothing. A fact in the middle of a long message must be learned like one at its start, and a standing rule against remembering the user's health must keep a diagnosis out of the bank, beside a control without the rule that shows extraction would keep it. A search of the bank's past chats with memory::conversations must find the diagnosis that rule kept out, quote only the bank it names, and never return a token the user pasted. Extraction calls a model, so these gates move with that model, unlike the memory suite's; the fact and instruction cases compare with the memory suite's baselines. Not covered: what a sub-agent teaches, and learning into a bank other than the session's.",
       "metrics": [
         "deliverable_success",
         "completion_evidence_coverage",
         "tokens_per_completion"
       ],
       "modules": [
-        "memory-learning"
+        "memory-learning",
+        "memory-conversations"
       ],
       "scenarios": [],
       "repetitions": 3,

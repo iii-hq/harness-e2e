@@ -35,6 +35,8 @@ pub const CURRENT_AND_HISTORY: Case = Case {
     preview_first: &[],
     teacher: &[],
     teacher_reply: None,
+    conversations_query: None,
+    other_teacher: &[],
     changes: &[],
     criteria: &[
         Criterion {

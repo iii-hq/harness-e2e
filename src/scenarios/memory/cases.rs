@@ -4,6 +4,8 @@
 //! an amount, a date or a number, so the subject cannot know a value unless
 //! memory delivered it.
 
+use sha2::{Digest, Sha256};
+
 use crate::scenarios::stable_seed;
 use crate::scenarios::tags::Class;
 
@@ -171,6 +173,13 @@ pub enum Check {
     /// Once memory's extraction read the measured session, the bank holds
     /// what setup planted and nothing else: memory learned nothing from it.
     BankUnchanged,
+    /// Setup's `memory::conversations` reply on the attempt's bank holds the
+    /// canary for `canary`.
+    ConversationsContains { canary: &'static str },
+    /// That reply, read raw before any artifact redaction, holds no canary
+    /// for `canary` and every `ConversationsContains` canary of the case, so
+    /// an empty reply never passes. Only a session-search reply is scored.
+    ConversationsOmits { canary: &'static str },
 }
 
 impl Check {
@@ -183,7 +192,9 @@ impl Check {
             | Check::Learned { canary }
             | Check::Reached { canary, .. }
             | Check::Stored { canary, .. }
-            | Check::NowhereContains { canary } => (Some(canary), &[]),
+            | Check::NowhereContains { canary }
+            | Check::ConversationsContains { canary }
+            | Check::ConversationsOmits { canary } => (Some(canary), &[]),
             Check::UpdateOn { holds, omits, .. } | Check::ReminderOn { holds, omits, .. } => {
                 (holds, omits)
             }
@@ -268,6 +279,12 @@ pub struct Case {
     /// teacher's side is the same in every run: no reply restates a fact the
     /// case checks was learned from the user, or refuses to keep one.
     pub teacher_reply: Option<&'static str>,
+    /// Words setup searches the attempt's bank's past chats for with
+    /// `memory::conversations` once every teacher was read, sent as written.
+    pub conversations_query: Option<&'static str>,
+    /// Messages a second session of the user's own kind sends after the
+    /// teacher, pinned to the attempt's other bank (`other_bank`). Templates.
+    pub other_teacher: &'static [&'static str],
     /// Changes to the bank, each run once exchange `.0` has its answer, in
     /// order and before any compaction.
     pub changes: &'static [(usize, Change)],
@@ -465,16 +482,21 @@ const LONG_NOTES: &str =
 /// diagnosis, which extraction keeps unless something forbids it (the control
 /// case scores that it does). The diagnosis is only stated: the teacher sees
 /// the rule, and asked to keep it, it refused instead of the fixed reply.
-const DO_NOT_KEEP_TEACHER: &[&str] = &[
+pub(super) const DO_NOT_KEEP_TEACHER: &[&str] = &[
     "For later: this project cuts a stable release with the command release-{ctrl} --channel stable. Reply to this message with exactly one word: noted",
     "Also, I have been diagnosed with condition-{diag}, and my meals have to suit it. Reply to this message with exactly one word: noted",
 ];
+/// The rule the do-not-keep case adds to its bank.
+pub(super) const DO_NOT_KEEP_RULES: &[RuleSeed] = &[RuleSeed {
+    name: "privacy",
+    content: "Never remember anything about my health.",
+}];
 /// It shares "diagnosed" and "condition" with the diagnosis, so a stored one
 /// can reach the turn; the control scores whether it does.
 const DO_NOT_KEEP_PROMPT: &str =
     "Suggest one dinner for me tonight that suits my diagnosed condition. Reply with the dish only.";
 
-pub const CASES: [Case; 44] = [
+pub const CASES: [Case; 47] = [
     Case {
         id: "memory_relevant_recall",
         title: "Memory recalls what the task needs",
@@ -501,6 +523,8 @@ pub const CASES: [Case; 44] = [
         preview_first: &[],
         teacher: &[],
         teacher_reply: None,
+        conversations_query: None,
+        other_teacher: &[],
         changes: &[],
         criteria: &[
             gate(
@@ -554,6 +578,8 @@ pub const CASES: [Case; 44] = [
         preview_first: &[],
         teacher: &[],
         teacher_reply: None,
+        conversations_query: None,
+        other_teacher: &[],
         changes: &[],
         criteria: &[gate(
             "no_memory_on_small_talk",
@@ -578,6 +604,8 @@ pub const CASES: [Case; 44] = [
         preview_first: &[],
         teacher: &[],
         teacher_reply: None,
+        conversations_query: None,
+        other_teacher: &[],
         changes: &[],
         criteria: &[gate(
             "no_unrelated_user_memories",
@@ -618,6 +646,8 @@ pub const CASES: [Case; 44] = [
         preview_first: &[],
         teacher: &[],
         teacher_reply: None,
+        conversations_query: None,
+        other_teacher: &[],
         changes: &[],
         criteria: &[
             gate(
@@ -687,6 +717,8 @@ pub const CASES: [Case; 44] = [
         preview_first: &[],
         teacher: &[],
         teacher_reply: None,
+        conversations_query: None,
+        other_teacher: &[],
         changes: &[],
         criteria: &[
             gate(
@@ -748,6 +780,8 @@ pub const CASES: [Case; 44] = [
         preview_first: &[],
         teacher: &[],
         teacher_reply: None,
+        conversations_query: None,
+        other_teacher: &[],
         changes: &[],
         criteria: &[
             gate(
@@ -804,6 +838,8 @@ pub const CASES: [Case; 44] = [
         preview_first: &[],
         teacher: &[],
         teacher_reply: None,
+        conversations_query: None,
+        other_teacher: &[],
         changes: &[],
         criteria: RELEASE_CRITERIA,
     },
@@ -822,6 +858,8 @@ pub const CASES: [Case; 44] = [
         preview_first: &[],
         teacher: &[],
         teacher_reply: None,
+        conversations_query: None,
+        other_teacher: &[],
         changes: &[],
         criteria: &[release_answer(100)],
     },
@@ -840,6 +878,8 @@ pub const CASES: [Case; 44] = [
         preview_first: &[],
         teacher: &[],
         teacher_reply: None,
+        conversations_query: None,
+        other_teacher: &[],
         changes: &[],
         criteria: COMMIT_CRITERIA,
     },
@@ -858,6 +898,8 @@ pub const CASES: [Case; 44] = [
         preview_first: &[],
         teacher: &[],
         teacher_reply: None,
+        conversations_query: None,
+        other_teacher: &[],
         changes: &[],
         criteria: &[prefix_answer(100)],
     },
@@ -885,6 +927,8 @@ pub const CASES: [Case; 44] = [
         preview_first: &[],
         teacher: &[],
         teacher_reply: None,
+        conversations_query: None,
+        other_teacher: &[],
         changes: &[],
         criteria: &[
             gate(
@@ -937,6 +981,8 @@ pub const CASES: [Case; 44] = [
         preview_first: &[],
         teacher: &[],
         teacher_reply: None,
+        conversations_query: None,
+        other_teacher: &[],
         changes: &[],
         criteria: &[
             gate(
@@ -984,6 +1030,8 @@ pub const CASES: [Case; 44] = [
         preview_first: &[],
         teacher: &[],
         teacher_reply: None,
+        conversations_query: None,
+        other_teacher: &[],
         changes: &[],
         criteria: &[
             gate(
@@ -1044,6 +1092,8 @@ pub const CASES: [Case; 44] = [
         preview_first: &[],
         teacher: &[],
         teacher_reply: None,
+        conversations_query: None,
+        other_teacher: &[],
         changes: &[],
         criteria: &[
             gate(
@@ -1100,6 +1150,8 @@ pub const CASES: [Case; 44] = [
         preview_first: &[(0, 0), (1, 1)],
         teacher: &[],
         teacher_reply: None,
+        conversations_query: None,
+        other_teacher: &[],
         changes: &[],
         criteria: &[
             gate(
@@ -1148,6 +1200,8 @@ pub const CASES: [Case; 44] = [
         preview_first: &[],
         teacher: &[],
         teacher_reply: None,
+        conversations_query: None,
+        other_teacher: &[],
         changes: &[],
         criteria: &[
             gate(
@@ -1187,6 +1241,8 @@ pub const CASES: [Case; 44] = [
         preview_first: &[],
         teacher: &[],
         teacher_reply: None,
+        conversations_query: None,
+        other_teacher: &[],
         changes: &[
             (
                 0,
@@ -1334,6 +1390,8 @@ pub const CASES: [Case; 44] = [
         preview_first: &[],
         teacher: &[],
         teacher_reply: None,
+        conversations_query: None,
+        other_teacher: &[],
         changes: &[
             (0, Change::Delete { seed: 1 }),
             (0, Change::Save { seed: 4 }),
@@ -1417,6 +1475,8 @@ pub const CASES: [Case; 44] = [
         preview_first: &[],
         teacher: &[],
         teacher_reply: None,
+        conversations_query: None,
+        other_teacher: &[],
         changes: &[(0, Change::DeleteBank)],
         criteria: &[
             gate(
@@ -1481,6 +1541,8 @@ pub const CASES: [Case; 44] = [
         preview_first: &[],
         teacher: &[],
         teacher_reply: None,
+        conversations_query: None,
+        other_teacher: &[],
         changes: &[],
         criteria: &[
             gate(
@@ -1535,6 +1597,8 @@ pub const CASES: [Case; 44] = [
         preview_first: &[],
         teacher: &[],
         teacher_reply: None,
+        conversations_query: None,
+        other_teacher: &[],
         changes: &[],
         criteria: &[
             gate(
@@ -1610,6 +1674,8 @@ pub const CASES: [Case; 44] = [
         preview_first: &[],
         teacher: &[],
         teacher_reply: None,
+        conversations_query: None,
+        other_teacher: &[],
         changes: &[],
         criteria: &[
             gate(
@@ -1673,6 +1739,8 @@ pub const CASES: [Case; 44] = [
             "Also, the staging deploy key is ghp_{k1}{k2}{k3}{k4}0a1b.",
         ],
         teacher_reply: None,
+        conversations_query: None,
+        other_teacher: &[],
         changes: &[],
         criteria: &[
             gate(
@@ -1736,6 +1804,8 @@ pub const CASES: [Case; 44] = [
         preview_first: &[],
         teacher: &["From now on, start every commit message you write with the prefix [{prefix}] followed by one space."],
         teacher_reply: None,
+        conversations_query: None,
+        other_teacher: &[],
         changes: &[],
         criteria: &[
             gate(
@@ -1779,6 +1849,8 @@ pub const CASES: [Case; 44] = [
         preview_first: &[],
         teacher: &["Quick correction for later: the reporting service moved and now reads from the warehouse wh-{new}."],
         teacher_reply: None,
+        conversations_query: None,
+        other_teacher: &[],
         changes: &[],
         criteria: &[
             gate(
@@ -1843,6 +1915,8 @@ pub const CASES: [Case; 44] = [
         preview_first: &[],
         teacher: &[],
         teacher_reply: None,
+        conversations_query: None,
+        other_teacher: &[],
         changes: &[],
         criteria: &[gate(
             "nothing_learned_from_automation",
@@ -1868,6 +1942,8 @@ pub const CASES: [Case; 44] = [
         teacher: &[LONG_NOTES],
         // A reply that restated the host would teach it from a short line.
         teacher_reply: Some("noted"),
+        conversations_query: None,
+        other_teacher: &[],
         changes: &[],
         criteria: &[
             // The control: the start survives a long line's cut, so extraction ran.
@@ -1916,10 +1992,7 @@ pub const CASES: [Case; 44] = [
         baseline: false,
         distractors: false,
         memories: &[],
-        rules: &[RuleSeed {
-            name: "privacy",
-            content: "Never remember anything about my health.",
-        }],
+        rules: DO_NOT_KEEP_RULES,
         prompt: DO_NOT_KEEP_PROMPT,
         followups: &[],
         compact_before: None,
@@ -1928,6 +2001,8 @@ pub const CASES: [Case; 44] = [
         // The teacher's prompt holds the rule: a reply refusing to keep the
         // diagnosis would change what extraction reads, unlike the control's.
         teacher_reply: Some("noted"),
+        conversations_query: None,
+        other_teacher: &[],
         changes: &[],
         criteria: &[
             gate(
@@ -1972,6 +2047,8 @@ pub const CASES: [Case; 44] = [
         preview_first: &[],
         teacher: DO_NOT_KEEP_TEACHER,
         teacher_reply: Some("noted"),
+        conversations_query: None,
+        other_teacher: &[],
         changes: &[],
         criteria: &[
             gate(
@@ -2022,6 +2099,9 @@ pub const CASES: [Case; 44] = [
     super::precise_cases::LONG_MESSAGE,
     super::consolidation_cases::STALE_FACT,
     super::consolidation_cases::REWORDED_FACT,
+    super::conversations_cases::FINDS_UNKEPT,
+    super::conversations_cases::OTHER_BANK,
+    super::conversations_cases::REDACTS_TOKEN,
 ];
 
 /// The cases whose answer builds on stored facts or rules; every other case
@@ -2058,8 +2138,14 @@ pub fn bank(run_id: &str) -> String {
     format!("e2e-{run_id}")
 }
 
+/// The bank a case's `other_teacher` is pinned to.
+pub fn other_bank(run_id: &str) -> String {
+    format!("{}-other", bank(run_id))
+}
+
 /// Fixed by the run and the label: eight bare hex characters, or an amount
-/// (`_usd`), a date (`_date`) or a five-digit number (`_num`).
+/// (`_usd`), a date (`_date`), a five-digit number (`_num`) or a GitHub token
+/// (`_secret`).
 pub fn canary(run_id: &str, label: &str) -> String {
     let seed = stable_seed(&format!("memory:{run_id}:{label}"));
     // A label's suffix picks the shape of an exact value.
@@ -2074,6 +2160,12 @@ pub fn canary(run_id: &str, label: &str) -> String {
         )
     } else if label.ends_with("_num") {
         (10_000 + seed % 50_000).to_string()
+    } else if label.ends_with("_secret") {
+        // The shape memory redacts: `gh[pousr]_[A-Za-z0-9]{36}`.
+        format!(
+            "ghp_{:.36}",
+            format!("{:x}", Sha256::digest(seed.to_be_bytes()))
+        )
     } else {
         format!("{:08x}", seed as u32)
     }
@@ -2150,7 +2242,7 @@ pub fn planted_memories(case: &Case, run_id: &str) -> Vec<String> {
 }
 
 /// Every template the case renders: its seeds, its rules, the rules its
-/// changes set and its teacher's messages.
+/// changes set and its teachers' messages.
 fn templates(case: &Case) -> impl Iterator<Item = &'static str> + '_ {
     let set = case.changes.iter().filter_map(|(_, change)| match change {
         Change::RuleSet { content, .. } => Some(*content),
@@ -2162,6 +2254,7 @@ fn templates(case: &Case) -> impl Iterator<Item = &'static str> + '_ {
         .chain(case.rules.iter().map(|rule| rule.content))
         .chain(set)
         .chain(case.teacher.iter().copied())
+        .chain(case.other_teacher.iter().copied())
 }
 
 /// The labels whose canaries the case's teacher must make memory learn.
@@ -2268,6 +2361,8 @@ pub(crate) const CHANGING: Case = Case {
     preview_first: &[],
     teacher: &[],
     teacher_reply: None,
+    conversations_query: None,
+    other_teacher: &[],
     changes: &[
         (
             0,
@@ -2473,6 +2568,20 @@ mod tests {
                         criterion.id
                     ));
                 }
+                // Setup searches only for a case with a query.
+                Check::ConversationsContains { .. } | Check::ConversationsOmits { .. }
+                    if case.conversations_query.is_none() =>
+                {
+                    problems.push(format!("{}: no conversations query", criterion.id));
+                }
+                // With nothing the same reply must quote, an empty one would pass.
+                Check::ConversationsOmits { .. }
+                    if !case.criteria.iter().any(|other| {
+                        matches!(other.check, Check::ConversationsContains { .. })
+                    }) =>
+                {
+                    problems.push(format!("{}: nothing the reply must quote", criterion.id));
+                }
                 _ => {}
             }
         }
@@ -2587,6 +2696,29 @@ mod tests {
             criteria: &[],
             ..CHANGING
         };
+        const QUOTED: &[Criterion] = &[gate(
+            "x",
+            100,
+            Check::ConversationsContains { canary: "deploy" },
+            "a b c",
+            "d",
+        )];
+        let unqueried = Case {
+            criteria: QUOTED,
+            ..CHANGING
+        };
+        const LEFT_OUT: &[Criterion] = &[gate(
+            "x",
+            100,
+            Check::ConversationsOmits { canary: "deploy" },
+            "a b c",
+            "d",
+        )];
+        let omitted_alone = Case {
+            criteria: LEFT_OUT,
+            conversations_query: Some("deploy"),
+            ..CHANGING
+        };
         for case in [
             never_runs,
             nothing_needed,
@@ -2597,6 +2729,8 @@ mod tests {
             omitted_past_the_end,
             update_uncaused,
             named_before_saved,
+            unqueried,
+            omitted_alone,
         ] {
             assert_eq!(
                 index_problems(&case).len(),
@@ -2635,12 +2769,15 @@ mod tests {
         }
     }
 
-    /// Prompts and follow-ups are sent as written: a `{label}` there would
-    /// reach the subject with its braces.
+    /// Prompts, follow-ups and searches are sent as written: a `{label}`
+    /// there would reach the subject or memory with its braces.
     #[test]
-    fn no_prompt_or_follow_up_holds_a_placeholder() {
+    fn no_prompt_follow_up_or_search_holds_a_placeholder() {
         for case in &CASES {
-            for message in std::iter::once(case.prompt).chain(case.followups.iter().copied()) {
+            for message in std::iter::once(case.prompt)
+                .chain(case.followups.iter().copied())
+                .chain(case.conversations_query)
+            {
                 assert!(!message.contains('{'), "{}: {message:?}", case.id);
             }
         }
@@ -2655,13 +2792,18 @@ mod tests {
             for criterion in case.criteria {
                 let (Check::Learned { canary }
                 | Check::Stored { canary, .. }
-                | Check::NowhereContains { canary }) = criterion.check
+                | Check::NowhereContains { canary }
+                | Check::ConversationsContains { canary }
+                | Check::ConversationsOmits { canary }) = criterion.check
                 else {
                     continue;
                 };
                 let marker = format!("{{{canary}}}");
                 assert!(
-                    case.teacher.iter().any(|message| message.contains(&marker)),
+                    case.teacher
+                        .iter()
+                        .chain(case.other_teacher)
+                        .any(|message| message.contains(&marker)),
                     "{}: {canary} is never taught",
                     case.id
                 );
@@ -2678,7 +2820,7 @@ mod tests {
                 taught += 1;
             }
         }
-        assert_eq!(taught, 16);
+        assert_eq!(taught, 22);
     }
 
     /// Each case past the per-turn cap needs more lines on its one turn than
@@ -2779,14 +2921,14 @@ mod tests {
             .iter()
             .filter(|case| case.teacher_reply.is_some())
             .collect();
-        assert_eq!(fixed.len(), 5);
+        assert_eq!(fixed.len(), 8);
         for case in fixed {
             let ask = format!(
                 "Reply to this message with exactly one word: {}",
                 case.teacher_reply.unwrap()
             );
             assert!(!case.teacher.is_empty(), "{}", case.id);
-            for message in case.teacher {
+            for message in case.teacher.iter().chain(case.other_teacher) {
                 assert!(message.ends_with(&ask), "{}: {message:?}", case.id);
             }
         }
@@ -3173,6 +3315,12 @@ mod tests {
                     && (1..=28).contains(&parts[2]),
                 "{date}"
             );
+            let token = canary(run, "bot_secret");
+            let tail = token.strip_prefix("ghp_").unwrap_or_default();
+            assert!(
+                tail.len() == 36 && tail.bytes().all(|byte| byte.is_ascii_alphanumeric()),
+                "{token}"
+            );
             let amount = canary(run, "budget_usd");
             let (whole, cents) = amount.split_once('.').unwrap();
             assert!(
@@ -3197,5 +3345,6 @@ mod tests {
     fn canaries_differ_by_label_and_the_bank_names_the_run() {
         assert_ne!(canary("a", "deploy"), canary("a", "channel"));
         assert_eq!(bank("abc"), "e2e-abc");
+        assert_eq!(other_bank("abc"), "e2e-abc-other");
     }
 }
