@@ -105,6 +105,21 @@ class MemoryGainTest(unittest.TestCase):
         return {"verdict": "better", "qualifier": None, "quality": {"state": "improved", "a": 1.0, "b": 2.0,
                 "delta": 1.0, "tests": 1}, "cost": {"relative": 0.0}, "tests": [], "dropped": [], "warnings": []}
 
+    @classmethod
+    def counting_compare(cls, a, b):
+        """fake_compare with the runner's tests: those both sides scored, each
+        with its mean score and scored runs per side, a run read once."""
+        scores = [{}, {}]
+        for side, path in zip(scores, (a, b)):
+            for _, document in memory_gain.documents(path):
+                for entry in document["scenarios"]:
+                    side.setdefault((entry["scenario_id"], entry["behavior_sha256"]), {}).update(
+                        {run["attempt_id"]: run["score"] for run in entry["runs"] if run["score"] is not None})
+        tests = [{"scenario": key[0], "behavior": key[1], "runs": {"a": len(runs), "b": len(scores[1][key])},
+                  "a": sum(runs.values()) / len(runs), "b": sum(scores[1][key].values()) / len(scores[1][key])}
+                 for key, runs in scores[0].items() if runs and scores[1].get(key)]
+        return {**cls.fake_compare(a, b), "tests": tests}
+
     def test_split_keeps_what_the_row_accepts_and_says_when_nothing_is_left(self):
         with tempfile.TemporaryDirectory() as directory:
             arm, out = Path(directory, "arm"), Path(directory, "out")
@@ -168,6 +183,76 @@ class MemoryGainTest(unittest.TestCase):
         code, report, text = self.run_main(arms(), self.fake_compare)
         self.assertEqual(report[MODEL]["crowding_runs"], {})
         self.assertNotIn(memory_gain.CROWDING, text)
+
+    @staticmethod
+    def with_maxima(built):
+        """The arms with each run's answer maximum; the synthesis case's answer is worth nothing."""
+        maxima = {"memory_value_project": 100, "memory_precise_port": 80, "memory_precise_long_message": 60,
+                  STALE: 100, REWORDED: 100, "memory_rule_fit": 0}
+        for scenarios in built.values():
+            for entry in scenarios:
+                for index in range(3):
+                    if entry["scenario_id"] in maxima:
+                        measure(entry, index, "memory_answer_possible", maxima[entry["scenario_id"]])
+                    if entry["scenario_id"] == "memory_rule_fit":
+                        measure(entry, index, "memory_answer_points", 0)
+        return built
+
+    def test_each_row_reads_its_answer_points_as_a_percent_of_their_maximum(self):
+        built = self.with_maxima(arms())
+        code, report, text = self.run_main(built, self.counting_compare)
+        self.assertEqual(code, 0, text)
+        rows = report[MODEL]["rows"]
+        percents = {row: {arm: None if value is None else round(value, 2)
+                          for arm, value in rows[row]["percent"].items()} for row in rows}
+        # Off: (20 + 20 + 0) of (100 + 80 + 60); on: (80 + 80 + 0) of the same.
+        self.assertEqual(percents["lookup"], {"memory-off": 16.67, "memory": 66.67, "memory-consolidated": 66.67})
+        self.assertEqual(percents["all"], percents["lookup"])
+        # The precise port sits at its ceiling, 80 of 80: (80 + 0) of (80 + 60).
+        self.assertEqual(percents["precise"], {"memory-off": 14.29, "memory": 57.14, "memory-consolidated": 57.14})
+        self.assertEqual(percents["consolidation"], {"memory-off": 20.0, "memory": 80.0, "memory-consolidated": 80.0})
+        # No possible points: no percent, not a division by zero. No crowding run either.
+        for row in ("synthesis", "crowding"):
+            self.assertEqual(percents[row], dict.fromkeys(built))
+        self.assertIn("| Row | Tests | Off | Off % | On | On % | Gain | Quality | Cost change | Verdict "
+                      "| Consolidated - on | Consolidated % | Quality | Verdict |", text)
+        self.assertIn("| lookup | 1 | 1.0 | 16.7% | 2.0 | 66.7% | +1.0 | improved | +0% | better "
+                      "| +1.0 | 66.7% | improved | better |", text)
+        self.assertIn("| synthesis | 1 | 1.0 | - | 2.0 | - | +1.0 |", text)
+        # Results from a runner before the measurement have no percent.
+        _, report, text = self.run_main(arms(), self.counting_compare)
+        self.assertEqual(report[MODEL]["rows"]["all"]["percent"], dict.fromkeys(arms()))
+        self.assertIn("| all | 1 | 1.0 | - | 2.0 | - |", text)
+        # Nor does an arm that mixes them with newer runs: one older memory run of a test.
+        built = self.with_maxima(arms())
+        run = built["memory"][0]["runs"][0]
+        run["scenario_measurements"] = [m for m in run["scenario_measurements"]
+                                        if m["id"] != "memory_answer_possible"]
+        _, report, _ = self.run_main(built, self.counting_compare)
+        self.assertEqual({arm: round(value, 2) if value else value
+                          for arm, value in report[MODEL]["rows"]["lookup"]["percent"].items()},
+                         {"memory-off": 16.67, "memory": None, "memory-consolidated": 66.67})
+        self.assertAlmostEqual(report[MODEL]["rows"]["precise"]["percent"]["memory"], 400 / 7)
+
+    @unittest.skipUnless(os.environ.get("HARNESS_E2E_BIN") or shutil.which("harness-e2e"), "needs the runner")
+    def test_the_percents_read_the_runs_the_runner_compared(self):
+        built = self.with_maxima(arms())
+        # Full marks the runner leaves out: a memory-off run the provider failed,
+        # and a test memory alone ran.
+        project = built["memory-off"][0]
+        project["runs"].append({**project["runs"][0], "attempt_id": "off-infra", "cause": "provider_infrastructure",
+                                "technical": "invalid"})
+        measure(project, 3, "memory_answer_points", 100)
+        built["memory"].append(scenario("memory_only_on", "lookup", [100, 100, 100], "on"))
+        for index in range(3):
+            measure(built["memory"][-1], index, "memory_answer_possible", 100)
+        code, report, text = self.run_main(built)
+        self.assertEqual(code, 0, text)
+        lookup = report[MODEL]["rows"]["lookup"]
+        self.assertEqual(lookup["on_vs_off"]["quality"]["tests"], 3)
+        # As without them: (20 + 20 + 0) of (100 + 80 + 60) off, (80 + 80 + 0) of the same on.
+        self.assertEqual({arm: round(value, 2) for arm, value in lookup["percent"].items()},
+                         {"memory-off": 16.67, "memory": 66.67, "memory-consolidated": 66.67})
 
     def test_a_model_without_its_memory_off_arm_has_no_gain(self):
         built = arms()

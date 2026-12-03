@@ -892,6 +892,18 @@ fn measurements(case: &Case, evidence: &Evidence) -> Vec<Measurement> {
             unit: "points".to_string(),
             ..count("memory_answer_points", points)
         });
+        // Cases give their answer different shares of the 100 points, so a
+        // reader needs the maximum to say how close the answer came to it.
+        measured.push(Measurement {
+            unit: "points".to_string(),
+            ..count(
+                "memory_answer_possible",
+                answers
+                    .iter()
+                    .map(|criterion| usize::from(criterion.weight))
+                    .sum(),
+            )
+        });
     }
     // Teacher and extraction run outside the subject's session and cost cap,
     // so what they did is recorded here.
@@ -2817,7 +2829,7 @@ mod tests {
     }
 
     #[test]
-    fn measurements_are_nine_and_counted_in_tokens() {
+    fn measurements_are_ten_and_counted_in_tokens() {
         let case = case_named("memory_relevant_recall");
         let mut first = block(0, vec![line(case, 0), line(case, 1)]);
         first.memory_bytes = 9;
@@ -2847,6 +2859,7 @@ mod tests {
                 "memory_reminder_tokens",
                 "memory_setup_retrieval_minilm",
                 "memory_answer_points",
+                "memory_answer_possible",
             ]
         );
         let measured = |id: &str| {
@@ -2864,6 +2877,8 @@ mod tests {
         assert_eq!(measured("memory_reminder_tokens"), (3.0, "tokens"));
         // Neither answer carries a canary.
         assert_eq!(measured("memory_answer_points"), (0.0, "points"));
+        // Its two answer criteria are worth 15 each; injection takes the rest.
+        assert_eq!(measured("memory_answer_possible"), (30.0, "points"));
         // The fixture set up lexical-only.
         assert_eq!(measured("memory_setup_retrieval_minilm"), (0.0, "count"));
     }

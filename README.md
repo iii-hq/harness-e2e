@@ -1090,12 +1090,22 @@ answers well, they would lift the memory-consolidated column of every row they
 sat in. It scores each run on the points its answer criteria awarded (its
 `memory_answer_points` measurement) and runs `harness-e2e compare --json` on
 memory-off against memory and on memory against memory-consolidated. Every
-figure and verdict is the runner's. Read it this way:
+figure and verdict is the runner's, except the percents of maximum. Read it
+this way:
 
 - The gain is a difference in answer points: what memory injected scores
   nothing, so an arm gains only where its answers got better. The memory-off
   arm still fails its injection gates, so its runs rarely complete; read the
   gain, not the completion.
+- `Off %`, `On %` and `Consolidated %` are the answer points of the runs the
+  runner compared on that arm (its mean times its runs, per test, so a run or
+  test it left out stays out) over the most their answer criteria could award
+  (each run's `memory_answer_possible`). Cases give the answer different shares
+  of their 100 points, so read these to compare rows (does `synthesis` trail
+  `lookup`?) and to see a row at its ceiling; `Off` and `On` stay the runner's
+  mean points per test. `-` means a compared run did not record its maximum,
+  as with results from a runner older than the measurement, or no maximum was
+  above 0.
 - Memory costs tokens, so the verdict often reads `cannot tell (trade_off)`:
   quality rose and so did the cost.
 - CI ranks with MiniLM on every arm, so the semantic tier runs. Outside the
