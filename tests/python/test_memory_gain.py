@@ -144,6 +144,15 @@ class MemoryGainTest(unittest.TestCase):
         for row in rows.values():
             self.assertFalse(row({"scenario_id": "memory_small_talk"}))
 
+    def test_the_crowding_row_holds_the_crowding_case_alone(self):
+        rows = memory_gain.rows()
+        crowding = {"scenario_id": memory_gain.CROWDING, "class": "synthesis"}
+        self.assertEqual([name for name, row in rows.items() if row(crowding)], ["all", "synthesis", "crowding"])
+        self.assertFalse(rows["crowding"]({"scenario_id": "memory_rule_fit", "class": "synthesis"}))
+        # The plan runs it in memory-gain; its twin with recall runs only in memory-tools.
+        self.assertIn(memory_gain.CROWDING, memory_gain.module("memory"))
+        self.assertIn(f"{memory_gain.CROWDING}_recall", memory_gain.module("memory-tools"))
+
     def test_a_model_without_its_memory_off_arm_has_no_gain(self):
         built = arms()
         del built["memory-off"]

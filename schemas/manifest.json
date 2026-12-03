@@ -487,6 +487,8 @@
         "memory_recall_when_missed",
         "memory_no_recall_when_told",
         "memory_note_from_failed_function",
+        "memory_entity_crowding",
+        "memory_entity_crowding_recall",
         "judge_quality_jevbench_easy",
         "judge_quality_jevbench_original",
         "judge_quality_jevbench_hard",

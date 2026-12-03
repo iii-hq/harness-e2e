@@ -15,8 +15,10 @@ arm, the arm named by its stack, either a CI run or a local results directory:
 A CI run's root bundle is downloaded; a `path` is read where it is. Each
 arm's results.json files are split into
 rows of the cases that have a `class`: all of them, each class (lookup,
-synthesis), those of the `memory-precise` module and those of the
-`memory-consolidation` module. The consolidation cases count in their own row
+synthesis), those of the `memory-precise` module, those of the
+`memory-consolidation` module and `memory_entity_crowding` alone (`crowding`:
+100 points, so its score reads as a percent of its maximum, as its reopen
+trigger does). The consolidation cases count in their own row
 only: built so that only a consolidated bank answers well, they would lift
 every row they sit in. Each run's score becomes
 the points its answer criteria awarded (its `memory_answer_points`
@@ -65,6 +67,7 @@ CASE_PASS = {"superseded": "memory_consolidation_superseded", "semantic": "memor
 ANSWER = "memory_answer_points"
 MINILM = "memory_setup_retrieval_minilm"
 CONSOLIDATION = "memory-consolidation"
+CROWDING = "memory_entity_crowding"
 # What the dense message's extraction kept, and its pieces at memory's cap.
 FACTS = {"planted": "memory_facts_planted", "survived": "memory_facts_survived",
          "consolidated": "memory_facts_survived_consolidated", "saturated": "memory_extraction_saturated"}
@@ -95,6 +98,7 @@ def rows() -> dict[str, Callable[[dict[str, Any]], bool]]:
         "synthesis": lambda scenario: general(scenario) and scenario["class"] == "synthesis",
         "precise": lambda scenario: general(scenario) and scenario.get("scenario_id") in precise,
         "consolidation": lambda scenario: scored(scenario) and scenario.get("scenario_id") in consolidation,
+        "crowding": lambda scenario: general(scenario) and scenario.get("scenario_id") == CROWDING,
     }
 
 

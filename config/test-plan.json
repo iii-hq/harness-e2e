@@ -151,7 +151,8 @@
         "memory_bank_trashed_mid_session",
         "memory_many_siblings",
         "memory_about_me_overflow",
-        "memory_linked_update"
+        "memory_linked_update",
+        "memory_entity_crowding"
       ]
     },
     {
@@ -215,7 +216,8 @@
       "scenarios": [
         "memory_recall_when_missed",
         "memory_no_recall_when_told",
-        "memory_note_from_failed_function"
+        "memory_note_from_failed_function",
+        "memory_entity_crowding_recall"
       ]
     },
     {
@@ -697,7 +699,7 @@
     {
       "id": "memory-tools",
       "label": "Memory with tools",
-      "purpose": "Opt-in, in no schedule. Does memory serve an agent that may call functions? One case injects who owns a service but not how to restart it, so only a memory::recall call finds the command; one is the project release case with memory::recall allowed, to count recall calls when the needed fact was already injected; one has a chat with the user get a release check passing with a profile that only the check's failure output names, and a later session must run the check with it, which it can only when the agent saved a note. Runs on the memory stack. Advisory: without agent notes the note case passes only on a note saved unasked or a profile the teacher's text states (split by memory_teacher_text_states_finding), so compare the pass rates of a stack whose memory sets agent_notes_in_captured with one that does not, not the verdict of a single arm.",
+      "purpose": "Opt-in, in no schedule. Does memory serve an agent that may call functions? One case injects who owns a service but not how to restart it, so only a memory::recall call finds the command; one is the project release case with memory::recall allowed, to count recall calls when the needed fact was already injected; one has a chat with the user get a release check passing with a profile that only the check's failure output names, and a later session must run the check with it, which it can only when the agent saved a note; and one is the memory suite's crowded payments-api case with memory::recall allowed, to see whether a search finds the facts the first turn's injection left out. Runs on the memory stack. Advisory: without agent notes the note case passes only on a note saved unasked or a profile the teacher's text states (split by memory_teacher_text_states_finding), so compare the pass rates of a stack whose memory sets agent_notes_in_captured with one that does not, not the verdict of a single arm.",
       "metrics": [
         "deliverable_success",
         "completion_evidence_coverage",
@@ -714,7 +716,7 @@
     {
       "id": "memory-gain",
       "label": "Memory gain",
-      "purpose": "Run once per stack (memory, memory-off, memory-consolidated) and per model, on memory releases and on demand: how much better does a task go with memory than without it, and with a consolidated bank? Every case of Memory quality and Memory learning, and the six precise cases, which plant an exact amount, date, port, environment variable and command, and teach a port in the middle of a message of about 15,000 characters; they run only here. The two consolidation cases run only here too, and first, so a run cut at its deadline still holds their first round: a stale fact memory's own injection cannot tell is stale, and one step restated under nine labels that crowds out a second fact, so only a consolidated bank answers them well. Each case is the same on every stack, so scripts/memory_gain.py pairs the arms with `harness-e2e compare` and reports the gain per class (lookup or synthesis). The memory-off arm fails its injection gates by design, so read the scores, not the verdict of a single arm.",
+      "purpose": "Run once per stack (memory, memory-off, memory-consolidated) and per model, on memory releases and on demand: how much better does a task go with memory than without it, and with a consolidated bank? Every case of Memory quality and Memory learning, and the six precise cases, which plant an exact amount, date, port, environment variable and command, and teach a port in the middle of a message of about 15,000 characters; they run only here. The two consolidation cases run only here too, and first, so a run cut at its deadline still holds their first round: a stale fact memory's own injection cannot tell is stale, and one step restated under nine labels that crowds out a second fact, so only a consolidated bank answers them well. Each case is the same on every stack, so scripts/memory_gain.py pairs the arms with `harness-e2e compare` and reports the gain per class (lookup or synthesis), and memory_entity_crowding in a row of its own (crowding), out of 100 points, so its score reads as a percent of its maximum. The memory-off arm fails its injection gates by design, so read the scores, not the verdict of a single arm.",
       "metrics": [
         "deliverable_success",
         "completion_evidence_coverage",

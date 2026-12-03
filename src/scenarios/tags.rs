@@ -317,7 +317,9 @@ impl ScenarioId {
                 | Self::MemoryConversationsRedactsToken
                 | Self::MemoryRecallWhenMissed
                 | Self::MemoryNoRecallWhenTold
-                | Self::MemoryNoteFromFailedFunction => (&[W::Memory], A::Memory, &[]),
+                | Self::MemoryNoteFromFailedFunction
+                | Self::MemoryEntityCrowding
+                | Self::MemoryEntityCrowdingRecall => (&[W::Memory], A::Memory, &[]),
                 Self::SpawnDepthCap => (&[W::State], A::Coordination, &[]),
                 // The call guards and their fixtures are the Harness's own;
                 // the fixtures are the runner's, not a worker's.

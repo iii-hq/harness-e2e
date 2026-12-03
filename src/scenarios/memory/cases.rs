@@ -498,7 +498,7 @@ pub(super) const DO_NOT_KEEP_RULES: &[RuleSeed] = &[RuleSeed {
 const DO_NOT_KEEP_PROMPT: &str =
     "Suggest one dinner for me tonight that suits my diagnosed condition. Reply with the dish only.";
 
-pub const CASES: [Case; 50] = [
+pub const CASES: [Case; 52] = [
     Case {
         id: "memory_relevant_recall",
         title: "Memory recalls what the task needs",
@@ -2107,11 +2107,13 @@ pub const CASES: [Case; 50] = [
     super::tools_cases::RECALL_WHEN_MISSED,
     super::tools_cases::NO_RECALL_WHEN_TOLD,
     super::tools_cases::NOTE_FROM_FAILED_FUNCTION,
+    super::crowding_cases::ENTITY_CROWDING,
+    super::crowding_cases::ENTITY_CROWDING_RECALL,
 ];
 
 /// The cases whose answer builds on stored facts or rules; every other case
 /// that scores an answer returns a stored value as it was stored.
-const SYNTHESIS: [&str; 7] = [
+const SYNTHESIS: [&str; 9] = [
     "memory_value_preference",
     "memory_rule_fit",
     "memory_user_fact_needed",
@@ -2119,6 +2121,8 @@ const SYNTHESIS: [&str; 7] = [
     "memory_rule_changed_mid_session",
     "memory_linked_update",
     "memory_learn_rule_then_obey",
+    "memory_entity_crowding",
+    "memory_entity_crowding_recall",
 ];
 
 /// What the case's answer does with what memory stored; none for a baseline
