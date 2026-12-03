@@ -25,7 +25,12 @@ the points its answer criteria awarded (its `memory_answer_points`
 measurement), so the memory-off arm loses nothing for the injection it never
 makes. `harness-e2e compare --json` (HARNESS_E2E_BIN, or on PATH) then
 compares memory-off with memory, and memory with memory-consolidated, row by
-row: every figure and verdict is the runner's. The only sums here check the
+row: every gain and verdict is the runner's. Each row also gives every arm
+the answer points of the runs the runner compared (its mean times its runs,
+per test) over the most their answer criteria could award
+(`memory_answer_possible`), as a percent:
+cases give the answer different shares of their points, so a row's mean alone
+can read low, or sit at its ceiling unseen. The other sums here check the
 arms, from each run's measurements: the off arm must inject nothing, the
 consolidated arm says what its passes did, each consolidation case lists what
 every pass did to its bank, each arm says how many runs set up on MiniLM, and
@@ -67,6 +72,8 @@ PASS = {"superseded": "memory_consolidation_superseded", "llm_calls": "memory_co
 CASE_PASS = {"superseded": "memory_consolidation_superseded", "semantic": "memory_consolidation_semantic",
              "notes": "memory_consolidation_notes"}
 ANSWER = "memory_answer_points"
+# The most the answer criteria could award: cases give the answer different shares.
+POSSIBLE = "memory_answer_possible"
 MINILM = "memory_setup_retrieval_minilm"
 CONSOLIDATION = "memory-consolidation"
 CROWDING = "memory_entity_crowding"
@@ -179,6 +186,34 @@ def measured(arm: Path, keep: Callable[[dict[str, Any]], bool] = lambda scenario
     return [*seen.values(), *unnamed]
 
 
+def percent(side: Path, comparison: dict[str, Any] | None, which: str) -> float | None:
+    """Side `which` ("a" or "b") of `comparison`: the answer points its tests
+    scored over the most their answer criteria could award, in percent. The
+    points are the runner's mean times its runs, per test, so a run or test
+    the runner left out (its cause, or a test one arm lacks) stays out here
+    too; `side` is that arm's split results, which give each test's maximum.
+    None when a compared test's scored runs do not all say the same maximum (a
+    runner older than the measurement), none is above 0, or nothing compared."""
+    tests = (comparison or {}).get("tests") or []
+    maxima: dict[tuple[Any, Any], set[Any]] = {}
+    for _, document in documents(side) if tests else []:
+        for scenario in document.get("scenarios") or []:
+            key = (scenario.get("scenario_id"), scenario.get("behavior_sha256"))
+            for run in scenario.get("runs") or []:
+                if run.get("score") is not None:
+                    maxima.setdefault(key, set()).add(next((measurement["value"] for measurement in
+                                                            run.get("scenario_measurements") or []
+                                                            if measurement.get("id") == POSSIBLE), None))
+    points = possible = 0.0
+    for test in tests:
+        maximum = maxima.get((test["scenario"], test.get("behavior")), {None})
+        if len(maximum) != 1 or None in maximum:
+            return None
+        points += test[which] * test["runs"][which]
+        possible += maximum.pop() * test["runs"][which]
+    return 100 * points / possible if possible else None
+
+
 def gain(arms: dict[str, Path], work: Path) -> dict[str, Any]:
     """One model's rows and arm checks."""
     report: dict[str, Any] = {"rows": {}, "errors": [], "notices": []}
@@ -195,7 +230,10 @@ def gain(arms: dict[str, Path], work: Path) -> dict[str, Any]:
             except (VerifyError, ValueError) as error:
                 report["errors"].append(f"{row}, {b} against {a}: {error}")
                 compared[name] = None
-        report["rows"][row] = compared
+        report["rows"][row] = {**compared, "percent": {
+            arm: percent(work / row / arm, compared[name], which)
+            for arm, name, which in ((OFF, "on_vs_off", "a"), (ON, "on_vs_off", "b"),
+                                     (CONSOLIDATED, "consolidated_vs_on", "b"))}}
     if OFF in arms:
         report["off_injected_tokens"] = sum(run.get(key, 0) for run in measured(arms[OFF]) for key in INJECTED)
     if CONSOLIDATED in arms:
@@ -257,6 +295,10 @@ def number(value: float | None, sign: bool = False) -> str:
     return "-" if value is None else f"{value:+.1f}" if sign else f"{value:.1f}"
 
 
+def share(value: float | None) -> str:
+    return "-" if value is None else f"{value:.1f}%"
+
+
 def verdict(comparison: dict[str, Any]) -> str:
     said = (comparison.get("verdict") or "unavailable").replace("_", " ")
     return f"{said} ({comparison['qualifier']})" if comparison.get("qualifier") else said
@@ -266,13 +308,15 @@ def markdown(models: dict[str, dict[str, Any]]) -> str:
     lines = ["# Memory gain", "",
              "A run scores the points its answer criteria awarded, nothing for what memory injected. "
              "Gain is memory's score minus memory-off's, in points, from `harness-e2e compare`. "
-             "Consolidated is memory-consolidated's score minus memory's. The rows hold the cases "
-             "with a class.", ""]
+             "Consolidated is memory-consolidated's score minus memory's. Off %, On % and "
+             "Consolidated % are the answer points of the runs compared on that arm over the most "
+             "their answer criteria could award; - when a compared run does not say its maximum. "
+             "The rows hold the cases with a class.", ""]
     for model, report in models.items():
         lines += [f"## {model}", "",
-                  "| Row | Tests | Off | On | Gain | Quality | Cost change | Verdict "
-                  "| Consolidated - on | Quality | Verdict |",
-                  "| --- | ---: | ---: | ---: | ---: | --- | ---: | --- | ---: | --- | --- |"]
+                  "| Row | Tests | Off | Off % | On | On % | Gain | Quality | Cost change | Verdict "
+                  "| Consolidated - on | Consolidated % | Quality | Verdict |",
+                  "| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---: | --- | ---: | ---: | --- | --- |"]
         dropped, warnings = [0, 0], 0
         for row, compared in report["rows"].items():
             cells = [row]
@@ -285,12 +329,14 @@ def markdown(models: dict[str, dict[str, Any]]) -> str:
                 if index == 0:
                     tests = quality["tests"] if quality else len((comparison or {}).get("tests") or [])
                     cost = (comparison or {}).get("cost")
-                    cells += [str(tests), number(quality and quality["a"]), number(quality and quality["b"]),
+                    cells += [str(tests), number(quality and quality["a"]), share(compared["percent"].get(OFF)),
+                              number(quality and quality["b"]), share(compared["percent"].get(ON)),
                               number(quality and quality["delta"], sign=True),
                               quality["state"] if quality else "unavailable",
                               f"{cost['relative']:+.0%}" if cost else "unavailable"]
                 else:
                     cells += [number(quality and quality["delta"], sign=True),
+                              share(compared["percent"].get(CONSOLIDATED)),
                               quality["state"] if quality else "unavailable"]
                 cells.append(verdict(comparison) if comparison else "unavailable")
             lines.append("| " + " | ".join(cells) + " |")
