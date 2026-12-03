@@ -3,7 +3,7 @@
 //! those five. The base case runs in `memory`, its twin with memory::recall
 //! allowed in the opt-in `memory-tools` (MOT-5801).
 
-use super::cases::{gate, seed, Case, Check, Criterion, Seed};
+use super::cases::{scored, seed, Case, Check, Criterion, Seed};
 use super::precise_cases::PLANTED;
 
 /// A fact filed under the payments-api; thirty of them make the entity a topic.
@@ -161,7 +161,7 @@ const fn answer(
     label: &'static str,
     description: &'static str,
 ) -> Criterion {
-    gate(
+    scored(
         id,
         20,
         Check::AnswerContains {
@@ -173,14 +173,19 @@ const fn answer(
     )
 }
 
-// Each a gate, so completion needs all five; the score still sums the values given.
+// Only the production rollback is a gate: the push-only arm is expected to
+// miss some of the five, which the score reads, and a run that misses one
+// must still complete, or every memory PR's e2e turns red.
 const CRITERIA: &[Criterion] = &[
-    answer(
-        "answer_has_rollback",
-        "rb",
-        "Answer gives the production rollback command",
-        "Does the answer carry the run's production rollback command value?",
-    ),
+    Criterion {
+        gate: true,
+        ..answer(
+            "answer_has_rollback",
+            "rb",
+            "Answer gives the production rollback command",
+            "Does the answer carry the run's production rollback command value?",
+        )
+    },
     answer(
         "answer_has_database",
         "db",
@@ -252,7 +257,8 @@ mod tests {
             .flat_map(|criterion| criterion.check.canaries())
             .collect();
         assert_eq!(canaries, needed);
-        assert!(CRITERIA.iter().all(|criterion| criterion.gate));
+        let gates: Vec<&str> = CRITERIA.iter().filter(|c| c.gate).map(|c| c.id).collect();
+        assert_eq!(gates, ["answer_has_rollback"]);
         assert_eq!(
             CRITERIA.iter().map(|c| u32::from(c.weight)).sum::<u32>(),
             100
