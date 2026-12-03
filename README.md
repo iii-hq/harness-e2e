@@ -1105,8 +1105,9 @@ figure and verdict is the runner's. Read it this way:
 - The `consolidation` row holds two cases, three runs each, so it often reads
   `cannot tell`. Read it by its delta and by the per-case lines below it.
 - The `crowding` row holds one case worth 100 points, so its memory score is
-  its percent of maximum: read it against the `lookup` row for the case's
-  reopen trigger.
+  its percent of maximum. Its trigger counts runs, which the row's average
+  hides: read the line below the table that lists each run's points per arm
+  and how many memory runs scored under 70, against the `lookup` row.
 - The report's last lines say what each arm did: the tokens the memory-off arm
   injected, which must be 0 (the report fails otherwise), and in how many of
   the compared runs consolidation ran, what it superseded, how many model calls

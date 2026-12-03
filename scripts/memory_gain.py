@@ -30,7 +30,9 @@ arms, from each run's measurements: the off arm must inject nothing, the
 consolidated arm says what its passes did, each consolidation case lists what
 every pass did to its bank, each arm says how many runs set up on MiniLM, and
 how many of the facts planted in one dense message its bank kept word for
-word and how many extraction pieces reached memory's cap.
+word and how many extraction pieces reached memory's cap. The crowding case
+lists each run's answer points per arm and how many memory runs scored under
+70, which its trigger counts.
 
 It writes DIR/memory-gain.md and DIR/memory-gain.json, prints the markdown and
 appends it to the job summary. It exits 1 when a model's report has an error:
@@ -240,6 +242,14 @@ def gain(arms: dict[str, Path], work: Path) -> dict[str, Any]:
             report["facts"][arm] = {"runs": len(runs), **{
                 key: sum(run[found] for run in runs) if all(found in run for run in runs) else None
                 for key, found in FACTS.items()}}
+    # Information only: the crowding case's reopen trigger counts runs under
+    # 70, which its row's averages hide.
+    report["crowding_runs"] = {}
+    for arm, path in arms.items():
+        scores = [run[ANSWER] for run in measured(path, lambda scenario: scenario.get("scenario_id") == CROWDING)
+                  if ANSWER in run]
+        if scores:
+            report["crowding_runs"][arm] = scores
     return report
 
 
@@ -309,6 +319,11 @@ def markdown(models: dict[str, dict[str, Any]]) -> str:
                    else f", {kept['consolidated']:g} of {kept['planted']:g} after consolidation")
                 + ", saturated pieces " + ("unknown" if kept["saturated"] is None else f"{kept['saturated']:g}")
                 for arm, kept in facts.items()))
+        if crowding := report.get("crowding_runs"):
+            under = [score for score in crowding.get(ON, []) if score < 70]
+            lines.append(f"- {CROWDING}, answer points per run: " + "; ".join(
+                f"{arm} " + ", ".join(f"{score:g}" for score in scores) for arm, scores in crowding.items())
+                + (f"; under 70 on memory: {len(under)} of {len(crowding[ON])}" if ON in crowding else ""))
         lines += [f"- {notice}" for notice in report.get("notices") or []]
         lines += [f"- {error}" for error in report["errors"]]
         lines.append("")
