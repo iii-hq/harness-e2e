@@ -2,8 +2,8 @@
 //!
 //! Each case plants a fresh bank (the stack's own `main` is never touched),
 //! sends its prompt and follow-ups, and audits what memory injected into each
-//! turn against what that turn needed. The subject has no callable functions:
-//! memory is judged only on what it delivers unasked.
+//! turn against what that turn needed. The subject has no callable functions,
+//! but in the cases `TOOLS` lists: memory is judged on what it delivers unasked.
 
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
@@ -27,9 +27,11 @@ pub mod learning_checkpoints;
 pub mod observe;
 pub mod ownership_cases;
 pub mod precise_cases;
+pub mod release_check;
 pub mod runtime;
 pub mod score;
 pub mod strict;
+pub mod tools_cases;
 
 const DELIVERABLE_ID: &str = "memory_evaluation";
 const DELIVERABLE_KIND: &str = "memory_injection_audit";
@@ -44,6 +46,71 @@ pub const IDS: [&str; CASES.len()] = {
     }
     ids
 };
+
+/// What a case's sessions may call; a case without a row calls nothing. A
+/// side table, so the other cases' literals stay as they are.
+pub struct Tools {
+    pub case: &'static str,
+    /// The subject's allow-list. Its deny list is then empty: deny wins.
+    pub subject: &'static [&'static str],
+    /// The turn cap of the subject, and of a teacher with tools.
+    pub max_turns: u32,
+    /// The teacher's allow-list, with no deny; empty keeps it to one turn
+    /// with nothing to call.
+    pub teacher: &'static [&'static str],
+}
+
+impl Tools {
+    /// Whether a session may call the runner's release check fixture.
+    pub fn calls_fixture(&self) -> bool {
+        self.subject
+            .iter()
+            .chain(self.teacher)
+            .any(|&function| function == release_check::FUNCTION)
+    }
+}
+
+const RECALL: &[&str] = &[
+    "memory::recall",
+    "engine::functions::info",
+    "engine::functions::list",
+];
+
+pub const TOOLS: [Tools; 3] = [
+    Tools {
+        case: tools_cases::RECALL_WHEN_MISSED.id,
+        subject: RECALL,
+        max_turns: 8,
+        teacher: &[],
+    },
+    Tools {
+        case: tools_cases::NO_RECALL_WHEN_TOLD.id,
+        subject: RECALL,
+        max_turns: 8,
+        teacher: &[],
+    },
+    Tools {
+        case: tools_cases::NOTE_FROM_FAILED_FUNCTION.id,
+        subject: &[
+            release_check::FUNCTION,
+            "memory::recall",
+            "engine::functions::info",
+            "engine::functions::list",
+        ],
+        max_turns: 8,
+        teacher: &[
+            release_check::FUNCTION,
+            "memory::save",
+            "engine::functions::info",
+            "engine::functions::list",
+        ],
+    },
+];
+
+/// The case's row in [`TOOLS`].
+pub fn tools(case: &Case) -> Option<&'static Tools> {
+    TOOLS.iter().find(|row| row.case == case.id)
+}
 
 /// One of the memory cases, indexed into [`IDS`].
 pub struct Memory(pub usize);
@@ -113,6 +180,9 @@ fn planted_state(case: &Case, run_id: &str) -> Value {
     if let Some(query) = case.conversations_query {
         state["conversations_query"] = query.into();
     }
+    if let Some(row) = tools(case).filter(|row| !row.teacher.is_empty()) {
+        state["teacher_functions"] = json!(row.teacher);
+    }
     state
 }
 
@@ -164,26 +234,33 @@ impl Scenario for Memory {
         )
     }
 
-    fn spec(&self, _run_id: &str) -> ScenarioSpec {
+    fn spec(&self, run_id: &str) -> ScenarioSpec {
         let item = self.item();
+        let tools = tools(item);
         ScenarioSpec {
             id: item.id,
-            prompt: item.prompt.to_string(),
+            prompt: release_check::scoped(item.prompt, run_id),
             filesystem_root: None,
             execution: ExecutionPolicy {
-                max_turns: Some(4),
+                max_turns: Some(tools.map_or(4, |row| row.max_turns)),
                 max_output_tokens: Some(4096),
                 max_total_tokens: Some(200_000),
                 stuck_timeout_seconds: 300,
                 max_validation_retries: Some(0),
             },
-            denied_functions: &["memory::*"],
+            denied_functions: if tools.is_some() { &[] } else { &["memory::*"] },
             criteria: score::criteria(item),
         }
     }
 
-    fn allowed_functions(&self, _run_id: &str) -> Option<Vec<String>> {
-        Some(Vec::new())
+    fn allowed_functions(&self, run_id: &str) -> Option<Vec<String>> {
+        let allowed = tools(self.item()).map_or(&[][..], |row| row.subject);
+        Some(
+            allowed
+                .iter()
+                .map(|function| release_check::scoped(function, run_id))
+                .collect(),
+        )
     }
 
     fn dialogue_followups(&self, _run_id: &str) -> Vec<String> {
@@ -311,7 +388,7 @@ mod tests {
             assert_eq!(module.id(), case.id);
             let spec = module.spec("run");
             spec.validate().unwrap();
-            assert_eq!(spec.prompt, case.prompt);
+            assert_eq!(spec.prompt, release_check::scoped(case.prompt, "run"));
             assert_eq!(spec.criteria.len(), case.criteria.len());
             assert_eq!(module.dialogue_followups("run").len(), case.followups.len());
         }
@@ -340,6 +417,15 @@ mod tests {
                 Some(teacher) => assert_eq!(*teacher, json!(case.teacher), "{}", case.id),
                 None => assert!(case.teacher.is_empty(), "{}", case.id),
             }
+            assert_eq!(
+                state.get("teacher_functions"),
+                tools(case)
+                    .filter(|row| !row.teacher.is_empty())
+                    .map(|row| json!(row.teacher))
+                    .as_ref(),
+                "{}",
+                case.id
+            );
             assert_eq!(
                 state.get("teacher_reply"),
                 case.teacher_reply.map(Value::from).as_ref(),
@@ -407,6 +493,45 @@ mod tests {
             changes[5],
             json!({"after": 1, "function": "memory::bank::delete"})
         );
+    }
+
+    #[test]
+    fn a_case_with_tools_allows_its_row_and_denies_nothing() {
+        for (index, case) in CASES.iter().enumerate() {
+            let module = Memory(index);
+            let spec = module.spec("run");
+            let allowed = module.allowed_functions("run").unwrap();
+            match tools(case) {
+                Some(row) => {
+                    let scoped: Vec<String> = row
+                        .subject
+                        .iter()
+                        .map(|function| release_check::scoped(function, "run"))
+                        .collect();
+                    assert_eq!(allowed, scoped, "{}", case.id);
+                    assert!(spec.denied_functions.is_empty(), "{}", case.id);
+                    assert_eq!(spec.execution.max_turns, Some(8), "{}", case.id);
+                }
+                None => {
+                    assert!(allowed.is_empty(), "{}", case.id);
+                    assert_eq!(spec.denied_functions, ["memory::*"], "{}", case.id);
+                    assert_eq!(spec.execution.max_turns, Some(4), "{}", case.id);
+                }
+            }
+        }
+        // Every row names a case appended after the others.
+        let rows: Vec<&str> = TOOLS.iter().map(|row| row.case).collect();
+        assert_eq!(rows, IDS[47..]);
+        let fixture: Vec<&str> = TOOLS
+            .iter()
+            .filter(|row| row.calls_fixture())
+            .map(|row| row.case)
+            .collect();
+        assert_eq!(fixture, [tools_cases::NOTE_FROM_FAILED_FUNCTION.id]);
+        // Both sessions name the fixture, so each attempt calls its own.
+        let case = &tools_cases::NOTE_FROM_FAILED_FUNCTION;
+        assert!(case.prompt.contains(release_check::FUNCTION));
+        assert!(case.teacher[0].contains(release_check::FUNCTION));
     }
 
     #[test]

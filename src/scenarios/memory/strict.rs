@@ -579,6 +579,7 @@ mod tests {
             text,
             session_id: Some("teach_split".into()),
             live: true,
+            note: false,
         };
         let host = format!(
             "Our staging database host is db-{}.internal.",

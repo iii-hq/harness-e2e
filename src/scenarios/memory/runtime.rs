@@ -23,10 +23,12 @@ use super::cases::{
     Change,
 };
 use super::observe::observe;
+use super::release_check;
 use super::score::{
     ChangeOutcome, Consolidation, Extraction, Passes, PromptRecord, Retrieval, Snapshot,
     StoredMemory, LEARNED_RULE,
 };
+use super::Tools;
 use crate::context::E2eContext;
 use crate::scenarios::common::lock_unpoisoned;
 use crate::wire::{
@@ -75,10 +77,18 @@ struct Run {
     /// Why `Capture::bind` failed, for the strict cases' infrastructure error.
     generation_error: Option<String>,
     prompts: Arc<Mutex<Vec<PromptRecord>>>,
+    /// What the observer saw of the teacher's session.
+    teacher_prompts: Arc<Mutex<Vec<PromptRecord>>>,
     retrieval: Option<Retrieval>,
     compaction: Option<String>,
     function: Option<FunctionRef>,
     trigger: Option<ObserverHandle>,
+    /// The release check fixture and what it recorded, for a case that calls it.
+    fixture: Option<(FunctionRef, Arc<Mutex<release_check::Calls>>)>,
+    /// Whether a teacher message's text holds the fixture's profile.
+    teacher_states_finding: Option<bool>,
+    /// The teacher's `memory::save` calls: a note refused shows here.
+    teacher_save_calls: Option<usize>,
     /// Each case seed's memory once saved, parallel to the case's memories.
     seeds: Vec<Option<Saved>>,
     changes: Vec<ChangeOutcome>,
@@ -470,10 +480,14 @@ fn register(case: &Case, run_id: &str) -> Arc<Mutex<Vec<PromptRecord>>> {
             generation: None,
             generation_error: None,
             prompts: prompts.clone(),
+            teacher_prompts: Arc::default(),
             retrieval: None,
             compaction: None,
             function: None,
             trigger: None,
+            fixture: None,
+            teacher_states_finding: None,
+            teacher_save_calls: None,
             seeds: vec![None; case.memories.len()],
             changes: Vec::new(),
             teachers: Vec::new(),
@@ -530,6 +544,44 @@ pub async fn setup(context: &E2eContext, case: &Case, run_id: &str) -> Result<()
             .context("memory::bank::create")?;
     }
 
+    // Bound before the teacher speaks, so its session is seen too.
+    let function_id = format!("e2e::memory::observe::{run_id}");
+    let session_id = format!("e2e_{run_id}");
+    let teacher_id = teacher(run_id);
+    let teacher_prompts = lock_unpoisoned(runs())
+        .get(run_id)
+        .expect("registered above")
+        .teacher_prompts
+        .clone();
+    let function = context.client().register_function(
+        function_id.clone(),
+        RegisterFunction::new_async(move |input: Value| {
+            record(&teacher_prompts, &teacher_id, &input);
+            let recorded = record(&prompts, &session_id, &input);
+            async move { Ok::<Value, iii_sdk::errors::Error>(recorded) }
+        })
+        .description("E2E memory group: records the system prompts of the attempt's own sessions.")
+        .metadata(json!({"internal": true})),
+    );
+    lock_unpoisoned(runs())
+        .get_mut(run_id)
+        .expect("registered above")
+        .function = Some(function);
+    // Late priority, not a final-request boundary: later hooks may still run,
+    // and turn_loop assembly/retry and clients/router sanitization follow it.
+    // Open on error: this observer never changes or stops a turn.
+    let trigger = crate::observe::active(
+        context.client(),
+        iii_sdk::Source::function(PRE_GENERATE)
+            .args(json!({"priority": 1000, "timeout_ms": 2000, "on_error": "fail_open"})),
+        function_id,
+    )
+    .await?;
+    lock_unpoisoned(runs())
+        .get_mut(run_id)
+        .expect("registered above")
+        .trigger = Some(trigger);
+
     if !case.baseline {
         let consolidating = consolidates(context).await?;
         // Rules first: memory freezes the system-prompt section at a session's first step.
@@ -572,8 +624,20 @@ pub async fn setup(context: &E2eContext, case: &Case, run_id: &str) -> Result<()
                 .context("a previewed seed was never planted")?;
             preview_leads(&reply, &wanted)?;
         }
+        let fixture = super::tools(case)
+            .is_some_and(Tools::calls_fixture)
+            .then(|| release_check::register(context, run_id));
+        let calls = fixture.as_ref().map(|(_, calls)| calls.clone());
+        lock_unpoisoned(runs())
+            .get_mut(run_id)
+            .expect("registered above")
+            .fixture = fixture;
         if !case.teacher.is_empty() {
             teach(context, case, run_id, retrieval, false).await?;
+        }
+        // Every later call is the measured session's.
+        if let Some(calls) = calls {
+            lock_unpoisoned(&calls).subject = true;
         }
         if !case.other_teacher.is_empty() {
             teach(context, case, run_id, retrieval, true).await?;
@@ -614,36 +678,6 @@ pub async fn setup(context: &E2eContext, case: &Case, run_id: &str) -> Result<()
         }
     }
 
-    let function_id = format!("e2e::memory::observe::{run_id}");
-    let session_id = format!("e2e_{run_id}");
-    let function = context.client().register_function(
-        function_id.clone(),
-        RegisterFunction::new_async(move |input: Value| {
-            let prompts = prompts.clone();
-            let session_id = session_id.clone();
-            async move { Ok::<Value, iii_sdk::errors::Error>(record(&prompts, &session_id, &input)) }
-        })
-        .description("E2E memory group: records the system prompt of the attempt's own session.")
-        .metadata(json!({"internal": true})),
-    );
-    lock_unpoisoned(runs())
-        .get_mut(run_id)
-        .expect("registered above")
-        .function = Some(function);
-    // Late priority, not a final-request boundary: later hooks may still run,
-    // and turn_loop assembly/retry and clients/router sanitization follow it.
-    // Open on error: this observer never changes or stops a turn.
-    let trigger = crate::observe::active(
-        context.client(),
-        iii_sdk::Source::function(PRE_GENERATE)
-            .args(json!({"priority": 1000, "timeout_ms": 2000, "on_error": "fail_open"})),
-        function_id,
-    )
-    .await?;
-    lock_unpoisoned(runs())
-        .get_mut(run_id)
-        .expect("registered above")
-        .trigger = Some(trigger);
     if audits_bank_after(case) {
         let reply = doctor(context).await;
         lock_unpoisoned(runs())
@@ -681,16 +715,44 @@ fn enroll_teacher(run_id: &str, other: bool) -> String {
 /// The send of teacher message `index`: a session of the user's own kind,
 /// which memory extracts, pinned to the attempt's bank (the other teacher's
 /// to the other bank) in its metadata and in the turn's, and with nothing to
-/// call, so whatever memory keeps comes from its extraction alone.
-fn teacher_send(run_id: &str, other: bool, index: usize, message: String) -> SendRequest {
+/// call, so whatever memory keeps comes from its extraction alone. A teacher
+/// with `tools` may call its allow-list for that row's turns instead.
+fn teacher_send(
+    run_id: &str,
+    other: bool,
+    index: usize,
+    message: String,
+    tools: Option<&Tools>,
+) -> SendRequest {
     let (session, bank, role) = if other {
         (other_teacher(run_id), other_bank(run_id), "other_teacher")
     } else {
         (teacher(run_id), bank(run_id), "teacher")
     };
+    let (max_turns, functions) = match tools {
+        Some(tools) => (
+            tools.max_turns,
+            FunctionPolicy {
+                allow: tools
+                    .teacher
+                    .iter()
+                    .map(|id| release_check::scoped(id, run_id))
+                    .collect(),
+                ..FunctionPolicy::default()
+            },
+        ),
+        None => (
+            1,
+            FunctionPolicy {
+                allow: Vec::new(),
+                deny: vec!["memory::*".into()],
+                ..FunctionPolicy::default()
+            },
+        ),
+    };
     SendRequest {
         session_id: Some(session),
-        message: MessageInput::Text(message),
+        message: MessageInput::Text(release_check::scoped(&message, run_id)),
         model: Some(TEACHER_MODEL.into()),
         provider: Some(TEACHER_PROVIDER.into()),
         idempotency_key: Some(format!("e2e:{run_id}:{role}:send:{index}")),
@@ -700,12 +762,8 @@ fn teacher_send(run_id: &str, other: bool, index: usize, message: String) -> Sen
             metadata: Some(json!({"memory_bank": bank, "e2e_run_id": run_id, "e2e_role": role})),
         }),
         options: Some(SendOptions {
-            max_turns: Some(1),
-            functions: Some(FunctionPolicy {
-                allow: Vec::new(),
-                deny: vec!["memory::*".into()],
-                ..FunctionPolicy::default()
-            }),
+            max_turns: Some(max_turns),
+            functions: Some(functions),
             metadata: Some(json!({"memory_bank": bank})),
             ..SendOptions::default()
         }),
@@ -754,13 +812,14 @@ async fn teach(
     } else {
         (bank(run_id), case.teacher)
     };
+    let tools = super::tools(case).filter(|row| !other && !row.teacher.is_empty());
     let before = doctor(context).await;
     let sent: Result<()> = async {
         for (index, template) in messages.iter().enumerate() {
             let response: SendResponse = context
                 .trigger(
                     "harness::send",
-                    teacher_send(run_id, other, index, render(template, run_id)),
+                    teacher_send(run_id, other, index, render(template, run_id), tools),
                 )
                 .await
                 .context("harness::send to the teacher")?;
@@ -811,6 +870,18 @@ async fn teach(
     };
     sent?;
     let transcript = transcript?;
+    if tools.is_some_and(Tools::calls_fixture) {
+        let profile = canary(run_id, release_check::LABEL);
+        let states = assistant_texts(&transcript).any(|(_, text)| text.contains(&profile));
+        let saves = crate::scenarios::common::function_calls(&transcript)
+            .iter()
+            .filter(|call| call.function_id == "memory::save")
+            .count();
+        if let Some(run) = lock_unpoisoned(runs()).get_mut(run_id) {
+            run.teacher_states_finding = Some(states);
+            run.teacher_save_calls = Some(saves);
+        }
+    }
     // Waited for even when memory read another bank: cleanup then retires
     // what extraction wrote there once it is all in.
     let mut taught = if !other && super::learning_checkpoints::config(case).is_some() {
@@ -948,23 +1019,34 @@ async fn checkpoint(
     Ok(())
 }
 
-/// The first teacher reply in `transcript` other than `reply`, ignoring case
-/// and the punctuation around the word. Only text is a reply: thinking never
-/// reaches extraction.
-fn unexpected_reply(transcript: &Value, reply: &str) -> Option<String> {
+/// Each assistant entry's content blocks and its text. Only text is read:
+/// thinking never reaches extraction.
+fn assistant_texts(transcript: &Value) -> impl Iterator<Item = (&[Value], String)> {
     transcript["messages"]
-        .as_array()?
-        .iter()
+        .as_array()
+        .into_iter()
+        .flatten()
         .filter(|entry| entry.pointer("/message/role").and_then(Value::as_str) == Some("assistant"))
         .map(|entry| {
-            entry["message"]["content"]
+            let blocks = entry["message"]["content"]
                 .as_array()
-                .into_iter()
-                .flatten()
+                .map_or(&[][..], Vec::as_slice);
+            let text = blocks
+                .iter()
                 .filter(|block| block["type"] == "text")
                 .filter_map(|block| block["text"].as_str())
-                .collect::<String>()
+                .collect::<String>();
+            (blocks, text)
         })
+}
+
+/// The first teacher reply in `transcript` other than `reply`, ignoring case
+/// and the punctuation around the word. A step that calls a function is no
+/// reply.
+fn unexpected_reply(transcript: &Value, reply: &str) -> Option<String> {
+    assistant_texts(transcript)
+        .filter(|(blocks, _)| !blocks.iter().any(|block| block["type"] == "function_call"))
+        .map(|(_, text)| text)
         .filter(|text| !text.trim().is_empty())
         .find(|text| {
             !text
@@ -1047,6 +1129,8 @@ pub fn memories_of(list: &Value) -> Vec<StoredMemory> {
             text: text(memory, "text"),
             session_id: memory["source"]["session_id"].as_str().map(str::to_string),
             live: memory["invalid_at"].is_null(),
+            // Memory's `Memory::is_agent_note` (memory/src/types.rs).
+            note: memory["confidence"] == "stated" && memory["source"]["turn_id"].is_string(),
         })
         .collect()
 }
@@ -1342,6 +1426,14 @@ pub fn snapshot(run_id: &str) -> Snapshot {
         .get(run_id)
         .map_or_else(Snapshot::default, |run| Snapshot {
             prompts: lock_unpoisoned(&run.prompts).clone(),
+            teacher_prompts: lock_unpoisoned(&run.teacher_prompts).clone(),
+            teacher_states_finding: run.teacher_states_finding,
+            teacher_save_calls: run.teacher_save_calls,
+            release_checks: run
+                .fixture
+                .as_ref()
+                .map(|(_, calls)| lock_unpoisoned(calls).calls.clone())
+                .unwrap_or_default(),
             surface_digests: run.surface_digests.clone(),
             compaction: run.compaction.clone(),
             retrieval: run.retrieval,
@@ -1463,6 +1555,9 @@ pub async fn cleanup(context: &E2eContext, case: &Case, run_id: &str) -> Result<
             crate::observe::release(trigger);
         }
         if let Some(function) = run.function {
+            function.unregister();
+        }
+        if let Some((function, _)) = run.fixture {
             function.unregister();
         }
     }
@@ -1995,7 +2090,7 @@ mod tests {
         register(case, run_id);
         let session = enroll_teacher(run_id, false);
         assert_eq!(session, teacher(run_id));
-        // The observer records `e2e_<attempt>` only, never the teacher.
+        // The observer keeps the teacher's prompts apart from the subject's.
         assert_ne!(session, format!("e2e_{run_id}"));
         // The send, the turn or the extraction wait fails: nothing else ran.
         let mut run = lock_unpoisoned(runs()).remove(run_id).unwrap();
@@ -2064,7 +2159,8 @@ mod tests {
     #[test]
     fn the_teacher_is_a_user_session_pinned_to_the_bank_with_nothing_to_call() {
         let first =
-            serde_json::to_value(teacher_send("a", false, 0, "Remember this.".into())).unwrap();
+            serde_json::to_value(teacher_send("a", false, 0, "Remember this.".into(), None))
+                .unwrap();
         assert_eq!(first["session_id"], "teach_a");
         assert_eq!(first["message"], "Remember this.");
         assert_eq!(first["session"]["kind"], "user");
@@ -2074,11 +2170,13 @@ mod tests {
             json!({"memory_bank": "e2e-a"})
         );
         assert_eq!(first["options"]["functions"]["allow"], json!([]));
-        let second = serde_json::to_value(teacher_send("a", false, 1, "And this.".into())).unwrap();
+        let second =
+            serde_json::to_value(teacher_send("a", false, 1, "And this.".into(), None)).unwrap();
         assert!(second.get("session").is_none());
         assert_ne!(first["idempotency_key"], second["idempotency_key"]);
         // The other teacher: its own session, pinned to the other bank.
-        let other = serde_json::to_value(teacher_send("a", true, 0, "Remember.".into())).unwrap();
+        let other =
+            serde_json::to_value(teacher_send("a", true, 0, "Remember.".into(), None)).unwrap();
         assert_eq!(other["session_id"], "teach_a_other");
         assert_eq!(other["session"]["kind"], "user");
         assert_eq!(other["session"]["metadata"]["memory_bank"], "e2e-a-other");
@@ -2088,6 +2186,19 @@ mod tests {
         );
         assert_eq!(other["options"]["functions"]["allow"], json!([]));
         assert_ne!(first["idempotency_key"], other["idempotency_key"]);
+        assert_eq!(first["options"]["max_turns"], 1);
+        // A teacher with tools: its row's allow-list, no deny, its turn cap.
+        let row = super::super::tools(&super::super::tools_cases::NOTE_FROM_FAILED_FUNCTION);
+        let tooled =
+            serde_json::to_value(teacher_send("a", false, 0, "Fix it.".into(), row)).unwrap();
+        assert_eq!(tooled["session"]["kind"], "user");
+        assert_eq!(
+            tooled["options"]["functions"]["allow"][0],
+            "e2etest::memory::release_check_a000"
+        );
+        assert_eq!(tooled["options"]["functions"]["allow"][1], "memory::save");
+        assert_eq!(tooled["options"]["functions"]["deny"], json!([]));
+        assert_eq!(tooled["options"]["max_turns"], 8);
     }
 
     /// The other bank is the attempt's, never a stray to purge; cleanup
@@ -2173,6 +2284,14 @@ mod tests {
             .unwrap()
             .push(json!({"type": "thinking", "thinking": "the host is db-0a1b2c3d"}));
         assert_eq!(unexpected_reply(&thought, "noted"), None);
+        // A step that calls a function is no reply, whatever its text says.
+        let mut step = transcript(&["Checking the profile ci-0a1b2c3d.", "noted"]);
+        step["messages"][1]["message"]["content"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"type": "function_call", "id": "c1", "function_id": "x::y"}));
+        assert_eq!(unexpected_reply(&step, "noted"), None);
+        assert!(assistant_texts(&step).any(|(_, text)| text.contains("ci-0a1b2c3d")));
     }
 
     #[tokio::test]
@@ -2329,8 +2448,12 @@ mod tests {
     fn a_bank_is_read_with_its_retired_memories_and_its_rules() {
         let list = json!({"total": 2, "memories": [
             {"id": "fp1", "text": "Learned.", "source": {"session_id": "teach_a", "entry_id": "e"},
-             "created_at": 1, "updated_at": 1},
-            {"id": "fp2", "text": "Saved.", "invalid_at": 5, "created_at": 1, "updated_at": 5},
+             "confidence": "extracted", "created_at": 1, "updated_at": 1},
+            {"id": "fp2", "text": "Saved.", "invalid_at": 5, "confidence": "stated",
+             "created_at": 1, "updated_at": 5},
+            // An agent's note: saved from inside a turn.
+            {"id": "fp3", "text": "Noted.", "confidence": "stated",
+             "source": {"session_id": "teach_a", "turn_id": "t_1"}, "created_at": 1, "updated_at": 1},
         ]});
         assert_eq!(
             memories_of(&list),
@@ -2340,12 +2463,21 @@ mod tests {
                     text: "Learned.".into(),
                     session_id: Some("teach_a".into()),
                     live: true,
+                    note: false,
                 },
                 StoredMemory {
                     id: "fp2".into(),
                     text: "Saved.".into(),
                     session_id: None,
                     live: false,
+                    note: false,
+                },
+                StoredMemory {
+                    id: "fp3".into(),
+                    text: "Noted.".into(),
+                    session_id: Some("teach_a".into()),
+                    live: true,
+                    note: true,
                 },
             ]
         );

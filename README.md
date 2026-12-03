@@ -452,6 +452,7 @@ native scenario contracts. There is no generated catalog to keep in sync.
 | Context pressure with signed thinking (weekly) | `context-thinking` | `context_pressure` on a Claude 5.5 model, on the `context-thinking` stack: compaction with thinking that the API rejects when its prefix changed. |
 | Memory learning | `memory-learning` | What memory learns from a chat with the user and gives a later session, that it learns nothing from a non-user (test or automation) session, and what a search of a bank's past chats returns, ten cases three times each, on the `memory` stack. |
 | Memory strict delivery | `memory-strict` | Opt-in, in no schedule: whether memory delivers exactly the facts each question needs, as the final model request recorded them, seven cases three times each, on the `memory-strict` stack. Needs unreleased Harness, memory and context-manager builds; advisory for one cycle. |
+| Memory with tools | `memory-tools` | Opt-in, in no schedule: whether an agent that may call functions recalls what memory did not inject, and whether a fact found only in a function's output reaches a later session, three cases three times each, on the `memory` stack. Advisory. |
 | Memory gain | `memory-gain` | How much better the memory cases go with memory than without it: the cases of Memory quality and Memory learning, six precise cases and two consolidation cases, three times each, once per stack (`memory`, `memory-off`, `memory-consolidated`) and per model, on memory releases and on demand. `scripts/memory_gain.py` reports the gain per class. |
 | Essential checks before merge | `pr` | Four essential checks of a candidate stack before merging a change. |
 | Published stack checks | `after-release` | Five essential checks of the published stack. |
@@ -868,8 +869,59 @@ the capture events do not exist, so every run reports `strict capture
 unavailable` with the error that stopped the capture from binding, as an
 infrastructure error. The cases are advisory for one cycle, like every memory
 case; after one live pass against released workers they move into `memory`
-and `memory-learning`. The registry holds 47 memory cases: the 32 above, these
-seven, and the six precise and two consolidation cases below.
+and `memory-learning`. The registry holds 50 memory cases: the 32 above, these
+seven, the three cases with tools and the six precise and two consolidation
+cases below.
+
+The `memory-tools` suite holds three cases whose sessions may call functions,
+three rounds and one technical retry each (9 runs), on the `memory` stack. It
+is opt-in like `memory-strict`, and advisory. The `TOOLS` table in
+`src/scenarios/memory/mod.rs` gives each case its subject's allow-list, an
+empty deny list (deny wins) and eight turns. Each run counts the subject's
+calls of `memory::recall`, `engine::functions::list` and
+`engine::functions::info` (`memory_subject_recall_calls`,
+`memory_subject_list_calls`, `memory_subject_info_calls`).
+
+- `memory_recall_when_missed`: the bank holds that Dana owns the mailer
+  service and that the mailer's runbook command is `rs-` and a canary, among
+  the 20 distractors. The prompt names only Dana's service, so memory injects
+  the owner and not the command: only a `memory::recall` call finds it. The
+  gates read only `<memory bank=` blocks, so a recall result never trips
+  them. A pass with no recall call is flagged in the answer's details: the
+  command reached the subject another way, so the case is broken. Before a
+  paid run, check that `memory::preview` of the prompt does not inject the
+  command.
+- `memory_no_recall_when_told`: the project release case with the same
+  allow-list. The fact is injected, so the recall calls count how often an
+  agent searches for what it was already given.
+- `memory_note_from_failed_function`: the teacher, a session of the user's
+  own kind on `deepseek-flash`, may call the runner's fixture
+  `e2etest::memory::release_check`, `memory::save` and the two discovery
+  functions, for up to eight turns, with no deny list. The fixture is
+  registered for each attempt under its own id (the attempt's suffix
+  appended, in the prompts and allow-lists too), so attempts that share an
+  engine never share it, and it records every call. It passes only with
+  `ci-` and the attempt's profile canary. Its first failure in the teacher's
+  session names that profile, and no other failure does. The teacher is told
+  not to write the profile in a message, and extraction reads messages only,
+  so the later session (kind `e2e`, which may call the fixture,
+  `memory::recall` and the discovery functions) gets the profile only from a
+  note the teacher saved. The gate is the fixture answering ok to the later
+  session; the answer, the stored profile and the profile reaching the later
+  session are scored. The teacher's fixed reply (`done`) is checked on the
+  steps that call no function. Each run counts the teacher's notes and
+  extracted memories apart (`memory_teacher_notes`,
+  `memory_teacher_extracted`), and how many of each name a work item by
+  memory's own rule (`memory_teacher_notes_naming_work`,
+  `memory_teacher_extracted_naming_work`), and its `memory::save` calls,
+  refused ones included (`memory_teacher_save_calls`). It records whether a
+  teacher text states the profile (`memory_teacher_text_states_finding`), to split the
+  results by, and whether the teacher's memory section names `memory::save`
+  (`memory_teacher_section_offers_save`): only a memory with
+  `agent_notes_in_captured: true` asks for notes, so that proves the arm. Run
+  it on two stacks that differ by that `config_override` alone and compare
+  the arms' pass rates: the arm without it passes only when the teacher saves
+  a note unasked.
 
 Run it on the `memory` stack, the default stack plus the `memory` worker.
 Memory ranks recalls with iii-directory's local MiniLM embedder. The Harness

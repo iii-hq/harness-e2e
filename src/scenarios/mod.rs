@@ -723,6 +723,9 @@ scenarios! {
     MemoryConversationsFindsUnkept = "memory_conversations_finds_unkept" => memory::Memory(44),
     MemoryConversationsOtherBank = "memory_conversations_other_bank" => memory::Memory(45),
     MemoryConversationsRedactsToken = "memory_conversations_redacts_token" => memory::Memory(46),
+    MemoryRecallWhenMissed = "memory_recall_when_missed" => memory::Memory(47),
+    MemoryNoRecallWhenTold = "memory_no_recall_when_told" => memory::Memory(48),
+    MemoryNoteFromFailedFunction = "memory_note_from_failed_function" => memory::Memory(49),
     JudgeQualityJevbenchEasy = "judge_quality_jevbench_easy" => judge_quality::JudgeQuality(0),
     JudgeQualityJevbenchOriginal = "judge_quality_jevbench_original" => judge_quality::JudgeQuality(1),
     JudgeQualityJevbenchHard = "judge_quality_jevbench_hard" => judge_quality::JudgeQuality(2),
@@ -1115,7 +1118,7 @@ mod tests {
                 .materialize("run", scenario.canonical_seed())
                 .unwrap();
         }
-        assert_eq!(ids.len(), 130);
+        assert_eq!(ids.len(), 133);
     }
 
     #[test]
@@ -1474,9 +1477,14 @@ memory_rule_fit sha256:7a1773ee7a8228dfc1cb2226563aeb553e3990d1578b8a8a69cb4f891
                 serde_json::json!({"memory_bank": "e2e-contract"}),
                 "{id}"
             );
+            let allowed: Vec<String> = memory::tools(case)
+                .map_or(&[][..], |row| row.subject)
+                .iter()
+                .map(|function| memory::release_check::scoped(function, "contract"))
+                .collect();
             assert_eq!(
                 definition["allowed_functions"],
-                serde_json::json!([]),
+                serde_json::json!(allowed),
                 "{id}"
             );
             let planted = &definition["planted_state"];
@@ -1538,7 +1546,7 @@ memory_rule_fit sha256:7a1773ee7a8228dfc1cb2226563aeb553e3990d1578b8a8a69cb4f891
             ScenarioId::MemoryCurrentAndHistory,
             ScenarioId::MemoryIncrementalLongRecall,
         ];
-        assert_eq!(memory::IDS.len(), 47);
+        assert_eq!(memory::IDS.len(), 50);
         assert_eq!(memory::IDS[22], "memory_learn_then_recall");
         assert_eq!(memory::IDS[28], "memory_keeps_without_a_rule");
         for case in &CASES {

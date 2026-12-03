@@ -210,6 +210,15 @@
       ]
     },
     {
+      "id": "memory-tools",
+      "label": "Memory with tools",
+      "scenarios": [
+        "memory_recall_when_missed",
+        "memory_no_recall_when_told",
+        "memory_note_from_failed_function"
+      ]
+    },
+    {
       "id": "m11",
       "label": "Harness mechanisms",
       "scenarios": [
@@ -684,6 +693,23 @@
       "repetitions": 3,
       "technical_retries": 1,
       "lane": "local-memory-strict"
+    },
+    {
+      "id": "memory-tools",
+      "label": "Memory with tools",
+      "purpose": "Opt-in, in no schedule. Does memory serve an agent that may call functions? One case injects who owns a service but not how to restart it, so only a memory::recall call finds the command; one is the project release case with memory::recall allowed, to count recall calls when the needed fact was already injected; one has a chat with the user get a release check passing with a profile that only the check's failure output names, and a later session must run the check with it, which it can only when the agent saved a note. Runs on the memory stack. Advisory: a memory without agent notes fails the note case by design, so compare the scores of a stack whose memory sets agent_notes_in_captured with one that does not, not the verdict of a single arm.",
+      "metrics": [
+        "deliverable_success",
+        "completion_evidence_coverage",
+        "tokens_per_completion"
+      ],
+      "modules": [
+        "memory-tools"
+      ],
+      "scenarios": [],
+      "repetitions": 3,
+      "technical_retries": 1,
+      "lane": "local-memory-tools"
     },
     {
       "id": "memory-gain",
