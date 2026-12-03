@@ -726,6 +726,8 @@ scenarios! {
     MemoryRecallWhenMissed = "memory_recall_when_missed" => memory::Memory(47),
     MemoryNoRecallWhenTold = "memory_no_recall_when_told" => memory::Memory(48),
     MemoryNoteFromFailedFunction = "memory_note_from_failed_function" => memory::Memory(49),
+    MemoryEntityCrowding = "memory_entity_crowding" => memory::Memory(50),
+    MemoryEntityCrowdingRecall = "memory_entity_crowding_recall" => memory::Memory(51),
     JudgeQualityJevbenchEasy = "judge_quality_jevbench_easy" => judge_quality::JudgeQuality(0),
     JudgeQualityJevbenchOriginal = "judge_quality_jevbench_original" => judge_quality::JudgeQuality(1),
     JudgeQualityJevbenchHard = "judge_quality_jevbench_hard" => judge_quality::JudgeQuality(2),
@@ -1118,7 +1120,7 @@ mod tests {
                 .materialize("run", scenario.canonical_seed())
                 .unwrap();
         }
-        assert_eq!(ids.len(), 133);
+        assert_eq!(ids.len(), 135);
     }
 
     #[test]
@@ -1546,7 +1548,7 @@ memory_rule_fit sha256:7a1773ee7a8228dfc1cb2226563aeb553e3990d1578b8a8a69cb4f891
             ScenarioId::MemoryCurrentAndHistory,
             ScenarioId::MemoryIncrementalLongRecall,
         ];
-        assert_eq!(memory::IDS.len(), 50);
+        assert_eq!(memory::IDS.len(), 52);
         assert_eq!(memory::IDS[22], "memory_learn_then_recall");
         assert_eq!(memory::IDS[28], "memory_keeps_without_a_rule");
         for case in &CASES {

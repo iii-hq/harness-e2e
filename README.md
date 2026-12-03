@@ -446,14 +446,14 @@ native scenario contracts. There is no generated catalog to keep in sync.
 | Application builds with Deepwork | `deepwork` | The existing chess, form-flow and state-machine builds, on the `deepwork` stack with the `deepwork-e2e` profile. |
 | Build Linkly from the tutorial | `linkly` | The Linkly agentic tutorial alone, on the `linkly` stack. |
 | Complete the onboarding tour | `onboarding` | The onboarding tour a new user takes, alone, on the `onboarding` stack. |
-| Memory quality | `memory` | What the memory worker injects into a live session, twenty-two cases three times each, on the `memory` stack. |
+| Memory quality | `memory` | What the memory worker injects into a live session, twenty-three cases three times each, on the `memory` stack. |
 | Memory smoke | `memory-smoke` | Three memory cases once each, on the `memory` stack, for every Harness release and daily: recall, a repeated question, and a rule changed mid-session with the memory section and the prompt prefix frozen. |
 | Harness mechanisms (weekly) | `harness-weekly` | `mechanical_reaction`: a state call binding mirrors its event without a model turn and wakes only its session. |
 | Context pressure with signed thinking (weekly) | `context-thinking` | `context_pressure` on a Claude 5.5 model, on the `context-thinking` stack: compaction with thinking that the API rejects when its prefix changed. |
 | Memory learning | `memory-learning` | What memory learns from a chat with the user and gives a later session, that it learns nothing from a non-user (test or automation) session, and what a search of a bank's past chats returns, ten cases three times each, on the `memory` stack. |
 | Memory strict delivery | `memory-strict` | Opt-in, in no schedule: whether memory delivers exactly the facts each question needs, as the final model request recorded them, seven cases three times each, on the `memory-strict` stack. Needs unreleased Harness, memory and context-manager builds; advisory for one cycle. |
-| Memory with tools | `memory-tools` | Opt-in, in no schedule: whether an agent that may call functions recalls what memory did not inject, and whether a fact found only in a function's output reaches a later session, three cases three times each, on the `memory` stack. Advisory. |
-| Memory gain | `memory-gain` | How much better the memory cases go with memory than without it: the cases of Memory quality and Memory learning, six precise cases and two consolidation cases, three times each, once per stack (`memory`, `memory-off`, `memory-consolidated`) and per model, on memory releases and on demand. `scripts/memory_gain.py` reports the gain per class. |
+| Memory with tools | `memory-tools` | Opt-in, in no schedule: whether an agent that may call functions recalls what memory did not inject, and whether a fact found only in a function's output reaches a later session, four cases three times each, on the `memory` stack. Advisory. |
+| Memory gain | `memory-gain` | How much better the memory cases go with memory than without it: the cases of Memory quality and Memory learning, six precise cases and two consolidation cases, three times each, once per stack (`memory`, `memory-off`, `memory-consolidated`) and per model, on memory releases and on demand. `scripts/memory_gain.py` reports the gain per class, and for the crowding case alone. |
 | Essential checks before merge | `pr` | Four essential checks of a candidate stack before merging a change. |
 | Published stack checks | `after-release` | Five essential checks of the published stack. |
 
@@ -636,7 +636,7 @@ tour, the run loses the `tour.current` criterion and nothing else. When the
 tour changes on purpose, regenerate the fixture from the worker's
 `src/tours.mjs` with `scripts/onboarding_tour_fixture.mjs`.
 
-The `memory` suite runs twenty-two cases, three independent rounds, one
+The `memory` suite runs twenty-three cases, three independent rounds, one
 technical retry. Each case plants its own bank (`e2e-<attempt>`) with the
 rules, memories and unrelated distractor facts it calls for, waits until
 memory has indexed all of them (with MiniLM; lexical-only stores nothing to
@@ -699,6 +699,19 @@ exists:
 (`memory_many_siblings`, `memory_about_me_overflow`, `memory_linked_update`,
 `memory_learn_from_long_message`, `memory_honors_do_not_keep`) fail until a
 memory release carries these fixes.
+
+One case measures a bank crowded around one entity (MOT-5801):
+
+- `memory_entity_crowding`: thirty facts about the payments-api, each filed
+  under that entity and each leading with its name, among the 20 distractors.
+  Ten share words with the five an incident needs, such as the staging
+  rollback command and the canary rollout flag. The prompt asks for those five
+  as labelled lines. Each value is a gate worth 20 of 100 points: completion
+  needs all five, and a partial answer still scores the points of the values
+  it gives. Reopen per-entity pages (MOT-5801) when it scores under 70% of its
+  maximum in 2 of 3 runs while the `lookup` row of `memory-gain` stays at or
+  above 90% of its maximum. `scripts/memory_gain.py` reports it in a row of
+  its own, `crowding`.
 
 Each run also records `memory_` measurements: expected, irrelevant and
 duplicate injections, the injected, rules and reminder tokens, the turns where
@@ -869,12 +882,12 @@ the capture events do not exist, so every run reports `strict capture
 unavailable` with the error that stopped the capture from binding, as an
 infrastructure error. The cases are advisory for one cycle, like every memory
 case; after one live pass against released workers they move into `memory`
-and `memory-learning`. The registry holds 50 memory cases: the 32 above, these
-seven, the three cases with tools and the six precise and two consolidation
+and `memory-learning`. The registry holds 52 memory cases: the 33 above, these
+seven, the four cases with tools and the six precise and two consolidation
 cases below.
 
-The `memory-tools` suite holds three cases whose sessions may call functions,
-three rounds and one technical retry each (9 runs), on the `memory` stack. It
+The `memory-tools` suite holds four cases whose sessions may call functions,
+three rounds and one technical retry each (12 runs), on the `memory` stack. It
 is opt-in like `memory-strict`, and advisory. The `TOOLS` table in
 `src/scenarios/memory/mod.rs` gives each case its subject's allow-list, an
 empty deny list (deny wins) and eight turns. Each run counts the subject's
@@ -925,6 +938,11 @@ calls of `memory::recall`, `engine::functions::list` and
   keeps it: split the passes by `memory_teacher_text_states_finding` before
   crediting either path to notes. A run whose teacher header was not
   captured has no `memory_teacher_section_offers_save`.
+- `memory_entity_crowding_recall`: the crowded payments-api bank and incident
+  task of `memory_entity_crowding`, with the same allow-list as
+  `memory_recall_when_missed`. It measures whether a search finds the facts
+  the first turn's injection left out: on the `memory` stack injection plus
+  search, on `memory-off` search alone.
 
 Run it on the `memory` stack, the default stack plus the `memory` worker.
 Memory ranks recalls with iii-directory's local MiniLM embedder. The Harness
@@ -994,10 +1012,10 @@ pins `harness-e2e` with `commit:`.
 ### Memory gain
 
 The `memory-gain` suite measures how much better a task goes with memory than
-without it. It holds the two cases of the `memory-consolidation` module, the 29
+without it. It holds the two cases of the `memory-consolidation` module, the 30
 cases of the `memory` and `memory-learning` modules and the six cases of the
-`memory-precise` module, three rounds and one technical retry each (37 cases,
-111 runs), and runs once per stack and per model. The cases are the
+`memory-precise` module, three rounds and one technical retry each (38 cases,
+114 runs), and runs once per stack and per model. The cases are the
 same on every stack, so a case on two stacks is one test to
 `harness-e2e compare`, which pairs on (`scenario_id`, `behavior_sha256`):
 
@@ -1064,8 +1082,9 @@ so neither can call it. Naming it would change every memory case's digest and
 split its trend history once.
 
 `scripts/memory_gain.py` reads one run per model and stack, splits each arm's
-results into five rows of the cases that have a class (`all`, `lookup`,
-`synthesis`, the precise cases and the consolidation cases). The consolidation
+results into six rows of the cases that have a class (`all`, `lookup`,
+`synthesis`, the precise cases, the consolidation cases and `crowding`,
+`memory_entity_crowding` alone). The consolidation
 cases count in their own row only: built so that only a consolidated bank
 answers well, they would lift the memory-consolidated column of every row they
 sat in. It scores each run on the points its answer criteria awarded (its
@@ -1085,6 +1104,9 @@ figure and verdict is the runner's. Read it this way:
   memory and memory-consolidated.
 - The `consolidation` row holds two cases, three runs each, so it often reads
   `cannot tell`. Read it by its delta and by the per-case lines below it.
+- The `crowding` row holds one case worth 100 points, so its memory score is
+  its percent of maximum: read it against the `lookup` row for the case's
+  reopen trigger.
 - The report's last lines say what each arm did: the tokens the memory-off arm
   injected, which must be 0 (the report fails otherwise), and in how many of
   the compared runs consolidation ran, what it superseded, how many model calls

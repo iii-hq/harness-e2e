@@ -21,6 +21,7 @@ pub mod attribute_cases;
 pub mod cases;
 pub mod consolidation_cases;
 pub mod conversations_cases;
+pub mod crowding_cases;
 pub mod history_cases;
 pub mod incremental_cases;
 pub mod learning_checkpoints;
@@ -76,7 +77,7 @@ const RECALL: &[&str] = &[
     "engine::functions::list",
 ];
 
-pub const TOOLS: [Tools; 3] = [
+pub const TOOLS: [Tools; 4] = [
     Tools {
         case: tools_cases::RECALL_WHEN_MISSED.id,
         subject: RECALL,
@@ -104,6 +105,12 @@ pub const TOOLS: [Tools; 3] = [
             "engine::functions::info",
             "engine::functions::list",
         ],
+    },
+    Tools {
+        case: crowding_cases::ENTITY_CROWDING_RECALL.id,
+        subject: RECALL,
+        max_turns: 8,
+        teacher: &[],
     },
 ];
 
@@ -521,7 +528,7 @@ mod tests {
         }
         // Every row names a case appended after the others.
         let rows: Vec<&str> = TOOLS.iter().map(|row| row.case).collect();
-        assert_eq!(rows, IDS[47..]);
+        assert_eq!(rows, [&IDS[47..50], &IDS[51..]].concat());
         let fixture: Vec<&str> = TOOLS
             .iter()
             .filter(|row| row.calls_fixture())

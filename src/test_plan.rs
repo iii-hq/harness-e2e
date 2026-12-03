@@ -221,6 +221,8 @@ const IMPACT_EXCLUDED: &[ScenarioId] = &[
     ScenarioId::MemoryRecallWhenMissed,
     ScenarioId::MemoryNoRecallWhenTold,
     ScenarioId::MemoryNoteFromFailedFunction,
+    ScenarioId::MemoryEntityCrowding,
+    ScenarioId::MemoryEntityCrowdingRecall,
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -788,11 +790,11 @@ mod tests {
             ("onboarding", 1, 1),
             ("pr", 4, 4),
             ("after-release", 5, 5),
-            ("memory", 22, 66),
+            ("memory", 23, 69),
             ("memory-learning", 10, 30),
             ("memory-strict", 7, 21),
-            ("memory-tools", 3, 9),
-            ("memory-gain", 37, 111),
+            ("memory-tools", 4, 12),
+            ("memory-gain", 38, 114),
             ("approvals", 1, 1),
             ("memory-smoke", 3, 3),
             ("harness-weekly", 1, 1),
@@ -998,7 +1000,7 @@ mod tests {
     fn the_plan_digest_is_pinned() {
         assert_eq!(
             embedded().unwrap().digest().unwrap(),
-            "sha256:0fc260c68541177ab7d9ac4303ea3e54a9c877931e3d2db8331854fdea026bf5"
+            "sha256:2338ff5e02fee82de14304e6ce69caa393877f6e95ea490b6550558738a4e2fb"
         );
     }
 
@@ -1205,13 +1207,15 @@ mod tests {
                 every_case.extend(snapshot.scenario_ids);
             }
         }
-        // The two scheduled suites hold the 29 original cases and the three
-        // conversations cases.
-        let (scheduled, opt_in) = every_case.split_at(32);
+        // The two scheduled suites hold the 29 original cases, the crowding
+        // case and the three conversations cases.
+        let (scheduled, opt_in) = every_case.split_at(33);
         assert_eq!(
             scheduled,
-            IDS[..29]
+            IDS[..22]
                 .iter()
+                .chain(&IDS[50..51])
+                .chain(&IDS[22..29])
                 .chain(&IDS[44..47])
                 .copied()
                 .collect::<Vec<_>>()
@@ -1220,7 +1224,8 @@ mod tests {
             opt_in,
             IDS[29..36]
                 .iter()
-                .chain(&IDS[47..])
+                .chain(&IDS[47..50])
+                .chain(&IDS[51..])
                 .copied()
                 .collect::<Vec<_>>()
         );
@@ -1229,7 +1234,9 @@ mod tests {
             gain.scenario_ids,
             IDS[42..44]
                 .iter()
-                .chain(&IDS[..29])
+                .chain(&IDS[..22])
+                .chain(&IDS[50..51])
+                .chain(&IDS[22..29])
                 .chain(&IDS[36..42])
                 .copied()
                 .collect::<Vec<_>>()
@@ -1559,6 +1566,8 @@ mod tests {
         (ScenarioId::MemoryRecallWhenMissed, MEMORY_LIVE, &[]),
         (ScenarioId::MemoryNoRecallWhenTold, MEMORY_LIVE, &[]),
         (ScenarioId::MemoryNoteFromFailedFunction, MEMORY_LIVE, &[]),
+        (ScenarioId::MemoryEntityCrowding, MEMORY_LIVE, &[]),
+        (ScenarioId::MemoryEntityCrowdingRecall, MEMORY_LIVE, &[]),
         (ScenarioId::HarnessContractProbe, HARNESS_LIVE, &[]),
         (ScenarioId::DispatchPipeline, HARNESS_LIVE, &[]),
         (ScenarioId::BindingContractProbe, HARNESS_LIVE, &[]),
