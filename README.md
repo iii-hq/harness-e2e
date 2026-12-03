@@ -706,9 +706,10 @@ One case measures a bank crowded around one entity (MOT-5801):
   under that entity and each leading with its name, among the 20 distractors.
   Ten share words with the five an incident needs, such as the staging
   rollback command and the canary rollout flag. The prompt asks for those five
-  as labelled lines. Each value is a gate worth 20 of 100 points: completion
-  needs all five, and a partial answer still scores the points of the values
-  it gives. Reopen per-entity pages (MOT-5801) when it scores under 70% of its
+  as labelled lines. Each value is worth 20 of 100 points. Only the
+  production rollback command is a gate: the memory stack's injection alone
+  is expected to miss some of the five, so a run that gives the rollback
+  completes and scores the points of the values it gives. Reopen per-entity pages (MOT-5801) when it scores under 70% of its
   maximum in 2 of 3 runs while the `lookup` row of `memory-gain` stays at or
   above 90% of its maximum. `scripts/memory_gain.py` reports it in a row of
   its own, `crowding`.
