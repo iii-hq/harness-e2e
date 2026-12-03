@@ -153,6 +153,22 @@ class MemoryGainTest(unittest.TestCase):
         self.assertIn(memory_gain.CROWDING, memory_gain.module("memory"))
         self.assertIn(f"{memory_gain.CROWDING}_recall", memory_gain.module("memory-tools"))
 
+    def test_the_crowding_line_lists_each_run_and_counts_memory_runs_under_70(self):
+        built = arms()
+        built["memory-off"].append(scenario(memory_gain.CROWDING, "synthesis", [0, 0, 0], "off"))
+        # Same average as [60, 80, 80], which meets no trigger; this one does.
+        built["memory"].append(scenario(memory_gain.CROWDING, "synthesis", [60, 60, 100], "on"))
+        code, report, text = self.run_main(built, self.fake_compare)
+        self.assertEqual(code, 0, text)
+        # The root bundle repeats each run: counted once.
+        self.assertEqual(report[MODEL]["crowding_runs"], {"memory-off": [0, 0, 0], "memory": [60, 60, 100]})
+        self.assertIn(f"- {memory_gain.CROWDING}, answer points per run: memory-off 0, 0, 0; "
+                      "memory 60, 60, 100; under 70 on memory: 2 of 3", text)
+        # No crowding run, no line.
+        code, report, text = self.run_main(arms(), self.fake_compare)
+        self.assertEqual(report[MODEL]["crowding_runs"], {})
+        self.assertNotIn(memory_gain.CROWDING, text)
+
     def test_a_model_without_its_memory_off_arm_has_no_gain(self):
         built = arms()
         del built["memory-off"]
