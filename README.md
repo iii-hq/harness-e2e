@@ -920,8 +920,11 @@ calls of `memory::recall`, `engine::functions::list` and
   (`memory_teacher_section_offers_save`): only a memory with
   `agent_notes_in_captured: true` asks for notes, so that proves the arm. Run
   it on two stacks that differ by that `config_override` alone and compare
-  the arms' pass rates: the arm without it passes only when the teacher saves
-  a note unasked.
+  the arms' pass rates. The arm without it passes when the teacher saves a
+  note unasked, or when a teacher text states the profile and extraction
+  keeps it: split the passes by `memory_teacher_text_states_finding` before
+  crediting either path to notes. A run whose teacher header was not
+  captured has no `memory_teacher_section_offers_save`.
 
 Run it on the `memory` stack, the default stack plus the `memory` worker.
 Memory ranks recalls with iii-directory's local MiniLM embedder. The Harness

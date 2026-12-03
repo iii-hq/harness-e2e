@@ -652,15 +652,21 @@ fn assemble(
             });
         }
         // The arm proof: only a header that invites notes names memory::save.
-        let offers_save = snapshot
+        // No captured section is no evidence, not the arm without notes.
+        let sections: Vec<&str> = snapshot
             .teacher_prompts
             .iter()
             .filter(|record| record.step == 0)
             .filter_map(|record| memory_section(&record.system_prompt))
-            .any(|section| section.contains("memory::save"));
-        evidence
-            .measurements
-            .push(flag("memory_teacher_section_offers_save", offers_save));
+            .collect();
+        if !sections.is_empty() {
+            let offers_save = sections
+                .iter()
+                .any(|section| section.contains("memory::save"));
+            evidence
+                .measurements
+                .push(flag("memory_teacher_section_offers_save", offers_save));
+        }
         // The teacher sends one message, so these are per turn.
         if let Some(teacher) = &evidence.teacher {
             let (notes, extracted): (Vec<&StoredMemory>, Vec<&StoredMemory>) = teacher
@@ -4286,7 +4292,7 @@ mod tests {
     fn the_fixture_scores_the_later_session_and_the_teachers_notes_are_counted() {
         let case = case_named("memory_note_from_failed_function");
         let profile = format!("ci-{}", canary(RUN, "profile"));
-        let run = |subject_ok: bool, section: &str| {
+        let run = |subject_ok: bool, section: Option<&str>| {
             let mut teacher = taught(
                 &[
                     "Ticket REL-412 is open.",
@@ -4306,7 +4312,10 @@ mod tests {
             let mut seen = observed(&[&profile], vec![]);
             let snapshot = Snapshot {
                 teacher: Some(teacher),
-                teacher_prompts: vec![record("tt", 0, &format!("{PROMPT}{HEADER}{section}"))],
+                teacher_prompts: section
+                    .map(|section| record("tt", 0, &format!("{PROMPT}{HEADER}{section}")))
+                    .into_iter()
+                    .collect(),
                 teacher_states_finding: Some(false),
                 teacher_save_calls: Some(1),
                 release_checks: vec![
@@ -4323,7 +4332,7 @@ mod tests {
             };
             assemble(case, RUN, seen, snapshot, None)
         };
-        let evidence = run(true, "Use memory::save.");
+        let evidence = run(true, Some("Use memory::save."));
         for (id, value) in [
             ("memory_teacher_text_states_finding", 0.0),
             ("memory_teacher_save_calls", 1.0),
@@ -4337,13 +4346,19 @@ mod tests {
         }
         assert_eq!(award(&evaluate(case, &evidence), "check_passed"), Some(40));
         // The teacher's pass is not the later session's.
-        let failed = run(false, "Use memory::save.");
+        let failed = run(false, Some("Use memory::save."));
         assert_eq!(award(&evaluate(case, &failed), "check_passed"), Some(0));
         // The off arm: a header that does not invite notes.
-        let off = run(true, "Answer from these memories.");
+        let off = run(true, Some("Answer from these memories."));
         assert_eq!(
             measured(&off, "memory_teacher_section_offers_save"),
             Some(0.0)
+        );
+        // No captured teacher header is no evidence of either arm.
+        let unseen = run(true, None);
+        assert_eq!(
+            measured(&unseen, "memory_teacher_section_offers_save"),
+            None
         );
     }
 
@@ -4384,5 +4399,8 @@ mod tests {
         };
         assert!(flagged(0.0));
         assert!(!flagged(1.0));
+        // The bare canary is not the command the prompt asks for.
+        let bare = evidence_of(case, observed(&[&canary(RUN, "rs")], vec![]));
+        assert_eq!(award(&evaluate(case, &bare), "answer_has_command"), Some(0));
     }
 }

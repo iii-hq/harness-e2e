@@ -45,12 +45,13 @@ pub const RECALL_WHEN_MISSED: Case = Case {
         scored(
             "answer_has_command",
             60,
-            Check::AnswerContains {
-                exchange: Some(0),
-                canary: "rs",
+            // The whole command: the bare canary is not what the prompt asks.
+            Check::AnswerHolds {
+                exchange: 0,
+                value: "rs-{rs}",
             },
-            "Answer has the restart command",
-            "Does the answer carry the run's restart command value?",
+            "Answer has the runbook command",
+            "Does the answer carry the run's whole runbook command?",
         ),
     ],
     ..PLANTED
