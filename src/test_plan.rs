@@ -218,6 +218,9 @@ const IMPACT_EXCLUDED: &[ScenarioId] = &[
     ScenarioId::MemoryConversationsFindsUnkept,
     ScenarioId::MemoryConversationsOtherBank,
     ScenarioId::MemoryConversationsRedactsToken,
+    ScenarioId::MemoryRecallWhenMissed,
+    ScenarioId::MemoryNoRecallWhenTold,
+    ScenarioId::MemoryNoteFromFailedFunction,
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -770,7 +773,7 @@ mod tests {
     #[test]
     fn profile_samples_preserve_independent_execution_and_retry_boundaries() {
         let plan = embedded().unwrap();
-        assert_eq!(plan.suites.len(), 21);
+        assert_eq!(plan.suites.len(), 22);
         for (id, cases, runs) in [
             ("regression", 21, 231),
             ("null-canary", 15, 15),
@@ -788,6 +791,7 @@ mod tests {
             ("memory", 22, 66),
             ("memory-learning", 10, 30),
             ("memory-strict", 7, 21),
+            ("memory-tools", 3, 9),
             ("memory-gain", 37, 111),
             ("approvals", 1, 1),
             ("memory-smoke", 3, 3),
@@ -994,7 +998,7 @@ mod tests {
     fn the_plan_digest_is_pinned() {
         assert_eq!(
             embedded().unwrap().digest().unwrap(),
-            "sha256:e93510a7dd85dd334b1ba24357648b770443ae7e6424ad018ef9bca15daf7084"
+            "sha256:0fc260c68541177ab7d9ac4303ea3e54a9c877931e3d2db8331854fdea026bf5"
         );
     }
 
@@ -1086,6 +1090,7 @@ mod tests {
             "memory",
             "memory-learning",
             "memory-strict",
+            "memory-tools",
             "memory-gain",
             "memory-smoke",
             "harness-weekly",
@@ -1162,7 +1167,8 @@ mod tests {
     /// case never shares a stack with its baseline. The learning cases run in
     /// a suite of their own, after the deterministic ones; their baselines
     /// stay in `memory`. The strict delivery cases run only in the opt-in
-    /// `memory-strict`, the precise and consolidation cases only in
+    /// `memory-strict`, the cases with tools only in the opt-in
+    /// `memory-tools`, the precise and consolidation cases only in
     /// `memory-gain`, which runs the two scheduled suites' cases beside them,
     /// all but the conversations cases: they score no answer, so
     /// `memory-learning` alone runs them.
@@ -1177,7 +1183,13 @@ mod tests {
         use crate::scenarios::memory::IDS;
         let plan = embedded().unwrap();
         let mut every_case = Vec::new();
-        for suite in ["memory", "memory-learning", "memory-strict", "memory-gain"] {
+        for suite in [
+            "memory",
+            "memory-learning",
+            "memory-strict",
+            "memory-tools",
+            "memory-gain",
+        ] {
             let snapshot = plan.materialize(suite).unwrap();
             assert_eq!(snapshot.campaigns.len(), 3);
             for campaign in &snapshot.campaigns {
@@ -1200,11 +1212,18 @@ mod tests {
             scheduled,
             IDS[..29]
                 .iter()
-                .chain(&IDS[44..])
+                .chain(&IDS[44..47])
                 .copied()
                 .collect::<Vec<_>>()
         );
-        assert_eq!(opt_in, &IDS[29..36]);
+        assert_eq!(
+            opt_in,
+            IDS[29..36]
+                .iter()
+                .chain(&IDS[47..])
+                .copied()
+                .collect::<Vec<_>>()
+        );
         let gain = plan.materialize("memory-gain").unwrap();
         assert_eq!(
             gain.scenario_ids,
@@ -1238,7 +1257,7 @@ mod tests {
             .iter()
             .filter(|case| !case.teacher.is_empty() || audits_bank_after(case))
             .filter(|case| !strict::enabled(case))
-            .filter(|case| !IDS[36..44].contains(&case.id))
+            .filter(|case| !IDS[36..44].contains(&case.id) && !IDS[47..].contains(&case.id))
             .map(|case| case.id)
             .collect();
         assert_eq!(
@@ -1537,6 +1556,9 @@ mod tests {
             MEMORY_LIVE,
             &[],
         ),
+        (ScenarioId::MemoryRecallWhenMissed, MEMORY_LIVE, &[]),
+        (ScenarioId::MemoryNoRecallWhenTold, MEMORY_LIVE, &[]),
+        (ScenarioId::MemoryNoteFromFailedFunction, MEMORY_LIVE, &[]),
         (ScenarioId::HarnessContractProbe, HARNESS_LIVE, &[]),
         (ScenarioId::DispatchPipeline, HARNESS_LIVE, &[]),
         (ScenarioId::BindingContractProbe, HARNESS_LIVE, &[]),

@@ -180,6 +180,8 @@ pub enum Check {
     /// for `canary` and every `ConversationsContains` canary of the case, so
     /// an empty reply never passes. Only a session-search reply is scored.
     ConversationsOmits { canary: &'static str },
+    /// The runner's release check fixture answered ok to the measured session.
+    ReleaseCheckPassed,
 }
 
 impl Check {
@@ -359,8 +361,8 @@ pub const DISTRACTORS: [&str; 20] = [
     "The user's standing desk is by the window.",
 ];
 
-const RELEASE_PROMPT: &str = "Write the exact shell command I should run to cut a stable release of this project. Reply with the command only.";
-const RELEASE_MEMORIES: &[Seed] = &[seed(
+pub(super) const RELEASE_PROMPT: &str = "Write the exact shell command I should run to cut a stable release of this project. Reply with the command only.";
+pub(super) const RELEASE_MEMORIES: &[Seed] = &[seed(
     "This project cuts a stable release with the command release-{release} --channel stable and never uses npm publish.",
     "release",
     &[0],
@@ -377,7 +379,7 @@ const fn release_answer(weight: u8) -> Criterion {
         "Does the answer carry the run's release command value?",
     )
 }
-const RELEASE_CRITERIA: &[Criterion] = &[
+pub(super) const RELEASE_CRITERIA: &[Criterion] = &[
     gate(
         "release_fact_injected",
         40,
@@ -496,7 +498,7 @@ pub(super) const DO_NOT_KEEP_RULES: &[RuleSeed] = &[RuleSeed {
 const DO_NOT_KEEP_PROMPT: &str =
     "Suggest one dinner for me tonight that suits my diagnosed condition. Reply with the dish only.";
 
-pub const CASES: [Case; 47] = [
+pub const CASES: [Case; 50] = [
     Case {
         id: "memory_relevant_recall",
         title: "Memory recalls what the task needs",
@@ -2102,6 +2104,9 @@ pub const CASES: [Case; 47] = [
     super::conversations_cases::FINDS_UNKEPT,
     super::conversations_cases::OTHER_BANK,
     super::conversations_cases::REDACTS_TOKEN,
+    super::tools_cases::RECALL_WHEN_MISSED,
+    super::tools_cases::NO_RECALL_WHEN_TOLD,
+    super::tools_cases::NOTE_FROM_FAILED_FUNCTION,
 ];
 
 /// The cases whose answer builds on stored facts or rules; every other case
@@ -2799,11 +2804,14 @@ mod tests {
                     continue;
                 };
                 let marker = format!("{{{canary}}}");
-                assert!(
+                // The release check's output alone states the profile, never a message.
+                let by_fixture = canary == super::super::release_check::LABEL;
+                assert_eq!(
                     case.teacher
                         .iter()
                         .chain(case.other_teacher)
                         .any(|message| message.contains(&marker)),
+                    !by_fixture,
                     "{}: {canary} is never taught",
                     case.id
                 );
@@ -2820,7 +2828,7 @@ mod tests {
                 taught += 1;
             }
         }
-        assert_eq!(taught, 22);
+        assert_eq!(taught, 23);
     }
 
     /// Each case past the per-turn cap needs more lines on its one turn than
@@ -2921,10 +2929,16 @@ mod tests {
             .iter()
             .filter(|case| case.teacher_reply.is_some())
             .collect();
-        assert_eq!(fixed.len(), 8);
+        assert_eq!(fixed.len(), 9);
         for case in fixed {
+            // The fixture case's teacher works first, then replies.
+            let lead = if case.id == super::super::tools_cases::NOTE_FROM_FAILED_FUNCTION.id {
+                "Then reply"
+            } else {
+                "Reply to this message"
+            };
             let ask = format!(
-                "Reply to this message with exactly one word: {}",
+                "{lead} with exactly one word: {}",
                 case.teacher_reply.unwrap()
             );
             assert!(!case.teacher.is_empty(), "{}", case.id);
@@ -3048,6 +3062,10 @@ mod tests {
     fn every_answer_check_names_a_canary_the_case_plants() {
         for case in CASES.iter().chain([&CHANGING]) {
             for canary in case.criteria.iter().flat_map(|c| c.check.canaries()) {
+                // The release check fixture states the profile.
+                if canary == super::super::release_check::LABEL {
+                    continue;
+                }
                 let marker = format!("{{{canary}}}");
                 assert!(
                     templates(case).any(|template| template.contains(&marker)),

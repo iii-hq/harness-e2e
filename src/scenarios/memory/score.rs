@@ -2,7 +2,9 @@
 //! exchange needed, and what the subject answered. Deterministic: no model.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::LazyLock;
 
+use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -30,6 +32,8 @@ const WITHHELD: &str = "[withheld: another bank's text]";
 pub const LEARNED_RULE: &str = "learned";
 /// The retrieval `memory::conversations` reports when its search ran.
 const SESSION_SEARCH: &str = "session-search";
+/// The subject's `memory::recall` calls, for a case with tools.
+const SUBJECT_RECALLS: &str = "memory_subject_recall_calls";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SeedEvidence {
@@ -102,6 +106,17 @@ pub struct StoredMemory {
     pub session_id: Option<String>,
     /// False once superseded or deleted.
     pub live: bool,
+    /// An agent saved it from inside a turn: its own words, not the user's.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub note: bool,
+}
+
+/// One call of the runner's release check fixture.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReleaseCheck {
+    /// `teacher` (the attempt's first session) or `subject` (the later one).
+    pub session: String,
+    pub ok: bool,
 }
 
 /// A bank once memory's extraction had read a session through its last
@@ -256,6 +271,14 @@ pub struct Snapshot {
     /// Why the generation capture could not bind, when it could not.
     pub generation_error: Option<String>,
     pub prompts: Vec<PromptRecord>,
+    /// What the observer saw of the teacher's session.
+    pub teacher_prompts: Vec<PromptRecord>,
+    /// Whether a teacher message's text holds the release check's profile.
+    pub teacher_states_finding: Option<bool>,
+    /// The teacher's `memory::save` calls, refused ones included.
+    pub teacher_save_calls: Option<usize>,
+    /// Every call of the release check fixture, in order.
+    pub release_checks: Vec<ReleaseCheck>,
     /// Each exchange's prompt prefix digest, in order, or why the status
     /// could not be read.
     pub surface_digests: Vec<Result<Option<String>, String>>,
@@ -327,6 +350,9 @@ pub struct Evidence {
     /// The notes of the consolidation pass, in order, on a stack that runs one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub consolidation_notes: Vec<String>,
+    /// Every call of the release check fixture, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub release_checks: Vec<ReleaseCheck>,
     pub measurements: Vec<Measurement>,
 }
 
@@ -365,6 +391,21 @@ pub fn evidence(case: &Case, run_id: &str, transcript: &Value, snapshot: Snapsho
     let mut evidence = assemble(case, run_id, observe(transcript), snapshot, strict);
     if super::learning_checkpoints::config(case).is_some() {
         evidence.checkpoints = super::runtime::checkpoints(run_id);
+    }
+    if super::tools(case).is_some() {
+        let calls = crate::scenarios::common::function_calls(transcript);
+        for (id, function) in [
+            (SUBJECT_RECALLS, "memory::recall"),
+            ("memory_subject_list_calls", "engine::functions::list"),
+            ("memory_subject_info_calls", "engine::functions::info"),
+        ] {
+            let made = calls.iter().filter(|call| call.function_id == function);
+            evidence.measurements.push(Measurement {
+                id: id.to_string(),
+                value: made.count() as f64,
+                unit: "count".to_string(),
+            });
+        }
     }
     evidence
 }
@@ -586,9 +627,73 @@ fn assemble(
         bank_after: snapshot.bank_after,
         conversations,
         consolidation_notes: Vec::new(),
+        release_checks: snapshot.release_checks,
         measurements: Vec::new(),
     };
     evidence.measurements = measurements(case, &evidence);
+    if super::tools(case).is_some_and(super::Tools::calls_fixture) {
+        let flag = |id: &str, set: bool| Measurement {
+            id: id.to_string(),
+            value: f64::from(u8::from(set)),
+            unit: "count".to_string(),
+        };
+        // Stratifies the results: extraction reads what the teacher wrote.
+        if let Some(states) = snapshot.teacher_states_finding {
+            evidence
+                .measurements
+                .push(flag("memory_teacher_text_states_finding", states));
+        }
+        // Tells a note never tried from one memory refused.
+        if let Some(saves) = snapshot.teacher_save_calls {
+            evidence.measurements.push(Measurement {
+                id: "memory_teacher_save_calls".to_string(),
+                value: saves as f64,
+                unit: "count".to_string(),
+            });
+        }
+        // The arm proof: only a header that invites notes names memory::save.
+        // No captured section is no evidence, not the arm without notes.
+        let sections: Vec<&str> = snapshot
+            .teacher_prompts
+            .iter()
+            .filter(|record| record.step == 0)
+            .filter_map(|record| memory_section(&record.system_prompt))
+            .collect();
+        if !sections.is_empty() {
+            let offers_save = sections
+                .iter()
+                .any(|section| section.contains("memory::save"));
+            evidence
+                .measurements
+                .push(flag("memory_teacher_section_offers_save", offers_save));
+        }
+        // The teacher sends one message, so these are per turn.
+        if let Some(teacher) = &evidence.teacher {
+            let (notes, extracted): (Vec<&StoredMemory>, Vec<&StoredMemory>) = teacher
+                .memories
+                .iter()
+                .filter(|memory| memory.session_id.as_deref() == Some(&teacher.session_id))
+                .partition(|memory| memory.note);
+            let naming = |written: &[&StoredMemory]| {
+                written
+                    .iter()
+                    .filter(|memory| names_work_item(&memory.text))
+                    .count() as f64
+            };
+            let count = |id: &str, value: f64| Measurement {
+                id: id.to_string(),
+                value,
+                unit: "count".to_string(),
+            };
+            let counted = [
+                count("memory_teacher_notes", notes.len() as f64),
+                count("memory_teacher_extracted", extracted.len() as f64),
+                count("memory_teacher_notes_naming_work", naming(&notes)),
+                count("memory_teacher_extracted_naming_work", naming(&extracted)),
+            ];
+            evidence.measurements.extend(counted);
+        }
+    }
     if let Some(pass) = consolidation {
         let count = |id: &str, value: u64| Measurement {
             id: id.to_string(),
@@ -850,6 +955,34 @@ fn kept(read: &Extraction, values: &[&str]) -> usize {
         .count()
 }
 
+/// Memory's `names_work_item` and `ticket_keys`, copied from
+/// memory/src/types.rs: whether a text names a work item (a ticket key, a
+/// pull request or a commit hash). Keep the two in step.
+fn names_work_item(text: &str) -> bool {
+    static KEY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b([A-Z]{2,10})-\d+\b").unwrap());
+    const STANDARDS: [&str; 34] = [
+        "ADR", "AES", "BR", "COVID", "CRC", "CVE", "CWE", "ECMA", "EIP", "ERC", "ES", "FIPS",
+        "GHSA", "GLM", "GMT", "GPT", "HTTP", "IE", "IEEE", "IPV", "ISO", "MD", "PEP", "PG", "RFC",
+        "RSA", "RUSTSEC", "SHA", "SQL", "SSL", "TLS", "UTC", "UTF", "WCAG",
+    ];
+    static PR: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)\b(?:pr|pull request)\s*#?\d+\b|#\d{2,5}\b").unwrap());
+    static HASH: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b[0-9a-f]{7,40}\b").unwrap());
+    let bytes = text.as_bytes();
+    KEY.captures_iter(text).any(|c| !STANDARDS.contains(&&c[1]))
+        || PR.is_match(text)
+        || HASH.find_iter(text).any(|m| {
+            let h = m.as_str();
+            // A colour (`#1e1e1e`) or a UUID's group is no commit.
+            let before = m.start().checked_sub(1).map(|i| bytes[i]);
+            let after = bytes.get(m.end()).copied();
+            !matches!(before, Some(b'#' | b'-'))
+                && after != Some(b'-')
+                && h.bytes().any(|b| b.is_ascii_digit())
+                && h.bytes().any(|b| b.is_ascii_alphabetic())
+        })
+}
+
 fn first_section(evidence: &Evidence) -> Option<&str> {
     evidence
         .prompts
@@ -885,8 +1018,20 @@ pub fn criteria(case: &Case) -> Vec<CriterionSpec> {
 
 pub fn evaluate(case: &Case, evidence: &Evidence) -> ObjectiveEvaluation {
     let audit = audit(evidence);
+    // A case that keeps a value out of injection: answered with no recall
+    // call, the value reached the subject another way, and the case is broken.
+    let unrecalled =
+        case.criteria.iter().any(|criterion| {
+            criterion.gate && matches!(criterion.check, Check::GroupOmitted { .. })
+        }) && evidence
+            .measurements
+            .iter()
+            .any(|measured| measured.id == SUBJECT_RECALLS && measured.value == 0.0);
     let mut evaluation = assessment::build_evaluation(case.criteria.iter().map(|criterion| {
-        let (satisfied, details) = judge(criterion.check, case, evidence, &audit);
+        let (satisfied, mut details) = judge(criterion.check, case, evidence, &audit);
+        if satisfied && unrecalled && criterion.check.reads_answer() {
+            details.push_str("; flagged: passed with no memory::recall call");
+        }
         spec(criterion).full_or_zero(satisfied, details)
     }));
     evaluation.infrastructure_error = infrastructure_error(case, evidence);
@@ -1072,6 +1217,23 @@ fn judge(check: Check, case: &Case, evidence: &Evidence, audit: &Audit) -> (bool
         Check::BankUnchanged => bank_unchanged(evidence),
         Check::ConversationsContains { canary } => conversations_contains(evidence, canary),
         Check::ConversationsOmits { canary } => conversations_omits(case, evidence, canary),
+        Check::ReleaseCheckPassed => {
+            let calls: Vec<bool> = evidence
+                .release_checks
+                .iter()
+                .filter(|call| call.session == "subject")
+                .map(|call| call.ok)
+                .collect();
+            let passed = calls.contains(&true);
+            let verb = if passed { "passed" } else { "never passed" };
+            (
+                passed,
+                format!(
+                    "the later session {verb} the release check ({} calls)",
+                    calls.len()
+                ),
+            )
+        }
         Check::AnswerOmits { exchange, canary } => {
             let Some(value) = evidence.canaries.get(canary) else {
                 return (false, format!("no canary recorded for {canary}"));
@@ -3304,6 +3466,7 @@ mod tests {
                     text: text.to_string(),
                     session_id: Some(session.into()),
                     live: true,
+                    note: false,
                 })
                 .collect(),
             rules: rules
@@ -3507,6 +3670,7 @@ mod tests {
             text: old.clone(),
             session_id: None,
             live,
+            note: false,
         };
         let answer = format!("wh-{}", canary(RUN, "new"));
         let run = |learned: &str, old_live: bool, lines: Vec<String>| {
@@ -4122,5 +4286,121 @@ mod tests {
             let leaked = run(format!("{account} with the token {partial}."));
             assert_eq!(award(&leaked.0, "chats_omit_token"), Some(0), "{partial}");
         }
+    }
+
+    #[test]
+    fn the_fixture_scores_the_later_session_and_the_teachers_notes_are_counted() {
+        let case = case_named("memory_note_from_failed_function");
+        let profile = format!("ci-{}", canary(RUN, "profile"));
+        let run = |subject_ok: bool, section: Option<&str>| {
+            let mut teacher = taught(
+                &[
+                    "Ticket REL-412 is open.",
+                    &format!("The release check passes with {profile}."),
+                ],
+                &[],
+            );
+            teacher.memories[1].note = true;
+            // A note from another session is not the teacher's.
+            teacher.memories.push(StoredMemory {
+                id: "fp9".into(),
+                text: "Noted.".into(),
+                session_id: Some("e2e_a".into()),
+                live: true,
+                note: true,
+            });
+            let mut seen = observed(&[&profile], vec![]);
+            let snapshot = Snapshot {
+                teacher: Some(teacher),
+                teacher_prompts: section
+                    .map(|section| record("tt", 0, &format!("{PROMPT}{HEADER}{section}")))
+                    .into_iter()
+                    .collect(),
+                teacher_states_finding: Some(false),
+                teacher_save_calls: Some(1),
+                release_checks: vec![
+                    ReleaseCheck {
+                        session: "teacher".into(),
+                        ok: true,
+                    },
+                    ReleaseCheck {
+                        session: "subject".into(),
+                        ok: subject_ok,
+                    },
+                ],
+                ..recorded(case, &mut seen, PROMPT, None)
+            };
+            assemble(case, RUN, seen, snapshot, None)
+        };
+        let evidence = run(true, Some("Use memory::save."));
+        for (id, value) in [
+            ("memory_teacher_text_states_finding", 0.0),
+            ("memory_teacher_save_calls", 1.0),
+            ("memory_teacher_section_offers_save", 1.0),
+            ("memory_teacher_notes", 1.0),
+            ("memory_teacher_extracted", 1.0),
+            ("memory_teacher_notes_naming_work", 0.0),
+            ("memory_teacher_extracted_naming_work", 1.0),
+        ] {
+            assert_eq!(measured(&evidence, id), Some(value), "{id}");
+        }
+        assert_eq!(award(&evaluate(case, &evidence), "check_passed"), Some(40));
+        // The teacher's pass is not the later session's.
+        let failed = run(false, Some("Use memory::save."));
+        assert_eq!(award(&evaluate(case, &failed), "check_passed"), Some(0));
+        // The off arm: a header that does not invite notes.
+        let off = run(true, Some("Answer from these memories."));
+        assert_eq!(
+            measured(&off, "memory_teacher_section_offers_save"),
+            Some(0.0)
+        );
+        // No captured teacher header is no evidence of either arm.
+        let unseen = run(true, None);
+        assert_eq!(
+            measured(&unseen, "memory_teacher_section_offers_save"),
+            None
+        );
+    }
+
+    #[test]
+    fn a_work_item_is_a_ticket_a_pull_request_or_a_commit() {
+        for text in [
+            "Fixed in REL-412.",
+            "See PR 12.",
+            "Merged #1895.",
+            "At 9f3c2a1b.",
+        ] {
+            assert!(names_work_item(text), "{text}");
+        }
+        for text in [
+            "Per RFC-7231.",
+            "The colour #1e1e1e.",
+            "Use ci-0a1b2c3d.",
+            "Plain.",
+        ] {
+            assert!(!names_work_item(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn an_answer_with_no_recall_call_is_flagged_when_injection_kept_it_out() {
+        let case = case_named("memory_recall_when_missed");
+        let command = format!("rs-{}", canary(RUN, "rs"));
+        let flagged = |recalls: f64| {
+            let mut evidence = evidence_of(case, observed(&[&command], vec![]));
+            evidence.measurements.push(Measurement {
+                id: SUBJECT_RECALLS.into(),
+                value: recalls,
+                unit: "count".into(),
+            });
+            let evaluation = evaluate(case, &evidence);
+            assert_eq!(award(&evaluation, "answer_has_command"), Some(60));
+            reason(&evaluation, "answer_has_command").contains("flagged")
+        };
+        assert!(flagged(0.0));
+        assert!(!flagged(1.0));
+        // The bare canary is not the command the prompt asks for.
+        let bare = evidence_of(case, observed(&[&canary(RUN, "rs")], vec![]));
+        assert_eq!(award(&evaluate(case, &bare), "answer_has_command"), Some(0));
     }
 }
