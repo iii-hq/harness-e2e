@@ -14,4 +14,4 @@ agents:
     kwargs: {reasoning_effort: xhigh, version: "0.170.0", web_search: disabled, config: {features: {apps: false}}}
   - name: iii_harbor_agent:IIIHarnessAgent
     model_name: openai-codex/codex/gpt-6.2-sol
-    kwargs: {engine_url: "ws://127.0.0.1:49634", namespace: tbench, thinking_level: xhigh, prompt: stock, builtins: none}
+    kwargs: {engine_url: "ws://127.0.0.1:49634", namespace: tbench, thinking_level: xhigh, prompt: stock, builtins: none, note: stock}
