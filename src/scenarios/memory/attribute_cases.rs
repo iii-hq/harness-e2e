@@ -96,6 +96,8 @@ const fn attribute_case(
         preview_first: &[],
         teacher: &[],
         teacher_reply: None,
+        conversations_query: None,
+        other_teacher: &[],
         changes: &[],
         criteria,
     }

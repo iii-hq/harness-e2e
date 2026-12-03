@@ -87,6 +87,8 @@ pub const INCREMENTAL_LONG_RECALL: Case = Case {
     preview_first: &[],
     teacher: &[FIRST_TEACHER, SECOND_TEACHER],
     teacher_reply: Some("noted"),
+    conversations_query: None,
+    other_teacher: &[],
     changes: &[],
     criteria: &[
         gate("teacher_checkpoints", 25, Check::LearningCheckpoints { expected: &[

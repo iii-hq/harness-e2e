@@ -215,6 +215,9 @@ const IMPACT_EXCLUDED: &[ScenarioId] = &[
     ScenarioId::MemoryPreciseLongMessage,
     ScenarioId::MemoryConsolidationStaleFact,
     ScenarioId::MemoryConsolidationRewordedFact,
+    ScenarioId::MemoryConversationsFindsUnkept,
+    ScenarioId::MemoryConversationsOtherBank,
+    ScenarioId::MemoryConversationsRedactsToken,
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -783,7 +786,7 @@ mod tests {
             ("pr", 4, 4),
             ("after-release", 5, 5),
             ("memory", 22, 66),
-            ("memory-learning", 7, 21),
+            ("memory-learning", 10, 30),
             ("memory-strict", 7, 21),
             ("memory-gain", 37, 111),
             ("approvals", 1, 1),
@@ -991,7 +994,7 @@ mod tests {
     fn the_plan_digest_is_pinned() {
         assert_eq!(
             embedded().unwrap().digest().unwrap(),
-            "sha256:c6028a6686cee1f38556c38707fe47e09899055b1a28ad702f011571315ae843"
+            "sha256:e93510a7dd85dd334b1ba24357648b770443ae7e6424ad018ef9bca15daf7084"
         );
     }
 
@@ -1160,7 +1163,9 @@ mod tests {
     /// a suite of their own, after the deterministic ones; their baselines
     /// stay in `memory`. The strict delivery cases run only in the opt-in
     /// `memory-strict`, the precise and consolidation cases only in
-    /// `memory-gain`, which runs the two scheduled suites' cases beside them.
+    /// `memory-gain`, which runs the two scheduled suites' cases beside them,
+    /// all but the conversations cases: they score no answer, so
+    /// `memory-learning` alone runs them.
     /// The consolidation cases come first: the executor's matrix lists each
     /// round's groups in suite order, so a run cut at its deadline holds their
     /// first round.
@@ -1188,14 +1193,22 @@ mod tests {
                 every_case.extend(snapshot.scenario_ids);
             }
         }
-        // The two scheduled suites hold exactly the 29 original cases.
-        let (scheduled, opt_in) = every_case.split_at(29);
-        assert_eq!(scheduled, &IDS[..29]);
+        // The two scheduled suites hold the 29 original cases and the three
+        // conversations cases.
+        let (scheduled, opt_in) = every_case.split_at(32);
+        assert_eq!(
+            scheduled,
+            IDS[..29]
+                .iter()
+                .chain(&IDS[44..])
+                .copied()
+                .collect::<Vec<_>>()
+        );
         assert_eq!(opt_in, &IDS[29..36]);
         let gain = plan.materialize("memory-gain").unwrap();
         assert_eq!(
             gain.scenario_ids,
-            IDS[42..]
+            IDS[42..44]
                 .iter()
                 .chain(&IDS[..29])
                 .chain(&IDS[36..42])
@@ -1215,7 +1228,8 @@ mod tests {
                 ]
             );
         }
-        // Exactly the cases whose outcome rests on memory's extraction.
+        // Exactly the cases that teach memory or read the bank after the
+        // session, but the precise and consolidation ones.
         use crate::scenarios::memory::{
             cases::{audits_bank_after, CASES},
             strict,
@@ -1224,7 +1238,7 @@ mod tests {
             .iter()
             .filter(|case| !case.teacher.is_empty() || audits_bank_after(case))
             .filter(|case| !strict::enabled(case))
-            .filter(|case| !IDS[36..].contains(&case.id))
+            .filter(|case| !IDS[36..44].contains(&case.id))
             .map(|case| case.id)
             .collect();
         assert_eq!(
@@ -1513,6 +1527,13 @@ mod tests {
         (ScenarioId::MemoryConsolidationStaleFact, MEMORY_LIVE, &[]),
         (
             ScenarioId::MemoryConsolidationRewordedFact,
+            MEMORY_LIVE,
+            &[],
+        ),
+        (ScenarioId::MemoryConversationsFindsUnkept, MEMORY_LIVE, &[]),
+        (ScenarioId::MemoryConversationsOtherBank, MEMORY_LIVE, &[]),
+        (
+            ScenarioId::MemoryConversationsRedactsToken,
             MEMORY_LIVE,
             &[],
         ),

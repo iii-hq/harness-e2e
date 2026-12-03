@@ -311,7 +311,10 @@ impl ScenarioId {
                 | Self::MemoryPreciseCommand
                 | Self::MemoryPreciseLongMessage
                 | Self::MemoryConsolidationStaleFact
-                | Self::MemoryConsolidationRewordedFact => (&[W::Memory], A::Memory, &[]),
+                | Self::MemoryConsolidationRewordedFact
+                | Self::MemoryConversationsFindsUnkept
+                | Self::MemoryConversationsOtherBank
+                | Self::MemoryConversationsRedactsToken => (&[W::Memory], A::Memory, &[]),
                 Self::SpawnDepthCap => (&[W::State], A::Coordination, &[]),
                 // The call guards and their fixtures are the Harness's own;
                 // the fixtures are the runner's, not a worker's.

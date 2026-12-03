@@ -322,6 +322,8 @@ mod tests {
         preview_first: &[],
         teacher: &["Port A is {port_a}.", "Port B is {port_b}."],
         teacher_reply: Some("noted"),
+        conversations_query: None,
+        other_teacher: &[],
         changes: &[],
         criteria: &[Criterion {
             id: "checkpoints",
