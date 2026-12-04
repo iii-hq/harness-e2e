@@ -711,15 +711,14 @@ class TerminalBenchAgentTest(unittest.IsolatedAsyncioTestCase):
     async def test_stock_edited_sends_the_served_built_in_with_each_edit_applied_once(self):
         built_in = ("Head. For future/event work,\nobserve it with `harness::observe`; x.\n\n# System rules\nA\n"
                     "## Observing a function\nobs\n# Executing actions with care\nB\n"
-                    "## Observable functions\nof\n## Code files\nNever use `curl` for HTTP calls, even localhost. C\n"
+                    "## Observable functions\nof\n## Code files\nC\n"
                     'If work continues after your reply ("when X happens, tell me") w\n'
                     "If you spawned children, check: k\n\nIf you end with observers armed, check each one: z\n")
         self.iii.script["harness::system-prompt::get"] = {"parts": [{"kind": "built_in", "body": built_in}]}
         agent = await self.ready(prompt="stock-edited", builtins="none")
         self.assertEqual(self.iii.payloads("harness::system-prompt::get"),
                          [{"session_id": agent._iii_session_id, "default_only": True}])
-        edited = ("Head.\n\n# System rules\nA\n# Executing actions with care\nB\n## Code files\n"
-                  "Never use `curl` to reach the iii engine or its functions, even on localhost. C\n"
+        edited = ("Head.\n\n# System rules\nA\n# Executing actions with care\nB\n## Code files\nC\n"
                   "If you spawned children, check: k\n")
         payload = agent.send_payload("Fix the regex.", TRIAL, "regex-log")
         # Only the prompt text changes: the stock note, agent_call and the allow list stay.
@@ -771,16 +770,20 @@ class TerminalBenchAgentTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.iii.payloads("directory::skills::create"), [{"id": skill_id, "content": (
             "---\nname: perf\ndescription: Measure CLS\n---\n"
             + AGENT.SKILL_NOTE.format(dir=f"{root}/Perf Audit") + "Run scripts/cls.mjs\n")}])
-        options = agent.send_payload("x", TRIAL, "t")["options"]
+        payload = agent.send_payload("x", TRIAL, "t")
+        options = payload["options"]
         self.assertEqual(options["skills"], [skill_id])
-        # directory::skills::get is shared by concurrent trials, so observing stays off.
+        # directory::skills::get is shared by concurrent trials; the harness delivers an observer
+        # only its own session's calls, so observing stays on.
         self.assertEqual(options["functions"]["allow"],
-                         [agent._fn_id, agent._view_id, "directory::skills::get"])
+                         [agent._fn_id, agent._view_id, *AGENT.BUILTINS, "directory::skills::get"])
+        self.assertTrue(payload["message"].endswith(AGENT.OBSERVE_NOTE))
         self.iii.script.update({"harness::metrics": metrics(True), "harness::status": status("completed")})
         ctx = context()
         await agent.run("x", FakeEnv(), ctx)
         self.assertEqual(ctx.metadata["skills"], [skill_id])
-        self.assertEqual((ctx.metadata["builtins"], ctx.metadata["builtins_used"]), ("observe", "none"))
+        self.assertEqual(ctx.metadata["builtins"], "observe")
+        self.assertNotIn("builtins_used", ctx.metadata)
         self.assertEqual(self.iii.payloads("directory::skills::delete"), [{"id": skill_id}])
         # A task without skills gets no index: the get function is not allowed.
         self.assertNotIn("directory::skills::get", self.agent().send_payload("x", TRIAL, "t")["options"]["functions"]["allow"])
@@ -837,8 +840,8 @@ class TerminalBenchAgentTest(unittest.IsolatedAsyncioTestCase):
         writer.close()
         payload = agent.send_payload("x", TRIAL, "t")
         self.assertEqual(payload["options"]["functions"]["allow"],
-                         [agent._fn_id, agent._view_id, f"mcp::{name}::*", "engine::functions::info"])
-        self.assertNotIn(AGENT.OBSERVE_NOTE, payload["message"])
+                         [agent._fn_id, agent._view_id, f"mcp::{name}::*", *AGENT.BUILTINS, "engine::functions::info"])
+        self.assertTrue(payload["message"].endswith(AGENT.OBSERVE_NOTE))
         self.assertIn(f"MCP server playwright is connected through these functions, called the same way: "
                       f"mcp::{name}::browser_click.", payload["message"])
         self.iii.script.update({"harness::metrics": metrics(True), "harness::status": status("completed")})
