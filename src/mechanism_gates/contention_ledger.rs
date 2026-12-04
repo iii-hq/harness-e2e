@@ -217,7 +217,10 @@ pub(super) fn gates(run: &Run<'_>) -> Vec<Broken> {
     let spawned = spawns(run.transcript);
     for (_, call_id, details) in &spawned {
         let named = |field: &str| details[field].as_str().is_some_and(|id| !id.is_empty());
-        if details["fire_and_forget"] != true
+        // A Harness whose spawn reports back to the parent names the mode in
+        // `report`; one before that says `fire_and_forget`.
+        let detached = details["fire_and_forget"] == true || details["report"].is_string();
+        if !detached
             || details["reused"] != false
             || !named("child_session_id")
             || !named("child_turn_id")
@@ -531,6 +534,20 @@ mod tests {
             gates_of(&transcript(), &probes(child()), 2),
             Vec::<String>::new()
         );
+    }
+
+    #[test]
+    fn a_spawn_result_that_names_its_report_mode_keeps_the_contract() {
+        let mut transcript = transcript();
+        transcript["messages"][1]["message"]["details"] = json!({"child_session_id": "w0",
+            "child_turn_id": "tw0", "reused": false, "report": "failures"});
+        assert!(gates_of(&transcript, &probes(child()), 2).is_empty());
+
+        transcript["messages"][1]["message"]["details"] =
+            json!({"child_session_id": "w0", "child_turn_id": "tw0", "reused": false});
+        let gates = gates_of(&transcript, &probes(child()), 2);
+        assert_eq!(gates.len(), 1, "{gates:?}");
+        assert!(gates[0].starts_with("spawn_contract: "), "{gates:?}");
     }
 
     #[test]
