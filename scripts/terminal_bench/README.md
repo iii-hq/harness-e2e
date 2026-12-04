@@ -35,7 +35,7 @@ It never touches the live stack: the agent requires `engine_url` and
 | `--ak engine_url=...` | Required. The isolated engine, `ws://127.0.0.1:49634`. |
 | `--ak namespace=...` | Required. `tbench`. |
 | `--ak prompt=stock` | Default. The harness's own system prompt and default `agent_call` exposure; the task message names the bridge function, as the Kanban family does. |
-| `--ak prompt=stock-edited` | The stock prompt with `STOCK_CUTS` and `STOCK_SWAPS` applied, sent with `system_prompt_strategy: override` and otherwise run as `stock`: the `harness::observe` guidance, which the run denies, is gone (the opening sentence, the observing sections and two checklist items), and the curl ban covers only the iii engine. Setup fails when a marker is not in the engine's built-in exactly once. Needs `builtins=none`: with observe allowed, the cut would hide a tool the model has. |
+| `--ak prompt=stock-edited` | The stock prompt with `STOCK_CUTS` applied, sent with `system_prompt_strategy: override` and otherwise run as `stock`: the `harness::observe` guidance, which the run denies, is gone (the opening sentence, the observing sections and two checklist items). Setup fails when a marker is not in the engine's built-in exactly once. Needs `builtins=none`: with observe allowed, the cut would hide a tool the model has. |
 | `--ak prompt=override` | A short Terminal-Bench system prompt (`system_prompt_strategy: override`) and `native` exposure, so the bridge is a real tool. |
 | `--ak builtins=observe` | Default. Also allows `harness::observe`, `harness::unobserve`, `harness::on-timer` and `harness::observers::list` (see Observers and timers), and the task message ends with `OBSERVE_NOTE` on how to wait on a timer. `builtins=none` sends the earlier allow list and message byte for byte; the frozen configs `h2h-ci.yaml`, `h2h-ic.yaml` and `prompt-ab.yaml` set it. Harbor writes the kwarg into each trial's `config.json`. |
 | `--ak note=network` | Default with `prompt=stock` and `stock-edited`. The task message carries `STOCK_NOTE` with its first sentence ("The task's machine is an isolated Linux container, not your host.") swapped for `NETWORK_SENTENCE`, which drops "isolated", says network access is enabled, as Codex is told, and says the trial ends and is graded when the turn ends; the rest of the note is byte for byte the same. `note=stock` sends `STOCK_NOTE` as it was; the frozen configs `h2h-ci.yaml`, `h2h-ic.yaml` and `prompt-ab.yaml` set it. `prompt=override` sends no note, so it records `stock` and refuses `note=network`. The metadata records `note`. The ps2 study (2026-12-01, 12 protein and 8 ctr trials per arm) chose this default: with it, 11 of 12 protein-autointerp-disulfide trials used the web against 0 of 12, and median ctr-optimization minutes rose from 65 to 288; passes did not move at that n. |
@@ -63,7 +63,7 @@ every wake turn; `status.json` is the last one.
 Observer targets are checked against the trial's allow list when they are
 created and again on delivery, and they may not target `harness::*`, so a
 delivery calls nothing the model could not call. Sources are checked only
-against the allow list too (see the last limit below). Everything else in `harness::*` stays denied:
+against the allow list too. Everything else in `harness::*` stays denied:
 `harness::ask` (no human), the functions that take any session id (`send`,
 `stop`, `status`, `metrics`...), `spawn` (a child can switch model), the ones
 that write host or console data, `teardown`, and every event source. `coder::*`,
@@ -83,20 +83,13 @@ Limits:
   after the first teardown goes too. A delivery claimed just before teardown
   can still start a turn: when the tree is incomplete after teardown, the trial
   takes the same `harness::stop` path as a cancelled one.
-- A direct `agent_call` of `harness::on-timer` with a chosen `scheduled_at`
-  fires the observers armed for that exact millisecond in any session. It
-  touches no host or container; the fix belongs in the harness's
-  `agent_call_forbidden` list.
-- An observer receives every call of its source, other sessions' included. The
-  bridge, `view_image` and `mcp::t<hex>-...::*` ids are per trial, but
-  `directory::skills::get` (skills tasks) and possibly `engine::functions::info`
-  (MCP tasks) are shared by every concurrent trial on the engine. Observing one
-  shows this session the other trials' calls, and their payloads become its
-  wake turns. The adapter cannot deny a source it allows to call; the fix
-  belongs in the harness, which drops deliveries of calls it made itself in
-  harness/#1968. Until the stack runs that harness, a skills task, or an MCP task
-  outside `prompt=override`, sends `builtins=none` whatever the kwarg says;
-  `builtins_used` in the metadata records what was sent.
+- The stack needs harness 1.11.6 or later. From that release the harness
+  refuses a direct `agent_call` of `harness::on-timer`, and an observer receives
+  only the calls made for its own session. On an older harness a chosen
+  `scheduled_at` fires other sessions' timers, and observing
+  `directory::skills::get` (skills tasks) or `engine::functions::info` (MCP
+  tasks), which every concurrent trial on the engine shares, shows a trial the
+  other trials' calls.
 
 `view_image {path}` is Codex CLI 0.170.0's `view_image`: a path only, no crop
 or detail argument. It reads the file with `base64` in the container and
