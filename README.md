@@ -412,8 +412,8 @@ Featured suites:
   a fresh scaffold; `scripts/linkly_stack.py` prepares one by hand.
 - Onboarding tour: the `onboarding` suite. `onboarding_tour` takes the
   console tour of the onboarding worker the way a new user does, as one
-  scripted dialogue under the `harness` template's Onboarding profile
-  (`ade-worker-builder`), on the `onboarding` stack: the project
+  scripted dialogue under the Onboarding profile (`ade-worker-builder`),
+  which ships in the `ade` worker's bundle, on the `onboarding` stack: the project
   `iii project init --learn-iii` creates. The test plays the tour page, closing each step as the page does,
   and checks what every step left behind.
 - [Trending topics](docs/blog-build-contract.md): an isolated per-attempt Git
@@ -610,8 +610,9 @@ The `onboarding` suite runs the onboarding tour alone: its six prompts in
 `case-onboarding-tour`, once, with no technical retries. Run it on the
 `onboarding` stack, the `harness` template plus the tour's `onboarding`
 container as `iii project init --learn-iii` seeds it; on another stack setup
-refuses to start. The test always runs as the template's Onboarding profile,
-`ade-worker-builder`: an execution that names no profile takes it, and one that
+refuses to start. The test always runs as the Onboarding profile,
+`ade-worker-builder`, which ships in the `ade` worker's bundle: an execution
+that names no profile takes it from the stack's `agent_profile`, and one that
 names another is refused. The test plays the `learn-iii` tour's card. Setup
 closes the button steps (the sign-up box is skipped, never submitted) and
 observes each other step's condition, as the card does. When the observed
@@ -1468,7 +1469,8 @@ the daily `regression`, these run on their own: `memory-smoke` daily and for
 every Harness release on the `memory` stack, `harness-weekly` weekly on
 `default`, and `context-thinking` weekly as above. `model-and-workers` has no
 schedule until Release Control gets a plan for it (weekly on `default` is
-enough); until then it runs only when dispatched.
+enough); until then it runs only when dispatched. Release Control also runs
+`onboarding` daily on the `onboarding` stack with profile `ade-worker-builder`.
 
 ### Approvals
 
@@ -1721,9 +1723,10 @@ it available as a built-in. Inline stack YAML remains available without a
 new built-in preset.
 
 A stack is an iii Compose project plus `iii` (a release, or `latest` for the
-newest `iii/v*` release candidate, as Release Control resolves it) and an
+newest `iii/v*` release candidate, as Release Control resolves it), an
 optional `template`
-(`<id>` or `<id>@<revision>` of `iii-hq/templates`). Credentials never go in a
+(`<id>` or `<id>@<revision>` of `iii-hq/templates`) and an optional
+`agent_profile`, the profile an execution that names none runs as. Credentials never go in a
 stack: the executor stamps the namespace, the runner's data directory, the
 model's provider, what the suite needs and the private env file per group.
 It also turns off the prompt guidance (`scrapling.inject_guidance`) of the

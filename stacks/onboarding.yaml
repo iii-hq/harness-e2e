@@ -15,6 +15,9 @@
 
 iii: latest
 template: harness
+# The profile the tour runs as, for a dispatch that names none: the ade
+# worker's bundle ships it and the executor waits for it.
+agent_profile: ade-worker-builder
 
 containers:
   # The guided tour. It serves the `onboarding` console page and the tour
