@@ -430,6 +430,15 @@ class DispatchTests(unittest.TestCase):
             "agent_profile": "tech-lead",
         })
 
+    def test_a_dispatch_naming_no_profile_takes_the_stacks(self):
+        inputs = {"suite": "onboarding", "stack": "onboarding", "model": "zai/glm-5.1"}
+        dispatch = prepare_execution.read_dispatch(inputs)
+        self.assertEqual(dispatch["execution"]["profile"], "ade-worker-builder")
+        self.assertEqual(dispatch["plan"]["agent_profile"], "ade-worker-builder")
+        self.assertNotIn("agent_profile", prepare_execution.compose_of(dispatch["stack"]))
+        named = prepare_execution.read_dispatch({**inputs, "profile": "tech-lead"})
+        self.assertEqual(named["execution"]["profile"], "tech-lead")
+
     def test_a_suite_and_a_stack_may_be_stated_whole(self):
         dispatch = prepare_execution.read_dispatch({
             "suite": '{"id": "smoke", "scenarios": ["minimal_path"]}',

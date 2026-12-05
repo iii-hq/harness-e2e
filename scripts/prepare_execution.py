@@ -70,7 +70,7 @@ CLI_ASSET = f"iii-{CLI_TARGET}.tar.gz"
 #: installer puts them beside iii, the worker for glibc and the init static.
 CLI_COMPANIONS = (f"iii-worker-{CLI_TARGET}.tar.gz", "iii-init-x86_64-unknown-linux-musl.tar.gz")
 #: Stack keys the executor reads; the rest of a stack is the Compose project.
-EXECUTOR_KEYS = ("iii", "template", "kits")
+EXECUTOR_KEYS = ("iii", "template", "kits", "agent_profile")
 #: The runner executing the scenarios inside the declared stack.
 RUNNER = "harness-e2e"
 #: A release candidate tag of iii-hq/iii, as Release Control's release grammar reads one.
@@ -299,7 +299,8 @@ def read_dispatch(inputs: dict[str, str]) -> dict[str, Any]:
         "suite": json.loads(suite) if suite.startswith("{") else suite,
         "stack": stack_name,
         "model": (inputs.get("model") or "").strip(),
-        "profile": (inputs.get("profile") or "").strip() or None,
+        # A stack may name the profile its suite needs, for a dispatch that names none.
+        "profile": (inputs.get("profile") or "").strip() or stack.get("agent_profile") or None,
     }
     if slots := read_slots(inputs.get("slots") or ""):
         execution["slots"] = slots

@@ -1,9 +1,10 @@
 //! Stacks this Console keeps. A stack is where a suite runs: an iii Compose
-//! project plus the executor's keys `iii`, optional `template` and `kits`, written as
-//! `stacks/*.yaml` writes it. The repository's stacks are read-only; a local
-//! one starts as a copy of another stack and is edited here, its YAML kept
-//! exactly as written. Only YAML that does not parse, or a stack without a
-//! `containers` mapping, is refused; everything else is a warning.
+//! project plus the executor's keys `iii`, optional `template`, `kits` and
+//! `agent_profile`, written as `stacks/*.yaml` writes it. The repository's
+//! stacks are read-only; a local one starts as a copy of another stack and is
+//! edited here, its YAML kept exactly as written. Only YAML that does not
+//! parse, or a stack without a `containers` mapping, is refused; everything
+//! else is a warning.
 use anyhow::{anyhow, bail, ensure, Result};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -33,6 +34,7 @@ const KNOWN_KEYS: &[&str] = &[
     "iii",
     "template",
     "kits",
+    "agent_profile",
     "containers",
     "namespace",
     "startup_timeout",
