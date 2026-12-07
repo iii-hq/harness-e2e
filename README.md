@@ -613,7 +613,10 @@ container as `iii project init --learn-iii` seeds it; on another stack setup
 refuses to start. The test always runs as the Onboarding profile,
 `ade-worker-builder`, which ships in the `ade` worker's bundle: an execution
 that names no profile takes it from the stack's `agent_profile`, and one that
-names another is refused. The test plays the `learn-iii` tour's card. Setup
+names another is refused. `config/test-plan.json` still words this requirement
+as the profile the `harness` template ships: rewording it would give every
+suite a new `profile_sha256` (see the plan's digest above), so that text
+changes with the plan's next revision. The test plays the `learn-iii` tour's card. Setup
 closes the button steps (the sign-up box is skipped, never submitted) and
 observes each other step's condition, as the card does. When the observed
 function runs, the step is closed with `learn-iii::steps::complete`. After the
@@ -1980,7 +1983,9 @@ missing fails resolution. A profile model overrides the plan model;
 `provider::model` also selects its provider. Results record the resolved
 subject model and the profile configuration hash. **Run again** resolves the
 same profile id in its test stack. Comparisons stay manual in Release Control.
-Omitting `profile` keeps the built-in agent.
+Omitting `profile` keeps the built-in agent, unless the stack names an
+`agent_profile`: the `onboarding` stack does, so there the run takes that
+profile and the profile-loading route above.
 
 ### Deepwork
 
