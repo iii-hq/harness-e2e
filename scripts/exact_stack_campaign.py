@@ -44,7 +44,7 @@ DATABASE_PRIMARY_URL = "sqlite:./data/iii.db"
 #: The stack an execution runs on when it names none.
 DEFAULT_STACK = Path(__file__).resolve().parents[1] / "stacks" / "default.yaml"
 #: Stack keys the executor reads; the rest of a stack is the Compose project.
-EXECUTOR_KEYS = ("iii", "template", "kits")
+EXECUTOR_KEYS = ("iii", "template", "kits", "agent_profile")
 #: The key each provider reads, and the other credentials workers read.
 CREDENTIAL_CATALOG = Path(__file__).resolve().parents[1] / "config" / "provider-credentials.json"
 #: A credential is an environment variable.

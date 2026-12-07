@@ -17,7 +17,7 @@
     },
     {
       "id": "composability",
-      "ask": "Add the database worker to this project. When you are ending your turn, write step_composability_completed: true to state, scope \"learn-iii\".",
+      "ask": "Add the database worker to this project. The very last thing you do before ending your turn, after everything else is finished: call state::set with scope \"learn-iii\", key \"step_composability_completed\" and value true. The tour moves on only when that write lands, so never skip it.",
       "condition": {
         "function_id": "state::on-changed",
         "filters": {
@@ -38,7 +38,7 @@
     },
     {
       "id": "discoverability",
-      "ask": "What do the database, state, and harness workers do? When you are ending your turn, write step_discoverability_completed: true to state, scope \"learn-iii\".",
+      "ask": "What do the database, state, and harness workers do? The very last thing you do before ending your turn, after everything else is finished: call state::set with scope \"learn-iii\", key \"step_discoverability_completed\" and value true. The tour moves on only when that write lands, so never skip it.",
       "condition": {
         "function_id": "state::on-changed",
         "filters": {
@@ -53,7 +53,7 @@
     },
     {
       "id": "extensibility",
-      "ask": "Build an expense tracker. Each expense has a description, an amount, a category, and whether it was reimbursed. Show the total still to be reimbursed. When you are ending your turn, write step_extensibility_completed: true to state, scope \"learn-iii\".",
+      "ask": "Build an expense tracker. Each expense has a description, an amount, a category, and whether it was reimbursed. Show the total still to be reimbursed. The very last thing you do before ending your turn, after everything else is finished: call state::set with scope \"learn-iii\", key \"step_extensibility_completed\" and value true. The tour moves on only when that write lands, so never skip it.",
       "condition": {
         "function_id": "state::on-changed",
         "filters": {
@@ -68,7 +68,7 @@
     },
     {
       "id": "reactivity",
-      "ask": "Make the expense tracker reactive: give it an event function it calls whenever a new expense is added. Then, from the chat, observe that function so a reaction runs when it happens. When you are ending your turn, write step_reactivity_completed: true to state, scope \"learn-iii\".",
+      "ask": "Make the expense tracker reactive: give it an event function it calls whenever a new expense is added. Then, from the chat, observe that function so a reaction runs when it happens. The very last thing you do before ending your turn, after everything else is finished: call state::set with scope \"learn-iii\", key \"step_reactivity_completed\" and value true. The tour moves on only when that write lands, so never skip it.",
       "condition": {
         "function_id": "state::on-changed",
         "filters": {
