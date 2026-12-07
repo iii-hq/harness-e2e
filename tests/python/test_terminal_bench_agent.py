@@ -208,6 +208,7 @@ class TerminalBenchAgentTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(agent._view_id, agent._fn_id.replace("::exec", "::view_image"))
         handler, description, schema = self.iii.functions[agent._fn_id]
         self.assertEqual((description, schema), (AGENT.EXEC_DESCRIPTION, AGENT.EXEC_SCHEMA))
+        self.assertIn("no apply_patch", description)
         self.assertEqual(self.iii.functions[agent._view_id][1:], (AGENT.VIEW_DESCRIPTION, AGENT.VIEW_SCHEMA))
         self.register_worker.assert_called_once_with(
             "ws://127.0.0.1:49634", {"worker_name": f"tbench-harbor-{os.getpid()}", "namespace": "tbench"})
