@@ -75,7 +75,9 @@ EXEC_DESCRIPTION = (
     "own process group, so kill -- -PID ends the whole tree). Start "
     "servers or long jobs in the background with output redirected (nohup CMD > /tmp/job.log "
     "2>&1 &). There is no TTY: interactive programs (vim, less, REPLs, password or y/n prompts) "
-    "do not work, so use non-interactive flags, here-docs or scripts.")
+    "do not work, so use non-interactive flags, here-docs or scripts. There is no apply_patch "
+    "command: edit files with a here-doc, sed or a short Python script, and check the exit code "
+    "of each edit.")
 # Codex CLI 0.170.0's view_image takes only a path and sends the file at "original" detail:
 # its own bytes unless a side passes 6000 px or the image passes 10000 32x32 patches.
 # Harness 1.10 replaces a function result over 256 KiB (content plus details, and details
