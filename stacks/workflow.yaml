@@ -7,10 +7,11 @@
 # only the profiles, so the stack declares the workers of the kit that harness
 # does not bring along: workflow, kanban and github. Preparation checks their
 # names, not their versions; kit 0.1.32 needs workflow 0.3.17 or later. As
-# written it installs the published kit.
+# written it pins the published kit 0.1.32, so every execution compared runs
+# the same prompts.
 iii: latest
 kits:
-  - iii/workflow
+  - iii/workflow@0.1.32
 
 containers:
   harness:

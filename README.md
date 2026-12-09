@@ -2111,8 +2111,8 @@ Claude Opus 5.5 and Sonnet 5.5 it wrote the delivery into the workspace, which
 is what the evaluator reads; nothing in the kit requires that of another model.
 
 The profile needs `iii/workflow` 0.1.32 or later: auto mode and the rule that
-lets a profile set run args arrive in it. The stack installs the
-published kit; until 0.1.32 is published, give it as
+lets a profile set run args arrive in it. The stack pins
+`iii/workflow@0.1.32`; until 0.1.32 is published, give it as
 `commit:iii-hq/workers/kits/workflow@<full sha>`. A commit kit adds no workers,
 so the stack declares the ones the kit lists that harness does not bring
 (`workflow`, `kanban` and `github`). Preparation checks their names, not their
