@@ -2092,6 +2092,32 @@ with and without `profile`. Changing the template as well measures the
 combined effect. Non-Compose templates and templates that ask for an
 interactive language choice are rejected before boot.
 
+### Workflow
+
+To run the same application builds with the Workflow kit, select suite
+**deepwork**, stack **workflow**, and agent profile **workflow-e2e**.
+
+`workflow-e2e` extends the kit's `workflow` profile and runs every goal with
+`flow=plain approve=off finish=keep models=own`. Nobody answers a card in an
+evaluation, so each pair takes a person's decision away: `flow=plain` keeps
+the run off a run branch and a Git worktree, so its workers work in the
+attempt workspace itself, `approve=off` (auto mode) asks nothing before the
+report, `finish=keep` keeps the branch without a Finish card if a run takes
+the branch flow anyway, and `models=own` keeps every node on the selected
+execution model. Like `deepwork-e2e`, it adds no model pins.
+
+The kit's plain-flow worker is written to return a result text. Measured with
+Claude Opus 5.5 and Sonnet 5.5 it wrote the delivery into the workspace, which
+is what the evaluator reads; nothing in the kit requires that of another model.
+
+The profile needs `iii/workflow` 0.1.32 or later: auto mode and the rule that
+lets a profile set run args arrive in it. The stack pins
+`iii/workflow@0.1.32`; until 0.1.32 is published, give it as
+`commit:iii-hq/workers/kits/workflow@<full sha>`. A commit kit adds no workers,
+so the stack declares the ones the kit lists that harness does not bring
+(`workflow`, `kanban` and `github`). Preparation checks their names, not their
+versions: kit 0.1.32 also needs `workflow` 0.3.17 or later.
+
 ## Console
 
 Build the worker and its page from the repository root:
