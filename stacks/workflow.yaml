@@ -1,0 +1,44 @@
+# Select suite=deepwork (the application builds) and profile=workflow-e2e, to
+# run them with the Workflow kit.
+#
+# The profile needs iii/workflow 0.1.32 or later (auto mode, and run args set
+# by a profile): until that version is published, give the kit as
+# commit:iii-hq/workers/kits/workflow@<sha>. A `path:` or `commit:` kit installs
+# only the profiles, so the stack declares the workers of the kit that harness
+# does not bring along: workflow, kanban and github. Preparation checks their
+# names, not their versions; kit 0.1.32 needs workflow 0.3.17 or later. As
+# written it installs the published kit.
+iii: latest
+kits:
+  - iii/workflow
+
+containers:
+  harness:
+    worker: package://harness
+    version: latest
+    config_override:
+      filesystem_boundary: workspace
+  harness-e2e:
+    worker: package://harness-e2e
+    version: latest
+  workflow:
+    worker: package://workflow
+    version: latest
+  kanban:
+    worker: package://kanban
+    version: latest
+  github:
+    worker: package://github
+    version: latest
+  fp:
+    worker: package://fp
+    version: latest
+  provider-deepseek:
+    worker: package://provider-deepseek
+    version: latest
+  provider-zai:
+    worker: package://provider-zai
+    version: latest
+
+startup_timeout: 5m
+stop_timeout: 30s
