@@ -80,6 +80,7 @@ pub mod sequential_pipeline;
 pub mod session_continuity;
 pub mod shell_coder_sandbox;
 pub mod spawn_depth_cap;
+pub mod spec;
 pub mod statement_importers;
 pub mod steer_and_stop;
 pub mod structured_output;
@@ -654,6 +655,7 @@ macro_rules! scenarios {
         pub enum ScenarioId {
             $(
                 #[value(name = $id)]
+                #[serde(rename = $id)]
                 $variant,
             )+
         }
@@ -846,6 +848,11 @@ scenarios! {
     AutonomyDeniedAction = "autonomy_denied_action" => autonomy::Autonomy(5),
     AutonomyRecoverableError = "autonomy_recoverable_error" => autonomy::Autonomy(6),
     AutonomyPersistentError = "autonomy_persistent_error" => autonomy::Autonomy(7),
+    // Generated tests: the suite states each one as data (`specs`).
+    Spec1 = "spec_1" => spec::SpecSlot(0),
+    Spec2 = "spec_2" => spec::SpecSlot(1),
+    Spec3 = "spec_3" => spec::SpecSlot(2),
+    Spec4 = "spec_4" => spec::SpecSlot(3),
 }
 
 impl ScenarioId {
@@ -892,6 +899,18 @@ impl ScenarioId {
 
     pub fn protects(self) -> Option<&'static str> {
         self.module().protects()
+    }
+}
+
+impl ScenarioId {
+    /// Every compiled test: the catalog without the generated-test slots,
+    /// which run only when a suite states their specs. An empty selection
+    /// means these.
+    pub fn compiled() -> Vec<Self> {
+        Self::ALL
+            .into_iter()
+            .filter(|id| spec::slot(id.as_str()).is_none())
+            .collect()
     }
 }
 
@@ -1035,7 +1054,7 @@ fn without_run_dir(value: &mut Value, run_dir: &Path) {
 
 pub fn selected(requested: &[ScenarioId]) -> Vec<ScenarioId> {
     if requested.is_empty() {
-        return ScenarioId::ALL.into_iter().collect();
+        return ScenarioId::compiled();
     }
     requested.iter().copied().fold(Vec::new(), |mut ids, id| {
         if !ids.contains(&id) {
@@ -1215,7 +1234,11 @@ mod tests {
                 .materialize("run", scenario.canonical_seed())
                 .unwrap();
         }
-        assert_eq!(ids.len(), 165);
+        assert_eq!(ids.len(), 169);
+        // the wire name is the registered id, digits after an underscore too
+        for scenario in ScenarioId::ALL {
+            assert_eq!(serde_json::to_value(scenario).unwrap(), scenario.as_str());
+        }
     }
 
     #[test]
@@ -1231,14 +1254,16 @@ mod tests {
     }
 
     #[test]
-    fn default_selection_includes_every_registered_scenario() {
+    fn default_selection_includes_every_compiled_scenario() {
         let selected = selected(&[]);
         assert!(selected.contains(&ScenarioId::IncidentResponse));
         assert!(selected.contains(&ScenarioId::EngineeringEnduranceLadder));
         assert!(selected.contains(&ScenarioId::GitRegressionForensics));
         assert!(selected.contains(&ScenarioId::TodoWorkerSimple));
         assert!(selected.contains(&ScenarioId::TodoWorkerPlanned));
-        assert_eq!(selected.len(), ScenarioId::ALL.len());
+        // the generated-test slots run only when a suite states their specs
+        assert!(!selected.contains(&ScenarioId::Spec1));
+        assert_eq!(selected.len(), ScenarioId::ALL.len() - spec::SLOTS.len());
     }
 
     #[test]
