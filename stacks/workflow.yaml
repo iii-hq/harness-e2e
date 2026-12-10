@@ -1,5 +1,5 @@
-# Select suite=workflow (the application builds) and profile=workflow-e2e, to
-# run them with the Workflow kit.
+# Select suite=workflow (application builds and changes) and
+# profile=workflow-e2e, to run them with the Workflow kit.
 #
 # The profile needs iii/workflow 0.1.32 or later (auto mode, and run args set
 # by a profile): until that version is published, give the kit as
@@ -22,9 +22,16 @@ containers:
   harness-e2e:
     worker: package://harness-e2e
     version: latest
+  # The worker's prompt guidance is off. Among root sessions it leaves out
+  # only the kit's own `workflow` profile, so a `workflow-e2e` root would get
+  # text the kit's users never see, and a root with no profile advice to
+  # prefer workflow::start: with it off, a comparison with and without the
+  # profile differs by the profile alone.
   workflow:
     worker: package://workflow
     version: latest
+    config_override:
+      inject_guidance: false
   kanban:
     worker: package://kanban
     version: latest

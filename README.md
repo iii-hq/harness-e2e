@@ -238,7 +238,13 @@ what broke.
   `error` (`session_status`), and reads back what was
   sent (`session_read_back`): the root's `kind` `e2e`, title and
   `metadata.e2e_run_id` / `e2e_scenario`; each child's `kind` `e2e`,
-  `parent_session_id` and `depth`. A child may end `error` on a passed run,
+  `parent_session_id` and `depth`. A node session of a workflow run (its
+  `metadata.workflow_run_id` is set) is held to its status and its
+  `parent_session_id` only: the workflow worker starts it with `harness::send`,
+  with its own kind and no depth, while `harness::spawn` stamps its parent's
+  kind (`e2e` under an `e2e` root) and a depth. A sub-agent that a node spawns
+  is still held to `kind` `e2e` and its depth, and fails the read-back; the
+  kit's nodes may not spawn. A child may end `error` on a passed run,
   since the root can recover from a child that failed. The children are the
   ones `harness::metrics` walks from the root, through the same parent links,
   so a child stored under the wrong parent is missed rather than flagged; a
@@ -444,7 +450,7 @@ native scenario contracts. There is no generated catalog to keep in sync.
 | Context capacity (compaction) | `context-capacity` | Kanban chapters 1, 4 and 7 and context pressure, on the `context-capacity` stack. |
 | Human approval of agent calls | `approvals` | One approved and one denied call through the approval gate, on the `approvals` stack. |
 | Application builds with Deepwork | `deepwork` | The existing chess, form-flow and state-machine builds, on the `deepwork` stack with the `deepwork-e2e` profile. |
-| Application builds with the Workflow kit | `workflow` | The same three builds, on the `workflow` stack with the `workflow-e2e` profile. |
+| Application builds and changes with the Workflow kit | `workflow` | The tests of Application builds and changes in which a session may start workflow runs, once each: Registry delivery, the trending-topics blog, Alertmanager route migration and the chess, form-flow and state-machine Workers, on the `workflow` stack with the `workflow-e2e` profile. Kanban is left out: its sessions may call one shell function only. |
 | Build Linkly from the tutorial | `linkly` | The Linkly agentic tutorial alone, on the `linkly` stack. |
 | Complete the onboarding tour | `onboarding` | The onboarding tour a new user takes, alone, on the `onboarding` stack. |
 | Memory quality | `memory` | What the memory worker injects into a live session, twenty-three cases three times each, on the `memory` stack. |
@@ -2095,14 +2101,27 @@ interactive language choice are rejected before boot.
 
 ### Workflow
 
-To run the same application builds with the Workflow kit, select suite
-**workflow**, stack **workflow**, and agent profile **workflow-e2e**. The
-`workflow` suite holds the three builds of `deepwork` under its own name, so
-that the Workflow kit's executions are not read as Deepwork's. To compare a
-profile with the default one, run this suite on this stack with and without
-`profile`. The suite needs a harness-e2e release newer than 0.54.0: the runner
-the stack runs materializes it, not this checkout. Until then, give the same
-suite as JSON.
+To run application builds and changes with the Workflow kit, select suite
+**workflow**, stack **workflow**, and agent profile **workflow-e2e**. To
+compare a profile with the default one, run this suite on this stack with and
+without `profile`.
+
+The `workflow` suite runs, once each, the tests of `software-engineering` in
+which a session may start workflow runs: `registry_implementation`,
+`registry_verification`, `trending_topics_build`, `alertmanager_route_match`
+and the chess, form-flow and state-machine builds. The seven Kanban chapters
+are left out. Their sessions may call one function only, the shell of the
+test's container, so the kit can neither load its run protocol
+(`harness::agent::extend`) nor start a run (`workflow::start`): a chapter it
+sizes as a run ends `blocked`, and the case would measure the policy, not the
+kit's work.
+
+The runner the stack runs materializes the suite, not this checkout: the three
+builds are in harness-e2e 0.55.0, and the four other tests need a newer
+release. A comparison needs that newer release too, for the
+`session_read_back` rule on node sessions: on 0.55.0 an attempt that uses a
+run reads `task_incomplete` whatever it delivers. The stack and the profile
+are read from `main` at dispatch.
 
 `workflow-e2e` extends the kit's `workflow` profile and runs every goal with
 `flow=plain approve=off finish=keep models=own`. Nobody answers a card in an
@@ -2119,11 +2138,40 @@ also says that a goal that asks for a Worker with a Console page is never
 direct, by the kit's own sizing rule (its delivery is judged on a running
 copy and on a web page), and that the agent loads the run protocol right
 after its scout. Any other goal keeps the kit's sizing. The text gives no
-advice on how to build or check a delivery.
+advice on how to build or check a delivery, and adds no rule on publishing
+or deploying to the goal's and the kit's own: a goal may ask for a commit, a
+push or a process left running.
 
-The kit's plain-flow worker is written to return a result text. Measured with
-Claude Opus 5.5 and Sonnet 5.5 it wrote the delivery into the workspace, which
-is what the evaluator reads; nothing in the kit requires that of another model.
+The kit's plain-flow worker is written to return a result text, so the profile
+asks each card for files written where the goal says. Measured on the three
+builds with Claude Opus 5.5 and Sonnet 5.5 it wrote the delivery into the
+workspace, which is what the evaluator reads; nothing in the kit requires that
+of another model.
+
+Two arms of a comparison, with and without the profile, must differ by the
+profile alone:
+
+- The stack turns the workflow worker's prompt guidance off
+  (`inject_guidance: false`). Among root sessions the worker leaves that text
+  out only for the kit's own `workflow` profile, so a `workflow-e2e` root
+  would get guidance the kit's users never see, and a root with no profile
+  advice to prefer `workflow::start`.
+- The runner holds a run's node sessions to their status and parent link only
+  (`session_read_back`, above), so an attempt is not incomplete for having
+  used a run.
+- A test's turn and token limits bind its root session and the sub-agents it
+  spawns. A run's node sessions are outside them: the kit's prompt sets a soft
+  budget over the whole tree (`budget_tokens`, 4,000,000 by default), and the
+  worker enforces a ceiling only on a run started with one. So compare the
+  attempts' cost, which counts the whole tree.
+- A test's stuck timeout (900 s for the Registry tests, 1,200 s for
+  `trending_topics_build`, 1,800 s for the others) applies to both arms: a tree
+  with no root turn ending and no new session or function call for that long
+  is stopped as `resource_limit`. A root that waits for a run is more exposed
+  to it, so count these stops per arm.
+- The kit's `workflow` profile sets `reasoning_effort: medium` for the root;
+  with no profile the root runs at the provider's default. That difference is
+  the profile's.
 
 The profile needs `iii/workflow` 0.1.32 or later: auto mode and the rule that
 lets a profile set run args arrive in it. The stack pins

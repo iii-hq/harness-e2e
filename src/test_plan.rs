@@ -786,7 +786,7 @@ mod tests {
             ("model-and-workers", 2, 6),
             ("context-capacity", 4, 4),
             ("deepwork", 3, 3),
-            ("workflow", 3, 3),
+            ("workflow", 7, 7),
             ("linkly", 1, 1),
             ("onboarding", 1, 1),
             ("pr", 4, 4),
@@ -1001,7 +1001,7 @@ mod tests {
     fn the_plan_digest_is_pinned() {
         assert_eq!(
             embedded().unwrap().digest().unwrap(),
-            "sha256:43d85286096dfaa596ca752c124ccdce1ce0ec6422160810343de0b33561e877"
+            "sha256:3be6596a4db50cca9c45cb6e1cf4d405fc0e196d895978b44af8d66eb9aa15db"
         );
     }
 
@@ -1132,29 +1132,54 @@ mod tests {
         }
     }
 
-    /// `workflow` holds the same three builds under its own name, so that the
-    /// Workflow kit's executions are not read as Deepwork's.
     #[test]
-    fn deepwork_and_workflow_reuse_native_build_contracts_that_allow_delegation() {
+    fn deepwork_reuses_native_build_contracts_that_allow_delegation() {
         let plan = embedded().unwrap();
-        for suite in ["deepwork", "workflow"] {
-            let snapshot = plan.materialize(suite).unwrap();
-            assert_eq!(
-                snapshot.scenario_ids,
-                [
-                    "chess_engine_build",
-                    "form_flow_build",
-                    "state_machine_canvas_build"
-                ]
-            );
-            for id in snapshot.scenario_ids {
-                let scenario = id.parse::<ScenarioId>().unwrap();
-                let case = scenario.materialize("attempt", 4404).unwrap();
-                assert!(case.spec.filesystem_root.is_some());
-                assert!(case.module.allowed_functions("attempt").is_none());
-                assert!(!case.spec.denied_functions.contains(&"harness::spawn"));
-            }
+        let snapshot = plan.materialize("deepwork").unwrap();
+        assert_eq!(
+            snapshot.scenario_ids,
+            [
+                "chess_engine_build",
+                "form_flow_build",
+                "state_machine_canvas_build"
+            ]
+        );
+        for id in snapshot.scenario_ids {
+            let scenario = id.parse::<ScenarioId>().unwrap();
+            let case = scenario.materialize("attempt", 4404).unwrap();
+            assert!(case.spec.filesystem_root.is_some());
+            assert!(case.module.allowed_functions("attempt").is_none());
+            assert!(!case.spec.denied_functions.contains(&"harness::spawn"));
         }
+    }
+
+    /// The Workflow kit works through `harness::agent::extend` and
+    /// `workflow::start`. A test that closes the subject's function surface
+    /// (Kanban: one shell function) refuses both: a goal the kit sizes as a
+    /// run ends `blocked`, and the case would measure the policy, not the
+    /// kit's work.
+    #[test]
+    fn workflow_runs_the_software_engineering_tests_that_can_start_a_workflow_run() {
+        let plan = embedded().unwrap();
+        let mut expected = plan
+            .materialize("software-engineering")
+            .unwrap()
+            .scenario_ids;
+        expected.retain(|id| {
+            let case = id
+                .parse::<ScenarioId>()
+                .unwrap()
+                .materialize("attempt", 4404)
+                .unwrap();
+            case.module.allowed_functions("attempt").is_none()
+        });
+        let workflow = plan.materialize("workflow").unwrap();
+        assert_eq!(
+            workflow.scenario_ids, expected,
+            "a software-engineering test whose session may call any function belongs in suite workflow too"
+        );
+        assert_eq!(workflow.scenario_ids.len(), 7);
+        assert_eq!(workflow.campaigns.len(), 1);
     }
 
     #[test]

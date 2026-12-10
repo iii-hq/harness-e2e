@@ -425,8 +425,8 @@
     },
     {
       "id": "workflow",
-      "label": "Application builds with the Workflow kit",
-      "purpose": "Can the Workflow kit hand the implementation and verification of real Workers to workflow runs and deliver working Console applications? Runs the existing chess, form-flow and state-machine build contracts, the same three as the deepwork suite, on the workflow stack with the workflow-e2e profile. This suite exercises the kit's plain flow, without Git worktrees or interactive approval.",
+      "label": "Application builds and changes with the Workflow kit",
+      "purpose": "Can the Workflow kit hand the implementation and verification of real software to workflow runs and deliver it working? Runs, once each, the tests of the software-engineering suite in which a session may start workflow runs: a feature in iii's own Registry; an independent tester's check of a fixed Registry delivery; a website built from a written spec; Alertmanager's Go routing moved into an iii function; and three Workers with their own Console pages (chess, issue form, CI simulator), on the workflow stack with the workflow-e2e profile. The profile sends the three Console builds to a run; the other four keep the kit's own sizing, which may do the work without one. Not covered: the seven-chapter Kanban app, whose sessions may call one shell function only and so can neither load the kit's run protocol nor start a run. This suite exercises the kit's plain flow, without Git worktrees or interactive approval.",
       "metrics": [
         "deliverable_success",
         "completion_evidence_coverage",
@@ -434,6 +434,10 @@
       ],
       "modules": [],
       "scenarios": [
+        "registry_implementation",
+        "registry_verification",
+        "trending_topics_build",
+        "alertmanager_route_match",
         "chess_engine_build",
         "form_flow_build",
         "state_machine_canvas_build"

@@ -362,7 +362,18 @@ fn session_state(evidence: &TurnLifecycleEvidence, attempt_id: &str) -> Vec<Harn
                 ),
             });
         }
-        let mut expected = vec![("/kind", Value::from(crate::wire::E2E_SESSION_KIND))];
+        // The workflow worker starts a run's node with `harness::send`: the
+        // session names its run and its parent, and carries the worker's own
+        // kind and no depth. `harness::spawn` is what stamps a child with its
+        // parent's kind and a depth, so a node held to them could never pass.
+        // shortcut: a sub-agent a node spawns is still held to kind `e2e` and
+        // its depth and fails; exempt a node's descendants once a kit lets
+        // nodes spawn (kit 0.1.32 denies them `harness::spawn`).
+        let workflow_node = index > 0 && text(meta, "/metadata/workflow_run_id").is_some();
+        let mut expected = Vec::new();
+        if !workflow_node {
+            expected.push(("/kind", Value::from(crate::wire::E2E_SESSION_KIND)));
+        }
         if index == 0 {
             expected.extend([
                 ("/title", Value::from(session_title(&evidence.scenario))),
@@ -380,10 +391,10 @@ fn session_state(evidence: &TurnLifecycleEvidence, attempt_id: &str) -> Vec<Harn
                 .parent_session_id
                 .as_deref()
                 .unwrap_or(&root.session_id);
-            expected.extend([
-                ("/metadata/parent_session_id", Value::from(parent)),
-                ("/metadata/depth", Value::from(session.depth)),
-            ]);
+            expected.push(("/metadata/parent_session_id", Value::from(parent)));
+            if !workflow_node {
+                expected.push(("/metadata/depth", Value::from(session.depth)));
+            }
         }
         for (pointer, value) in expected {
             let found = meta.pointer(pointer);
@@ -664,6 +675,82 @@ mod tests {
                     "session child reads back /metadata/depth = 2, not 1".into()
                 ),
             ]
+        );
+    }
+
+    #[test]
+    fn a_workflow_node_is_held_to_its_status_and_parent_not_to_what_spawn_stamps() {
+        let node = |status: &str, parent: &str| {
+            json!({
+                "session_id": "child", "status": status, "kind": "automation",
+                "metadata": { "parent_session_id": parent, "workflow_run_id": "r_1" },
+            })
+        };
+        let (events, sent_turns, mut sessions) = woken();
+        let found = |sessions: &[SessionLifecycle]| {
+            details(&report((
+                events.clone(),
+                sent_turns.clone(),
+                sessions.to_vec(),
+            )))
+        };
+        sessions[1].meta = Some(node("done", "root"));
+        assert_eq!(found(&sessions), []);
+
+        sessions[1].meta = Some(node("working", "other"));
+        assert_eq!(
+            found(&sessions),
+            [
+                (
+                    HarnessInvariant::SessionStatus,
+                    "session child is working 5s after its tree completed, not done or error"
+                        .into()
+                ),
+                (
+                    HarnessInvariant::SessionReadBack,
+                    "session child reads back /metadata/parent_session_id = \"other\", not \"root\""
+                        .into()
+                ),
+            ]
+        );
+
+        // Without the run's id the same session is a spawned child.
+        let mut spawned = node("done", "root");
+        spawned["metadata"]
+            .as_object_mut()
+            .unwrap()
+            .remove("workflow_run_id");
+        sessions[1].meta = Some(spawned);
+        assert_eq!(
+            found(&sessions),
+            [
+                (
+                    HarnessInvariant::SessionReadBack,
+                    "session child reads back /kind = \"automation\", not \"e2e\"".into()
+                ),
+                (
+                    HarnessInvariant::SessionReadBack,
+                    "session child reads back /metadata/depth = nothing, not 1".into()
+                ),
+            ]
+        );
+
+        // A run id that is not text makes no node, and one on the root
+        // changes nothing for the root.
+        let mut numbered = node("done", "root");
+        numbered["metadata"]["workflow_run_id"] = json!(1);
+        sessions[1].meta = Some(numbered);
+        assert_eq!(found(&sessions).len(), 2);
+        sessions[1].meta = Some(node("done", "root"));
+        let root = sessions[0].meta.as_mut().unwrap();
+        root["kind"] = json!("automation");
+        root["metadata"]["workflow_run_id"] = json!("r_1");
+        assert_eq!(
+            found(&sessions),
+            [(
+                HarnessInvariant::SessionReadBack,
+                "session root reads back /kind = \"automation\", not \"e2e\"".into()
+            )]
         );
     }
 
