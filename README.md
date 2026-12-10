@@ -2106,6 +2106,14 @@ report, `finish=keep` keeps the branch without a Finish card if a run takes
 the branch flow anyway, and `models=own` keeps every node on the selected
 execution model. Like `deepwork-e2e`, it adds no model pins.
 
+The pairs set how a run goes, not whether there is one: the kit sizes each
+goal first and does a small one itself, with no run. So the profile's text
+also says that a goal that asks for a Worker with a Console page is never
+direct, by the kit's own sizing rule (its delivery is judged on a running
+copy and on a web page), and that the agent loads the run protocol right
+after its scout. Any other goal keeps the kit's sizing. The text gives no
+advice on how to build or check a delivery.
+
 The kit's plain-flow worker is written to return a result text. Measured with
 Claude Opus 5.5 and Sonnet 5.5 it wrote the delivery into the workspace, which
 is what the evaluator reads; nothing in the kit requires that of another model.
