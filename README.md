@@ -444,6 +444,7 @@ native scenario contracts. There is no generated catalog to keep in sync.
 | Context capacity (compaction) | `context-capacity` | Kanban chapters 1, 4 and 7 and context pressure, on the `context-capacity` stack. |
 | Human approval of agent calls | `approvals` | One approved and one denied call through the approval gate, on the `approvals` stack. |
 | Application builds with Deepwork | `deepwork` | The existing chess, form-flow and state-machine builds, on the `deepwork` stack with the `deepwork-e2e` profile. |
+| Application builds with the Workflow kit | `workflow` | The same three builds, on the `workflow` stack with the `workflow-e2e` profile. |
 | Build Linkly from the tutorial | `linkly` | The Linkly agentic tutorial alone, on the `linkly` stack. |
 | Complete the onboarding tour | `onboarding` | The onboarding tour a new user takes, alone, on the `onboarding` stack. |
 | Memory quality | `memory` | What the memory worker injects into a live session, twenty-three cases three times each, on the `memory` stack. |
@@ -2095,7 +2096,13 @@ interactive language choice are rejected before boot.
 ### Workflow
 
 To run the same application builds with the Workflow kit, select suite
-**deepwork**, stack **workflow**, and agent profile **workflow-e2e**.
+**workflow**, stack **workflow**, and agent profile **workflow-e2e**. The
+`workflow` suite holds the three builds of `deepwork` under its own name, so
+that the Workflow kit's executions are not read as Deepwork's. To compare a
+profile with the default one, run this suite on this stack with and without
+`profile`. The suite needs a harness-e2e release newer than 0.54.0: the runner
+the stack runs materializes it, not this checkout. Until then, give the same
+suite as JSON.
 
 `workflow-e2e` extends the kit's `workflow` profile and runs every goal with
 `flow=plain approve=off finish=keep models=own`. Nobody answers a card in an

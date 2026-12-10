@@ -775,7 +775,7 @@ mod tests {
     #[test]
     fn profile_samples_preserve_independent_execution_and_retry_boundaries() {
         let plan = embedded().unwrap();
-        assert_eq!(plan.suites.len(), 22);
+        assert_eq!(plan.suites.len(), 23);
         for (id, cases, runs) in [
             ("regression", 21, 231),
             ("null-canary", 15, 15),
@@ -786,6 +786,7 @@ mod tests {
             ("model-and-workers", 2, 6),
             ("context-capacity", 4, 4),
             ("deepwork", 3, 3),
+            ("workflow", 3, 3),
             ("linkly", 1, 1),
             ("onboarding", 1, 1),
             ("pr", 4, 4),
@@ -1000,7 +1001,7 @@ mod tests {
     fn the_plan_digest_is_pinned() {
         assert_eq!(
             embedded().unwrap().digest().unwrap(),
-            "sha256:2338ff5e02fee82de14304e6ce69caa393877f6e95ea490b6550558738a4e2fb"
+            "sha256:43d85286096dfaa596ca752c124ccdce1ce0ec6422160810343de0b33561e877"
         );
     }
 
@@ -1131,24 +1132,28 @@ mod tests {
         }
     }
 
+    /// `workflow` holds the same three builds under its own name, so that the
+    /// Workflow kit's executions are not read as Deepwork's.
     #[test]
-    fn deepwork_reuses_native_build_contracts_that_allow_delegation() {
+    fn deepwork_and_workflow_reuse_native_build_contracts_that_allow_delegation() {
         let plan = embedded().unwrap();
-        let snapshot = plan.materialize("deepwork").unwrap();
-        assert_eq!(
-            snapshot.scenario_ids,
-            [
-                "chess_engine_build",
-                "form_flow_build",
-                "state_machine_canvas_build"
-            ]
-        );
-        for id in snapshot.scenario_ids {
-            let scenario = id.parse::<ScenarioId>().unwrap();
-            let case = scenario.materialize("attempt", 4404).unwrap();
-            assert!(case.spec.filesystem_root.is_some());
-            assert!(case.module.allowed_functions("attempt").is_none());
-            assert!(!case.spec.denied_functions.contains(&"harness::spawn"));
+        for suite in ["deepwork", "workflow"] {
+            let snapshot = plan.materialize(suite).unwrap();
+            assert_eq!(
+                snapshot.scenario_ids,
+                [
+                    "chess_engine_build",
+                    "form_flow_build",
+                    "state_machine_canvas_build"
+                ]
+            );
+            for id in snapshot.scenario_ids {
+                let scenario = id.parse::<ScenarioId>().unwrap();
+                let case = scenario.materialize("attempt", 4404).unwrap();
+                assert!(case.spec.filesystem_root.is_some());
+                assert!(case.module.allowed_functions("attempt").is_none());
+                assert!(!case.spec.denied_functions.contains(&"harness::spawn"));
+            }
         }
     }
 

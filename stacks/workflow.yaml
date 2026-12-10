@@ -1,4 +1,4 @@
-# Select suite=deepwork (the application builds) and profile=workflow-e2e, to
+# Select suite=workflow (the application builds) and profile=workflow-e2e, to
 # run them with the Workflow kit.
 #
 # The profile needs iii/workflow 0.1.32 or later (auto mode, and run args set
