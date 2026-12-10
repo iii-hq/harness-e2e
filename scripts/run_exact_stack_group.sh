@@ -925,13 +925,20 @@ if [[ "$profile_assets" == true ]] && (( ${kits_requested:-0} == 0 )); then
   load_profile_assets
 fi
 
-if jq -e '.suite.agent_profile != null' "$contract_path" >/dev/null; then
+# The suite's profile and the profiles its generated tests (specs) run as.
+spec_profiles=$(jq -r '[.suite.agent_profile, (.suite.specs // [])[].agent]
+  | map(select(. != null)) | unique[]' "$contract_path")
+if [[ -n "$spec_profiles" ]]; then
   failure_phase=agent_profile_resolution
-  wait_for_profiles <<<"$(jq -r '.suite.agent_profile' "$contract_path")"
+  wait_for_profiles <<<"$spec_profiles"
 fi
 
 failure_phase=runner_readiness
-catalog_payload=$(jq -cn --argjson seed "$seed" '{seed:$seed}')
+# A catalog of the generated tests this suite states, so the run contract
+# names the cases that will run.
+catalog_payload=$(jq -c --argjson seed "$seed" \
+  '{seed:$seed} + (if ((.suite.specs // []) | length) > 0 then {specs:.suite.specs} else {} end)' \
+  "$contract_path")
 runner_ready=false
 readiness_started=$SECONDS
 while ((SECONDS - readiness_started < wait_seconds)); do

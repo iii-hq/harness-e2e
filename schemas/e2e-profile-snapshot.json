@@ -91,6 +91,11 @@
           },
           "type": "array"
         },
+        "specs": {
+          "description": "Generated tests, run as `spec_1`..`spec_4` in this order: data, never code (`scenarios::spec`). Only a dispatched suite states them; they are part of the suite's digest like its scenarios.",
+          "items": true,
+          "type": "array"
+        },
         "technical_retries": {
           "default": 0,
           "format": "uint8",

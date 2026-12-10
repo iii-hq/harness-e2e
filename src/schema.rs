@@ -6,6 +6,7 @@ use crate::asset::AssetCaptureManifest;
 use crate::control::ScenariosListResponse;
 use crate::durable::{DurableArchiveManifest, HistoryRecord};
 use crate::report::{E2eManifest, E2eObservationEnvelope, E2eReport};
+use crate::scenarios::spec::SpecDoc;
 use crate::workflow::WorkflowCheckpoint;
 
 pub fn results() -> RootSchema {
@@ -51,6 +52,11 @@ pub fn observation() -> RootSchema {
 
 pub fn scenario_catalog() -> RootSchema {
     root_schema_for::<ScenariosListResponse>()
+}
+
+/// One generated test, as a dispatched suite states it in `specs`.
+pub fn spec() -> RootSchema {
+    root_schema_for::<SpecDoc>()
 }
 
 pub fn workflow_checkpoint() -> RootSchema {
@@ -99,6 +105,7 @@ mod tests {
     fn observation_contract_schemas_match_snapshots() {
         assert_snapshot("e2e-observation.json", &observation());
         assert_snapshot("e2e-scenario-catalog.json", &scenario_catalog());
+        assert_snapshot("e2e-spec.json", &spec());
     }
 
     #[test]

@@ -32,11 +32,11 @@ use crate::report::{
     ObservationRunContract, ObservationSample, ObservationSelectedCase, RunnerIdentity,
     CATALOG_SCHEMA, OBSERVATION_SCHEMA,
 };
-use crate::scenarios::ScenarioId;
 use crate::scenarios::{
     scenario_contract_sha256, Capability, DeliverableContract, ExecutionPolicy,
     ScenarioCharacterization,
 };
+use crate::scenarios::{spec, ScenarioId};
 use crate::suite::{
     run_suite, SubjectConfig, SuiteControl, SuiteEvent, SuiteEventEnvelope, SuitePhase,
     SuiteRunConfig,
@@ -181,6 +181,11 @@ pub struct RunRequest {
     pub agent: Option<String>,
     #[serde(default)]
     pub scenarios: Vec<ScenarioId>,
+    /// Generated tests the selected `spec_1`..`spec_4` slots run, in order
+    /// (`scenarios::spec`). Installed at admission; an execution with a
+    /// different set is refused while one is active.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub specs: Vec<Value>,
     #[serde(default = "default_runs")]
     pub runs: u32,
     #[serde(default)]
@@ -298,6 +303,10 @@ pub struct ScenariosListRequest {
     /// Omit it to use each scenario's canonical seed.
     #[serde(default)]
     pub seed: Option<u64>,
+    /// Generated tests the `spec_*` slots describe in this catalog, as a
+    /// suite states them; the installed set is left alone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub specs: Vec<Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -670,6 +679,15 @@ impl ControlPlane {
         if active >= MAX_CONCURRENT_EXECUTIONS as u64 {
             bail!("E2E concurrency limit of {MAX_CONCURRENT_EXECUTIONS} is reached");
         }
+        if !request.specs.is_empty() {
+            let wanted = spec::set_sha256(&request.specs)?;
+            if active > 0 && spec::installed_sha256().is_some_and(|installed| installed != wanted) {
+                bail!(
+                    "an active execution runs another set of generated tests (specs); admit this one after it ends"
+                );
+            }
+            spec::install(&request.specs)?;
+        }
 
         let now = now();
         let journal = ExecutionJournal::initialize(
@@ -781,7 +799,7 @@ impl ControlPlane {
         });
         let output = self.inner.output_root.join(&execution_id);
         let scenarios = if request.scenarios.is_empty() {
-            ScenarioId::ALL.to_vec()
+            ScenarioId::compiled()
         } else {
             unique_scenarios(&request.scenarios)
         };
@@ -1754,9 +1772,15 @@ pub(crate) fn validate_run_request(request: &RunRequest) -> Result<LaneBudget> {
     {
         bail!("agent cannot be empty");
     }
+    spec::validate(&request.specs)?;
+    spec::validate_selection(
+        &request.specs,
+        request.scenarios.iter().map(|id| id.as_str()),
+        false,
+    )?;
     let budget = lane_budget(&request.lane);
     let scenarios = if request.scenarios.is_empty() {
-        ScenarioId::ALL.to_vec()
+        ScenarioId::compiled()
     } else {
         unique_scenarios(&request.scenarios)
     };
@@ -1867,6 +1891,9 @@ fn observation_intent_sha256(request: &RunRequest) -> Result<String> {
     if let Some(agent) = &request.agent {
         intent["agent"] = Value::String(agent.clone());
     }
+    if !request.specs.is_empty() {
+        intent["specs"] = json!(request.specs);
+    }
     artifact::sha256_value(&intent)
 }
 
@@ -1892,7 +1919,10 @@ fn preflight_run_contract(request: &RunRequest) -> Result<()> {
             runner
         );
     }
-    let catalog = scenarios_list(ScenariosListRequest { seed: request.seed })?;
+    let catalog = scenarios_list(ScenariosListRequest {
+        seed: request.seed,
+        specs: request.specs.clone(),
+    })?;
     if contract.plan.catalog_sha256 != catalog.catalog_sha256 {
         tracing::warn!(
             expected = %contract.plan.catalog_sha256,
@@ -1901,7 +1931,7 @@ fn preflight_run_contract(request: &RunRequest) -> Result<()> {
         );
     }
     let scenarios = if request.scenarios.is_empty() {
-        ScenarioId::ALL.to_vec()
+        ScenarioId::compiled()
     } else {
         unique_scenarios(&request.scenarios)
     };
@@ -1996,13 +2026,15 @@ fn unique_scenarios(scenarios: &[ScenarioId]) -> Vec<ScenarioId> {
 }
 
 pub fn scenarios_list(request: ScenariosListRequest) -> Result<ScenariosListResponse> {
-    let scenarios = ScenarioId::ALL
-        .into_iter()
-        .map(|scenario_id| {
-            let seed = request.seed.unwrap_or_else(|| scenario_id.canonical_seed());
-            materialize_scenario_descriptor(scenario_id, seed, "catalog")
-        })
-        .collect::<Result<Vec<_>>>()?;
+    let scenarios = spec::with_specs(&request.specs, || {
+        ScenarioId::ALL
+            .into_iter()
+            .map(|scenario_id| {
+                let seed = request.seed.unwrap_or_else(|| scenario_id.canonical_seed());
+                materialize_scenario_descriptor(scenario_id, seed, "catalog")
+            })
+            .collect::<Result<Vec<_>>>()
+    })?;
     let runner = RunnerIdentity::runtime();
     runner.validate()?;
     let catalog_sha256 = artifact::sha256_value(&json!({
@@ -2487,6 +2519,7 @@ mod tests {
             provider: "provider".into(),
             agent: None,
             scenarios: vec![ScenarioId::ContextPressure],
+            specs: Vec::new(),
             runs: 1,
             seed: Some(42),
             rotating_seeds: Vec::new(),
@@ -2528,7 +2561,11 @@ mod tests {
 
     fn d0_request() -> RunRequest {
         let mut request = request();
-        let catalog = scenarios_list(ScenariosListRequest { seed: request.seed }).unwrap();
+        let catalog = scenarios_list(ScenariosListRequest {
+            seed: request.seed,
+            specs: Vec::new(),
+        })
+        .unwrap();
         let scenario = catalog
             .scenarios
             .iter()
@@ -2595,7 +2632,11 @@ mod tests {
 
     #[test]
     fn scenarios_list_materializes_versioned_cases() {
-        let response = scenarios_list(ScenariosListRequest { seed: Some(7) }).unwrap();
+        let response = scenarios_list(ScenariosListRequest {
+            seed: Some(7),
+            specs: Vec::new(),
+        })
+        .unwrap();
         assert_eq!(response.scenarios.len(), ScenarioId::ALL.len());
         for scenario in &response.scenarios {
             let id = scenario.scenario_id;
@@ -2640,9 +2681,21 @@ mod tests {
 
     #[test]
     fn catalog_digest_is_stable_for_the_same_runtime_materialization() {
-        let first = scenarios_list(ScenariosListRequest { seed: Some(7) }).unwrap();
-        let second = scenarios_list(ScenariosListRequest { seed: Some(7) }).unwrap();
-        let changed = scenarios_list(ScenariosListRequest { seed: Some(8) }).unwrap();
+        let first = scenarios_list(ScenariosListRequest {
+            seed: Some(7),
+            specs: Vec::new(),
+        })
+        .unwrap();
+        let second = scenarios_list(ScenariosListRequest {
+            seed: Some(7),
+            specs: Vec::new(),
+        })
+        .unwrap();
+        let changed = scenarios_list(ScenariosListRequest {
+            seed: Some(8),
+            specs: Vec::new(),
+        })
+        .unwrap();
         assert_eq!(first.catalog_sha256, second.catalog_sha256);
         assert_ne!(first.catalog_sha256, changed.catalog_sha256);
         assert_eq!(first.runner, RunnerIdentity::runtime());

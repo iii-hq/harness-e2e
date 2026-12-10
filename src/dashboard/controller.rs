@@ -197,7 +197,10 @@ impl Controller {
         self.control
             .as_ref()
             .context("the E2E control plane is not available")?
-            .scenario_catalog(ScenariosListRequest { seed: None })
+            .scenario_catalog(ScenariosListRequest {
+                seed: None,
+                specs: Vec::new(),
+            })
             .await
     }
 

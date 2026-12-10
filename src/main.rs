@@ -243,7 +243,10 @@ async fn run_cli() -> Result<()> {
             Ok(())
         }
         Some(Command::Catalog { seed }) => {
-            let catalog = scenarios_list(ScenariosListRequest { seed: Some(seed) })?;
+            let catalog = scenarios_list(ScenariosListRequest {
+                seed: Some(seed),
+                specs: Vec::new(),
+            })?;
             println!("{}", serde_json::to_string(&catalog)?);
             Ok(())
         }

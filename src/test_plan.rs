@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use crate::artifact;
 use crate::control::{scenarios_list, ScenarioDescriptor, ScenariosListRequest};
 use crate::scenarios::tags::{Area, Discipline, ScenarioTags, Worker};
-use crate::scenarios::{ScenarioExecutionKind, ScenarioId};
+use crate::scenarios::{spec, ScenarioExecutionKind, ScenarioId};
 
 const SOURCE: &str = include_str!("../config/test-plan.json");
 
@@ -60,6 +60,11 @@ pub struct Suite {
     pub repetitions: u32,
     #[serde(default)]
     pub technical_retries: u8,
+    /// Generated tests, run as `spec_1`..`spec_4` in this order: data, never
+    /// code (`scenarios::spec`). Only a dispatched suite states them; they are
+    /// part of the suite's digest like its scenarios.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub specs: Vec<Value>,
     /// Internal: the admission budget, always `local-<id>`.
     #[serde(default)]
     pub lane: String,
@@ -267,11 +272,14 @@ pub fn execution_kind(key: &ScenarioId) -> &'static str {
 }
 
 fn native_catalog(seed: Option<u64>) -> Result<BTreeMap<String, ScenarioDescriptor>> {
-    Ok(scenarios_list(ScenariosListRequest { seed })?
-        .scenarios
-        .into_iter()
-        .map(|entry| (entry.scenario_id.to_string(), entry))
-        .collect())
+    Ok(scenarios_list(ScenariosListRequest {
+        seed,
+        specs: Vec::new(),
+    })?
+    .scenarios
+    .into_iter()
+    .map(|entry| (entry.scenario_id.to_string(), entry))
+    .collect())
 }
 
 impl MasterPlan {
@@ -338,6 +346,11 @@ impl MasterPlan {
             ensure!(
                 suite.tags().entries().is_empty(),
                 "suite {} selects by tag; only a dispatched suite may",
+                suite.id
+            );
+            ensure!(
+                suite.specs.is_empty(),
+                "suite {} states specs; only a dispatched suite may",
                 suite.id
             );
             self.selected_scenarios(suite, &native)?;
@@ -445,8 +458,12 @@ impl MasterPlan {
         // part that tells dispatched suites apart. safe_id is ASCII only.
         suite.lane = format!("local-{}", &suite.id[suite.id.len().saturating_sub(26)..]);
         let native: BTreeSet<_> = ScenarioId::ALL.iter().map(ToString::to_string).collect();
-        self.selected_scenarios(&suite, &native)?;
-        self.materialize_scope(suite, None)
+        let selected = self.selected_scenarios(&suite, &native)?;
+        // The snapshot's cases carry each spec's digest, so the slots read
+        // this suite's specs while it materializes.
+        spec::validate_selection(&suite.specs, selected.iter().map(String::as_str), true)?;
+        let specs = suite.specs.clone();
+        spec::with_specs(&specs, || self.materialize_scope(suite, None))
     }
 
     pub(crate) fn materialize_scope(
@@ -475,6 +492,7 @@ impl MasterPlan {
                 "idempotency_key": format!("plan-preview:{}:{id}", profile.id), "lane": profile.lane,
                 "model": "preview", "provider": "preview",
                 "scenarios": [id], "runs": 1, "seed": seed, "technical_retries": retries,
+                "specs": profile.specs,
             }))?;
             crate::control::validate_run_request(&admission)?;
             let attempts = u64::from(profile.repetitions) * (1 + u64::from(retries));
@@ -1000,7 +1018,7 @@ mod tests {
     fn the_plan_digest_is_pinned() {
         assert_eq!(
             embedded().unwrap().digest().unwrap(),
-            "sha256:2338ff5e02fee82de14304e6ce69caa393877f6e95ea490b6550558738a4e2fb"
+            "sha256:9f19dba83802e5de6e60c502fe1844e51879908b3aa2bf0f6d4d39614b39d33b"
         );
     }
 
