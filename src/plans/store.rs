@@ -1645,6 +1645,7 @@ fn materialize_known(
         scenario_groups,
         repetitions: runs,
         technical_retries,
+        specs: Vec::new(),
         lane: format!("local-{id}"),
         workers: Vec::new(),
         areas: Vec::new(),

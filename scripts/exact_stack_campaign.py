@@ -513,6 +513,13 @@ def validate_suite(suite: Any) -> dict[str, Any]:
             raise ValueError(f"{label}.scenarios must be a non-empty unique array")
         for scenario in scenarios:
             require_text(scenario, f"{label}.scenarios[]")
+    # Generated tests, run as spec_1..spec_4: the runner validates each one.
+    specs = suite.get("specs")
+    if specs is not None and (
+        not isinstance(specs, list) or not 1 <= len(specs) <= 4
+        or not all(isinstance(spec, dict) for spec in specs)
+    ):
+        raise ValueError("suite.specs must be an array of one to four objects")
     return suite
 
 
@@ -712,6 +719,8 @@ def materialize_request(
     }
     if suite.get("agent_profile") is not None:
         request["agent"] = suite["agent_profile"]
+    if suite.get("specs"):
+        request["specs"] = suite["specs"]
     # The runner keys admission on the fully materialized request, including the
     # cases and their fingerprints — those only exist after scenarios-list, so
     # the dispatch key cannot be reused. Deterministic for transport retries.
@@ -736,6 +745,8 @@ def observation_idempotency_key(request: dict[str, Any]) -> str:
     }
     if request.get("agent") is not None:
         intent["agent"] = request["agent"]
+    if request.get("specs"):
+        intent["specs"] = request["specs"]
     return f"rc:e2e:{canonical_sha256(intent).removeprefix('sha256:')}"
 
 

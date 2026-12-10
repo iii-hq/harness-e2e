@@ -252,7 +252,11 @@
     "judge_quality_jevbench_easy",
     "judge_quality_jevbench_original",
     "judge_quality_jevbench_hard",
-    "judge_quality_typed_decisions"
+    "judge_quality_typed_decisions",
+    "spec_1",
+    "spec_2",
+    "spec_3",
+    "spec_4"
   ],
   "requirements": {
     "shell_coder_sandbox": [

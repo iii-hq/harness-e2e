@@ -1545,6 +1545,7 @@ pub(super) fn dispatch_suite(
             .collect(),
         repetitions: parameters.runs,
         technical_retries: parameters.technical_retries,
+        specs: Vec::new(),
         lane: String::new(),
         workers: Vec::new(),
         areas: Vec::new(),

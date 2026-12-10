@@ -426,6 +426,57 @@ operations, continuous engineering, the Harness contract, the Harness
 mechanisms, and the incremental Kanban application)
 plus a diagnostic set that suites can opt into.
 
+### Generated tests
+
+A dispatched suite may also state up to four tests as data, in `specs`. They
+run under the fixed ids `spec_1`..`spec_4`, in `specs` order, so a suite
+selects them like any other test and may mix them with the catalog:
+
+```json
+{
+  "id": "eval-prefix-change",
+  "scenarios": ["spec_1", "minimal_path"],
+  "repetitions": 3,
+  "specs": [{
+    "id": "prefix-change-mid-session",
+    "purpose": "Show whether the cached prefix changes when a worker registers mid-session.",
+    "prompt": "…",
+    "followups": ["…"],
+    "agent": "coder",
+    "limits": {"max_turns": 12},
+    "checks": [
+      {"id": "used_shell", "weight": 20, "description": "Runs a shell command.",
+       "function_called": {"function": "shell::*", "min": 1}}
+    ]
+  }]
+}
+```
+
+A spec is never code. It states a task: `prompt`, `followups`, the Directory
+`agent` profile, `allowed_functions` and `denied_functions`, and `limits`
+(`max_turns` 1–64, default 12; `max_output_tokens`, default 8192;
+`max_total_tokens` up to 400000, default 200000; `stuck_timeout_seconds`
+30–1800, default 300). Its `checks` come from a closed vocabulary, one kind
+each: `answer_contains`, `answer_omits` and `answer_matches` (a regular
+expression) on the last answer, `function_called` (`function` is an id or a
+prefix ending in `*`, with `min`, default 1, and an optional `max`),
+`call_errors_at_most` and `turns_at_most`. A check carries `id`, `weight`
+(1–99, at most 99 in all), `description` and `gate`. Every spec also has the
+`completed` gate, with the points the checks leave: the root turns finished.
+A spec with no checks only drives the subject, for a reader that measures the
+transcript itself.
+
+[`schemas/e2e-spec.json`](schemas/e2e-spec.json) is the schema of one spec;
+the runner also enforces the bounds above and refuses a spec that breaks
+one. The case inputs carry the spec and `spec_sha256`: `sha256:` over the spec's
+canonical JSON as it was sent (keys sorted, compact, defaults not filled in).
+The behavior digest covers the spec, so two different specs in the same slot
+are two different definitions. The whole `specs` array is at most 32 KiB, so
+it fits in a dispatch beside an inline stack. The master plan may not state
+specs, and an empty selection never runs a slot. A control plane installs one
+set at admission and refuses an execution with a different set while one is
+active; on GitHub each group has a stack of its own.
+
 ## Test plans
 
 [config/test-plan.json](config/test-plan.json) is the executable plan. Rust

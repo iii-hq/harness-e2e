@@ -511,7 +511,11 @@
         "session_continuity",
         "steer_and_stop",
         "router_fault_contract",
-        "prompt_layers"
+        "prompt_layers",
+        "spec_1",
+        "spec_2",
+        "spec_3",
+        "spec_4"
       ]
     },
     "StackIdentity": {
