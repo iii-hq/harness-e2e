@@ -110,13 +110,24 @@ def codex_evidence(trial):
     return ev
 
 
+def todo_call(block):
+    """A harness::todo call, native or wrapped; the turn loop answers it, so tb_trace_scan sees no span for it."""
+    if not isinstance(block, dict) or block.get("type") != "function_call":
+        return False
+    args = block.get("arguments")
+    wrapped = isinstance(args, dict) and block.get("function_id") in ("agent_call", "agent_trigger")
+    return (args.get("function") if wrapped else block.get("function_id")) == "harness::todo"
+
+
 def iii_evidence(meta, trial):
     transcript = _json(os.path.join(trial, "agent", "transcript.json"), {}) or {}
     gens = [g for g in ((m.get("message") or {}) for m in transcript.get("messages") or []) if model_response(g)]
+    todo = sum(map(todo_call, (b for g in gens for b in g.get("content") or [])))
     # thinking_level is the adapter's own request; tb_trace_scan.py reads what reached the provider.
     scan = (_json(os.path.join(trial, "agent", "trace-scan.json"), {}) or {}).get("ok")
     return {"first": bool(meta.get("first_model_response")), "generations": meta.get("generations"),
             "reasoning_generations": meta.get("reasoning_generations"), "tool_calls": meta.get("function_calls"),
+            "todo_calls": todo,
             "reasoning": [(g.get("usage") or {}).get("reasoning") or 0 for g in gens], "scan": scan,
             # The adapter takes any --model, so the comparison model is checked here too.
             "parity": (meta.get("provider"), meta.get("model")) == ("openai-codex", "codex/" + CODEX_MODEL)
@@ -339,6 +350,10 @@ def report(trials, s):
     for a in ARMS:
         n, med, zero = reasoning([t for t in trials if t["arm"] == a and t["cell"] == "valid"])
         print("| %s | %d | %s | %s |" % (a, n, _f(med, ".0f"), _f(zero, ".2f")))
+    todo = [t.get("todo_calls") or 0 for t in trials if t["arm"] == "iii"]
+    print("iii harness::todo: %d of %d trials called it (share %s), mean %s calls per trial, counted in tool_calls" % (
+        sum(n > 0 for n in todo), len(todo), _f(sum(n > 0 for n in todo) / len(todo) if todo else None, ".2f"),
+        _f(statistics.fmean(todo) if todo else None, ".2f")))
     for rnd in sorted({t["round"] for t in trials}):
         print("round %d: valid iii trials without packages_installed %d" % (rnd, sum(
             t["round"] == rnd and t["arm"] == "iii" and t["cell"] == "valid" and t["meta"].get("packages_installed") is not True

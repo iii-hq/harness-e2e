@@ -99,22 +99,26 @@ fn normalize_invocation(block: &Value) -> Option<ObservedFunctionInvocation> {
     let call_id = block.get("id").and_then(Value::as_str).map(str::to_owned);
     let function_id = block.get("function_id")?.as_str()?;
     let arguments = block.get("arguments").cloned().unwrap_or_else(|| json!({}));
-    if function_id == "agent_call" || function_id == "agent_trigger" {
-        return Some(ObservedFunctionInvocation {
-            call_id,
-            call: ObservedFunctionCall {
-                function_id: arguments.get("function")?.as_str()?.to_string(),
-                arguments: arguments
-                    .get("payload")
-                    .cloned()
-                    .unwrap_or_else(|| json!({})),
-            },
-        });
+    let (function_id, arguments) = if function_id == "agent_call" || function_id == "agent_trigger"
+    {
+        (
+            arguments.get("function")?.as_str()?.to_string(),
+            arguments
+                .get("payload")
+                .cloned()
+                .unwrap_or_else(|| json!({})),
+        )
+    } else {
+        (function_id.to_string(), arguments)
+    };
+    // Harness-owned bookkeeping, not product work: graded call lists skip it as they skip contract discovery.
+    if function_id == "harness::todo" {
+        return None;
     }
     Some(ObservedFunctionInvocation {
         call_id,
         call: ObservedFunctionCall {
-            function_id: function_id.to_string(),
+            function_id,
             arguments,
         },
     })
@@ -923,6 +927,35 @@ mod tests {
         assert_eq!(calls[0].function_id, "state::set");
         assert_eq!(calls[0].arguments["key"], "k");
         assert_eq!(calls[1].function_id, "native::call");
+    }
+
+    #[test]
+    fn graded_call_lists_skip_harness_todo_native_or_wrapped() {
+        let transcript = json!({"messages": [
+            {"message": {"role": "assistant", "content": [
+                {"type": "function_call", "id": "todo-native", "function_id": "harness::todo",
+                 "arguments": {"items": [{"label": "read", "status": "in_progress"}]}},
+                {"type": "function_call", "id": "todo-wrapped", "function_id": "agent_call",
+                 "arguments": {"function": "harness::todo", "payload": {"items": []}}},
+                {"type": "function_call", "id": "set", "function_id": "agent_call",
+                 "arguments": {"function": "state::set", "payload": {"key": "k"}}},
+            ]}},
+            {"message": {"role": "function_result", "function_call_id": "todo-native",
+                         "function_id": "harness::todo", "is_error": false}},
+            {"message": {"role": "function_result", "function_call_id": "set",
+                         "function_id": "state::set", "is_error": false}},
+        ]});
+        let calls = function_calls(&transcript);
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].function_id, "state::set");
+        let invocations = function_invocations(&transcript);
+        assert_eq!(invocations.len(), 1);
+        assert_eq!(invocations[0].call_id.as_deref(), Some("set"));
+        assert_eq!(invocations[0].call.function_id, "state::set");
+        let outcomes = function_outcomes(&transcript);
+        assert_eq!(outcomes.len(), 1);
+        assert_eq!(outcomes[0].function_id, "state::set");
+        assert_eq!(outcomes[0].is_error, Some(false));
     }
 
     #[test]

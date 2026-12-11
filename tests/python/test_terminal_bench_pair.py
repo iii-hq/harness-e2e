@@ -215,6 +215,34 @@ class TbPairTest(unittest.TestCase):
                 exception_type="ApiError", exception_message="harness turn failed: router/provider_rejected")))
             self.assertEqual(PAIR.load_trial(str(trial), 1)["cell"], "infra")
 
+    def test_iii_evidence_counts_native_and_wrapped_todo_calls(self):
+        def call(function_id, **arguments):
+            return {"type": "function_call", "id": "c", "function_id": function_id, "arguments": arguments}
+
+        def todo_calls(content):
+            with tempfile.TemporaryDirectory() as tmp:
+                Path(tmp, "agent").mkdir()
+                Path(tmp, "agent/transcript.json").write_text(json.dumps({"messages": [
+                    {"message": {"role": "assistant", "content": content}},
+                    {"message": {"role": "user", "content": [call("harness::todo")]}},
+                ]}))
+                return PAIR.iii_evidence({}, tmp)["todo_calls"]
+
+        self.assertEqual(todo_calls([call("harness::todo", items=[]),
+                                     call("agent_call", function="harness::todo", payload={"items": []}),
+                                     call("agent_call", function="state::set", payload={}),
+                                     {"type": "text", "text": "harness::todo"}]), 2)
+        self.assertEqual(todo_calls([call("state::set")]), 0)
+        trials = [cell("t", "iii", todo_calls=2), cell("u", "iii", todo_calls=0), cell("t", "codex")]
+        for t in trials:
+            t.update(meta={}, reasoning=[], input_tokens=1, output_tokens=1, generations=1, tool_calls=1, wall_s=1,
+                     path="p")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            PAIR.report(trials, PAIR.summarize(trials, {1: JOB}))
+        self.assertIn("iii harness::todo: 1 of 2 trials called it (share 0.50), "
+                      "mean 1.00 calls per trial, counted in tool_calls", out.getvalue())
+
     def test_iii_round_without_any_reasoning_generation_fails_parity(self):
         with tempfile.TemporaryDirectory() as tmp:
             job = Path(tmp, "r2")
