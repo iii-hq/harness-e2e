@@ -1153,11 +1153,10 @@ mod tests {
         }
     }
 
-    /// The Workflow kit works through `harness::agent::extend` and
-    /// `workflow::start`. A test that closes the subject's function surface
-    /// (Kanban: one shell function) refuses both: a goal the kit sizes as a
-    /// run ends `blocked`, and the case would measure the policy, not the
-    /// kit's work.
+    /// The Workflow kit's profile writes files with `coder::*` and loads its
+    /// modules with `directory::agents::get`. A test that closes the
+    /// subject's function surface (Kanban: one shell function) refuses both,
+    /// so the case would measure the policy, not the kit's work.
     #[test]
     fn workflow_runs_the_software_engineering_tests_that_can_start_a_workflow_run() {
         let plan = embedded().unwrap();

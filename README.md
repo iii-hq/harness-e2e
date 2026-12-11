@@ -450,7 +450,7 @@ native scenario contracts. There is no generated catalog to keep in sync.
 | Context capacity (compaction) | `context-capacity` | Kanban chapters 1, 4 and 7 and context pressure, on the `context-capacity` stack. |
 | Human approval of agent calls | `approvals` | One approved and one denied call through the approval gate, on the `approvals` stack. |
 | Application builds with Deepwork | `deepwork` | The existing chess, form-flow and state-machine builds, on the `deepwork` stack with the `deepwork-e2e` profile. |
-| Application builds and changes with the Workflow kit | `workflow` | The tests of Application builds and changes in which a session may start workflow runs, once each: Registry delivery, the trending-topics blog, Alertmanager route migration and the chess, form-flow and state-machine Workers, on the `workflow` stack with the `workflow-e2e` profile. Kanban is left out: its sessions may call one shell function only. |
+| Application builds and changes with the Workflow kit | `workflow` | The tests of Application builds and changes whose sessions may call the kit's functions, once each: Registry delivery, the trending-topics blog, Alertmanager route migration and the chess, form-flow and state-machine Workers, on the `workflow` stack with the `workflow-e2e` profile. Kanban is left out: its sessions may call one shell function only. |
 | Build Linkly from the tutorial | `linkly` | The Linkly agentic tutorial alone, on the `linkly` stack. |
 | Complete the onboarding tour | `onboarding` | The onboarding tour a new user takes, alone, on the `onboarding` stack. |
 | Memory quality | `memory` | What the memory worker injects into a live session, twenty-three cases three times each, on the `memory` stack. |
@@ -2106,15 +2106,14 @@ To run application builds and changes with the Workflow kit, select suite
 compare a profile with the default one, run this suite on this stack with and
 without `profile`.
 
-The `workflow` suite runs, once each, the tests of `software-engineering` in
-which a session may start workflow runs: `registry_implementation`,
+The `workflow` suite runs, once each, the tests of `software-engineering`
+whose sessions may call the kit's functions: `registry_implementation`,
 `registry_verification`, `trending_topics_build`, `alertmanager_route_match`
 and the chess, form-flow and state-machine builds. The seven Kanban chapters
 are left out. Their sessions may call one function only, the shell of the
-test's container, so the kit can neither load its run protocol
-(`harness::agent::extend`) nor start a run (`workflow::start`): a chapter it
-sizes as a run ends `blocked`, and the case would measure the policy, not the
-kit's work.
+test's container, while the kit's profile writes files and loads its modules
+through functions of its own (`coder::*`, `directory::agents::get`): the case
+would measure the policy, not the kit's work.
 
 The runner the stack runs materializes the suite, not this checkout: the three
 builds are in harness-e2e 0.55.0, and the four other tests need a newer
@@ -2123,30 +2122,31 @@ release. A comparison needs that newer release too, for the
 run reads `task_incomplete` whatever it delivers. The stack and the profile
 are read from `main` at dispatch.
 
-`workflow-e2e` extends the kit's `workflow` profile and runs every goal with
-`flow=plain approve=off finish=keep models=own`. Nobody answers a card in an
-evaluation, so each pair takes a person's decision away: `flow=plain` keeps
-the run off a run branch and a Git worktree, so its workers work in the
-attempt workspace itself, `approve=off` (auto mode) asks nothing before the
-report, `finish=keep` keeps the branch without a Finish card if a run takes
-the branch flow anyway, and `models=own` keeps every node on the selected
-execution model. Like `deepwork-e2e`, it adds no model pins.
+`workflow-e2e` extends the kit's `workflow` profile and adds one statement:
+the session is an automated evaluation and nobody answers. From kit 0.2.0
+that is all an unattended session needs. The agent does each goal itself, in
+the attempt workspace, and starts a workflow run only when a person opts in
+(the kit's `runs` setting, `ask` by default). Told that nobody can answer, it
+offers no run, asks no card and says so on its report's Review line. The
+profile sets no run arg, gives no advice on how to build or check a delivery,
+and adds no rule on publishing or deploying to the goal's and the kit's own:
+a goal may ask for a commit, a push or a process left running. Like
+`deepwork-e2e`, it adds no model pins.
 
-The pairs set how a run goes, not whether there is one: the kit sizes each
-goal first and does a small one itself, with no run. So the profile's text
-also says that a goal that asks for a Worker with a Console page is never
-direct, by the kit's own sizing rule (its delivery is judged on a running
-copy and on a web page), and that the agent loads the run protocol right
-after its scout. Any other goal keeps the kit's sizing. The text gives no
-advice on how to build or check a delivery, and adds no rule on publishing
-or deploying to the goal's and the kit's own: a goal may ask for a commit, a
-push or a process left running.
+So the suite measures the kit's work in one session, not a workflow run.
+Measured on this suite with kit 0.2.0 and `deepseek/deepseek-flash` under the
+kit's own `workflow` profile, which differs from `workflow-e2e` by that one
+statement, none of 200 attempts started a run. The profile text written for
+kit 0.1 (a Worker with a Console page is never direct) sent 19 of 69 build
+attempts with kit 0.2.0 into the kit's 0.1 program. A profile that sets
+`runs=on` lets the agent start a run without asking when the goal needs one
+(a goal too large for one context, five or more independent items, or an
+independent check of its work); that has not been measured here.
 
-The kit's plain-flow worker is written to return a result text, so the profile
-asks each card for files written where the goal says. Measured on the three
-builds with Claude Opus 5.5 and Sonnet 5.5 it wrote the delivery into the
-workspace, which is what the evaluator reads; nothing in the kit requires that
-of another model.
+`config/test-plan.json` still words the suite's purpose for kit 0.1 (the
+profile sends the three Console builds to a run): rewording it would give
+every suite a new `profile_sha256` (see the plan's digest above), so that text
+changes with the plan's next revision.
 
 Two arms of a comparison, with and without the profile, must differ by the
 profile alone:
@@ -2173,13 +2173,13 @@ profile alone:
   with no profile the root runs at the provider's default. That difference is
   the profile's.
 
-The profile needs `iii/workflow` 0.1.32 or later: auto mode and the rule that
-lets a profile set run args arrive in it. The stack pins
-`iii/workflow@0.1.32`; until 0.1.32 is published, give it as
-`commit:iii-hq/workers/kits/workflow@<full sha>`. A commit kit adds no workers,
-so the stack declares the ones the kit lists that harness does not bring
-(`workflow`, `kanban` and `github`). Preparation checks their names, not their
-versions: kit 0.1.32 also needs `workflow` 0.3.17 or later.
+The profile needs `iii/workflow` 0.2.0 or later: from that version the kit
+does a goal itself and reads from the session's prompt that nobody can answer.
+The stack pins `iii/workflow@0.2.0`; to measure a kit that is not published,
+give it as `commit:iii-hq/workers/kits/workflow@<full sha>`. A commit kit adds
+no workers, so the stack declares the ones the kit lists that harness does not
+bring (`workflow`, `kanban` and `github`). Preparation checks their names, not
+their versions: kit 0.2.0 also needs `workflow` 0.3.17 or later.
 
 ## Console
 
