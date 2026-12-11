@@ -391,7 +391,7 @@ def pilot(trials):
             bad.append("no reasoning generation")
         if not t["input_tokens"]:
             bad.append("no input tokens")
-        if not t["tool_calls"]:
+        if (t["tool_calls"] or 0) - (t.get("todo_calls") or 0) <= 0:  # harness::todo is bookkeeping, not tool use
             bad.append("no tool call")
         if t["arm"] == "codex" and t["cli"] != {CODEX_CLI}:
             bad.append("cli version %s" % sorted(map(str, t["cli"])))

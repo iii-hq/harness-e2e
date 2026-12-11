@@ -267,6 +267,22 @@ class TbPairTest(unittest.TestCase):
         self.assertIn("codex zeta reward 1.0", out)
         self.assertRegex(out, r"iii zeta .* FAIL: effort parity wrong")
 
+    def test_pilot_does_not_count_todo_calls_as_tool_use(self):
+        def pilot_line(**counts):
+            trials, _ = PAIR.load_rounds([str(FIX / "r2")])
+            alpha = next(t for t in trials if t["arm"] == "iii" and t["task"] == "alpha")
+            alpha.pop("todo_calls", None)
+            alpha.update(counts)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                PAIR.pilot(trials)
+            return next(line for line in out.getvalue().splitlines() if line.startswith("iii alpha "))
+
+        self.assertIn("no tool call", pilot_line(tool_calls=2, todo_calls=2))
+        self.assertNotIn("no tool call", pilot_line(tool_calls=3, todo_calls=2))
+        self.assertNotIn("no tool call", pilot_line(tool_calls=2))
+        self.assertIn("no tool call", pilot_line(tool_calls=0))
+
     def test_pilot_needs_both_arms_the_trace_scan_and_the_packages(self):
         with tempfile.TemporaryDirectory() as tmp:
             job = Path(tmp, "pilot")
