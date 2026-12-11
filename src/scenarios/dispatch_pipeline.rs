@@ -648,10 +648,7 @@ impl Scenario for DispatchPipeline {
         let exposed = exposed_tools(&observation.transcript);
         probes.check(
             "discovery.agent_trigger_exposure",
-            !exposed.is_empty()
-                && exposed
-                    .iter()
-                    .all(|tool| tool == "agent_call" || tool == "agent_trigger"),
+            wrapper_only_exposure(&exposed),
             &exposed,
         );
         probes.check(
@@ -1099,6 +1096,15 @@ fn exposed_tools(transcript: &Value) -> Vec<String> {
         .collect()
 }
 
+/// Agent-call exposure: the wrapper, beside only harness-owned tools.
+fn wrapper_only_exposure(exposed: &[String]) -> bool {
+    let wrapper = |tool: &String| tool == "agent_call" || tool == "agent_trigger";
+    exposed.iter().any(wrapper)
+        && exposed
+            .iter()
+            .all(|tool| wrapper(tool) || tool == "harness::todo")
+}
+
 fn registry_changed_notice(transcript: &Value) -> bool {
     transcript
         .get("messages")
@@ -1183,6 +1189,25 @@ mod tests {
         assert!(registry_changed_notice(&transcript));
         assert!(!registry_changed_notice(&json!({ "messages": [] })));
         assert!(exposed_tools(&json!({ "messages": [] })).is_empty());
+    }
+
+    #[test]
+    fn exposure_allows_todo_beside_the_wrapper() {
+        let ids = |ids: &[&str]| ids.iter().map(|id| id.to_string()).collect::<Vec<_>>();
+        assert!(wrapper_only_exposure(&ids(&[
+            "agent_call",
+            "harness::todo"
+        ])));
+        assert!(wrapper_only_exposure(&ids(&[
+            "agent_trigger",
+            "harness::todo"
+        ])));
+        assert!(!wrapper_only_exposure(&ids(&["harness::todo"])));
+        assert!(!wrapper_only_exposure(&ids(&[])));
+        assert!(!wrapper_only_exposure(&ids(&[
+            "agent_call",
+            "e2etest::pipe_echo_x"
+        ])));
     }
 
     #[tokio::test]

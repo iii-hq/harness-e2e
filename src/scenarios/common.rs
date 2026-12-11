@@ -99,22 +99,26 @@ fn normalize_invocation(block: &Value) -> Option<ObservedFunctionInvocation> {
     let call_id = block.get("id").and_then(Value::as_str).map(str::to_owned);
     let function_id = block.get("function_id")?.as_str()?;
     let arguments = block.get("arguments").cloned().unwrap_or_else(|| json!({}));
-    if function_id == "agent_call" || function_id == "agent_trigger" {
-        return Some(ObservedFunctionInvocation {
-            call_id,
-            call: ObservedFunctionCall {
-                function_id: arguments.get("function")?.as_str()?.to_string(),
-                arguments: arguments
-                    .get("payload")
-                    .cloned()
-                    .unwrap_or_else(|| json!({})),
-            },
-        });
+    let (function_id, arguments) = if function_id == "agent_call" || function_id == "agent_trigger"
+    {
+        (
+            arguments.get("function")?.as_str()?.to_string(),
+            arguments
+                .get("payload")
+                .cloned()
+                .unwrap_or_else(|| json!({})),
+        )
+    } else {
+        (function_id.to_string(), arguments)
+    };
+    // Harness-owned bookkeeping, not product work: graded call lists skip it as they skip contract discovery.
+    if function_id == "harness::todo" {
+        return None;
     }
     Some(ObservedFunctionInvocation {
         call_id,
         call: ObservedFunctionCall {
-            function_id: function_id.to_string(),
+            function_id,
             arguments,
         },
     })
@@ -513,6 +517,18 @@ pub fn max_parallel_spawns(transcript: &Value) -> usize {
         .max()
         .unwrap_or(0)
 }
+/// A `harness::todo` call block, native or wrapped, with or without a payload.
+fn is_todo_call(block: &Value) -> bool {
+    let function = block.get("function_id").and_then(Value::as_str);
+    let function = match function {
+        Some("agent_call" | "agent_trigger") => {
+            block.pointer("/arguments/function").and_then(Value::as_str)
+        }
+        _ => function,
+    };
+    function == Some("harness::todo")
+}
+
 /// The longest run of `harness::spawn` calls with no other call, other
 /// function result or new message between them. A run may span responses,
 /// since the Harness prompt asks for one large call per response and a
@@ -528,9 +544,11 @@ pub fn back_to_back_spawns(transcript: &Value) -> usize {
         match message.get("role").and_then(Value::as_str) {
             Some("assistant") => {
                 let blocks = message.get("content").and_then(Value::as_array);
-                // Any call, even one that does not normalize, ends the run.
+                // Any call, even one that does not normalize, ends the run;
+                // harness::todo is bookkeeping and neither extends nor ends it.
                 for block in blocks.into_iter().flatten().filter(|block| {
                     block.get("type").and_then(Value::as_str) == Some("function_call")
+                        && !is_todo_call(block)
                 }) {
                     run = if normalized_block_call(block)
                         .is_some_and(|(function, _)| function == "harness::spawn")
@@ -543,8 +561,10 @@ pub fn back_to_back_spawns(transcript: &Value) -> usize {
                 }
             }
             Some("function_result")
-                if message.get("function_id").and_then(Value::as_str) == Some("harness::spawn") => {
-            }
+                if matches!(
+                    message.get("function_id").and_then(Value::as_str),
+                    Some("harness::spawn" | "harness::todo")
+                ) => {}
             _ => run = 0,
         }
     }
@@ -926,6 +946,35 @@ mod tests {
     }
 
     #[test]
+    fn graded_call_lists_skip_harness_todo_native_or_wrapped() {
+        let transcript = json!({"messages": [
+            {"message": {"role": "assistant", "content": [
+                {"type": "function_call", "id": "todo-native", "function_id": "harness::todo",
+                 "arguments": {"items": [{"label": "read", "status": "in_progress"}]}},
+                {"type": "function_call", "id": "todo-wrapped", "function_id": "agent_call",
+                 "arguments": {"function": "harness::todo", "payload": {"items": []}}},
+                {"type": "function_call", "id": "set", "function_id": "agent_call",
+                 "arguments": {"function": "state::set", "payload": {"key": "k"}}},
+            ]}},
+            {"message": {"role": "function_result", "function_call_id": "todo-native",
+                         "function_id": "harness::todo", "is_error": false}},
+            {"message": {"role": "function_result", "function_call_id": "set",
+                         "function_id": "state::set", "is_error": false}},
+        ]});
+        let calls = function_calls(&transcript);
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].function_id, "state::set");
+        let invocations = function_invocations(&transcript);
+        assert_eq!(invocations.len(), 1);
+        assert_eq!(invocations[0].call_id.as_deref(), Some("set"));
+        assert_eq!(invocations[0].call.function_id, "state::set");
+        let outcomes = function_outcomes(&transcript);
+        assert_eq!(outcomes.len(), 1);
+        assert_eq!(outcomes[0].function_id, "state::set");
+        assert_eq!(outcomes[0].is_error, Some(false));
+    }
+
+    #[test]
     fn correlates_a_function_result_with_its_call_id() {
         let transcript = json!({
             "messages": [
@@ -1123,6 +1172,38 @@ mod tests {
             response(&[("r", "engine::register_trigger"), ("a", "harness::spawn"), ("b", "harness::spawn")]),
         ]});
         assert_eq!(back_to_back_spawns(&batched), 2);
+    }
+
+    #[test]
+    fn a_todo_call_among_spawns_neither_extends_nor_ends_the_run() {
+        let native = json!({"type": "function_call", "id": "t", "function_id": "harness::todo",
+                            "arguments": {"items": []}});
+        let wrapped = json!({"type": "function_call", "id": "t", "function_id": "agent_call",
+                             "arguments": {"function": "harness::todo"}});
+        let between = |middle: Value, middle_result: Value| {
+            json!({"messages": [
+                {"message": {"role": "assistant", "content": [call("a", "harness::spawn"), middle, call("b", "harness::spawn")]}},
+                result("a", "harness::spawn"),
+                middle_result,
+                result("b", "harness::spawn"),
+                response(&[("c", "harness::spawn")]),
+                result("c", "harness::spawn"),
+            ]})
+        };
+        let without = json!({"messages": [
+            response(&[("a", "harness::spawn"), ("b", "harness::spawn")]),
+            result("a", "harness::spawn"),
+            result("b", "harness::spawn"),
+            response(&[("c", "harness::spawn")]),
+            result("c", "harness::spawn"),
+        ]});
+        assert_eq!(back_to_back_spawns(&without), 3);
+        for todo in [native, wrapped, call("t", "harness::todo")] {
+            let transcript = between(todo.clone(), result("t", "harness::todo"));
+            assert_eq!(back_to_back_spawns(&transcript), 3, "{todo}");
+        }
+        let other = between(call("q", "state::get"), result("q", "state::get"));
+        assert_eq!(back_to_back_spawns(&other), 1);
     }
 
     #[test]
