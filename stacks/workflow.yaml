@@ -1,17 +1,18 @@
 # Select suite=workflow (application builds and changes) and
 # profile=workflow-e2e, to run them with the Workflow kit.
 #
-# The profile needs iii/workflow 0.1.32 or later (auto mode, and run args set
-# by a profile): until that version is published, give the kit as
+# The profile needs iii/workflow 0.2.0 or later: from that version the kit does
+# a goal itself and, told that nobody can answer, offers no run. To measure a
+# kit that is not published, give it as
 # commit:iii-hq/workers/kits/workflow@<sha>. A `path:` or `commit:` kit installs
 # only the profiles, so the stack declares the workers of the kit that harness
 # does not bring along: workflow, kanban and github. Preparation checks their
-# names, not their versions; kit 0.1.32 needs workflow 0.3.17 or later. As
-# written it pins the published kit 0.1.32, so every execution compared runs
+# names, not their versions; kit 0.2.0 needs workflow 0.3.17 or later. As
+# written it pins the published kit 0.2.0, so every execution compared runs
 # the same prompts.
 iii: latest
 kits:
-  - iii/workflow@0.1.32
+  - iii/workflow@0.2.0
 
 containers:
   harness:
