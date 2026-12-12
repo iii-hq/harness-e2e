@@ -32,7 +32,7 @@ env:
 jobs:
   validate:
     name: Validate immutable release identity
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
     outputs:
       version: ${{ steps.release.outputs.version }}
       tag: ${{ steps.release.outputs.tag }}
@@ -59,7 +59,7 @@ jobs:
   dashboard:
     name: Build immutable dashboard bundle
     needs: validate
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -95,7 +95,7 @@ jobs:
   github-release:
     name: Create GitHub release
     needs: validate
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.CI_LINUX_RUNNER_ONCE || 'ubuntu-latest' }}
     permissions:
       contents: write
     steps:
@@ -178,7 +178,7 @@ jobs:
   registry:
     name: Collect typed interface, publish next and promote latest
     needs: [validate, binaries]
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.CI_LINUX_RUNNER_ONCE || 'ubuntu-latest' }}
     timeout-minutes: 20
     environment: workers-registry-next
     permissions:

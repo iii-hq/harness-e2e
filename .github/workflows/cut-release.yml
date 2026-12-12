@@ -35,7 +35,7 @@ concurrency:
 jobs:
   cut:
     name: Stamp the version and tag main
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.CI_LINUX_RUNNER_ONCE || 'ubuntu-latest' }}
     timeout-minutes: 10
     environment: harness-e2e-trusted
     steps:

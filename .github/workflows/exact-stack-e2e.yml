@@ -56,7 +56,7 @@ concurrency:
 jobs:
   prepare:
     name: Materialize the suite and assemble the stack
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.CI_LINUX_RUNNER_ONCE || 'ubuntu-latest' }}
     timeout-minutes: 60
     environment: harness-e2e-trusted
     outputs:
@@ -465,7 +465,7 @@ jobs:
     name: Aggregate and report the campaign
     if: always() && needs.prepare.result == 'success'
     needs: [prepare, groups]
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.CI_LINUX_RUNNER_ONCE || 'ubuntu-latest' }}
     timeout-minutes: 30
     environment: harness-e2e-trusted
     steps:
@@ -583,7 +583,7 @@ jobs:
     name: Report a preparation that failed
     needs: prepare
     if: always() && needs.prepare.result != 'success' && (needs.prepare.outputs.failure != '' || needs.prepare.outputs.materialized == 'true')
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.CI_LINUX_RUNNER_ONCE || 'ubuntu-latest' }}
     timeout-minutes: 10
     environment: harness-e2e-trusted
     steps:
