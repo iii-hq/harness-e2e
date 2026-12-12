@@ -7,12 +7,12 @@
 # commit:iii-hq/workers/kits/workflow@<sha>. A `path:` or `commit:` kit installs
 # only the profiles, so the stack declares the workers of the kit that harness
 # does not bring along: workflow, kanban and github. Preparation checks their
-# names, not their versions; kit 0.2.0 needs workflow 0.3.17 or later. As
-# written it pins the published kit 0.2.0, so every execution compared runs
+# names, not their versions; kit 0.2.2 needs workflow 0.3.17 or later. As
+# written it pins the published kit 0.2.2, so every execution compared runs
 # the same prompts.
 iii: latest
 kits:
-  - iii/workflow@0.2.0
+  - iii/workflow@0.2.2
 
 containers:
   harness:
