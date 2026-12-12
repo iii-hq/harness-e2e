@@ -2138,7 +2138,10 @@ Measured on this suite with kit 0.2.0 and `deepseek/deepseek-flash` under the
 kit's own `workflow` profile, which differs from `workflow-e2e` by that one
 statement, none of 200 attempts started a run. The profile text written for
 kit 0.1 (a Worker with a Console page is never direct) sent 19 of 69 build
-attempts with kit 0.2.0 into the kit's 0.1 program. A profile that sets
+attempts with kit 0.2.0 into the kit's 0.1 program. With kit 0.2.1 under
+`workflow-e2e`, none of 63 attempts started a run, loaded that program or
+asked a question. Kit 0.2.3, which the stack pins, has not been measured on
+this suite. A profile that sets
 `runs=on` lets the agent start a run without asking when the goal needs one
 (a goal too large for one context, five or more independent items, or an
 independent check of its work); that has not been measured here.
@@ -2175,11 +2178,11 @@ profile alone:
 
 The profile needs `iii/workflow` 0.2.0 or later: from that version the kit
 does a goal itself and reads from the session's prompt that nobody can answer.
-The stack pins `iii/workflow@0.2.0`; to measure a kit that is not published,
+The stack pins `iii/workflow@0.2.3`; to measure a kit that is not published,
 give it as `commit:iii-hq/workers/kits/workflow@<full sha>`. A commit kit adds
 no workers, so the stack declares the ones the kit lists that harness does not
 bring (`workflow`, `kanban` and `github`). Preparation checks their names, not
-their versions: kit 0.2.0 also needs `workflow` 0.3.17 or later.
+their versions: kit 0.2.3 also needs `workflow` 0.3.17 or later.
 
 ## Console
 
