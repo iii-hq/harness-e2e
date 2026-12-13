@@ -2143,9 +2143,10 @@ attempts with kit 0.2.0 into the kit's 0.1 program. With kit 0.2.1 under
 asked a question. Kit 0.2.4, which the stack pins, has not been measured on
 this suite. A profile that sets
 `runs=on` lets the agent start a run without asking when the goal needs one
-(a goal too large for one context, or five or more independent items; from
-kit 0.2.4 an independent check of its work is offered, not started); that
-has not been measured here.
+(a goal too large for one context, five or more independent items, or a
+review that calls for votes or a panel; from kit 0.2.4 an independent check
+of its work is offered when somebody can answer, not started); that has not
+been measured here.
 
 `config/test-plan.json` still words the suite's purpose for kit 0.1 (the
 profile sends the three Console builds to a run): rewording it would give
@@ -2174,10 +2175,10 @@ profile alone:
   with no root turn ending and no new session or function call for that long
   is stopped as `resource_limit`. A root that waits for a run is more exposed
   to it, so count these stops per arm. With kit 0.2.4 a root that runs a long
-  command itself first looks at it after 30 minutes (10 with older kits), as
-  long as the longest stuck timeout: a command that runs past the timeout ends
-  the attempt as `resource_limit`, where the root used to stop the command at
-  10 minutes and report.
+  command itself first looks at it after 30 minutes (10 with older kits). No
+  stuck timeout is longer than that, so a command that runs past the timeout
+  can end the attempt as `resource_limit` before the root looks, where the
+  root used to stop the command at 10 minutes and report.
 - The kit's `workflow` profile sets `reasoning_effort: medium` for the root;
   with no profile the root runs at the provider's default. That difference is
   the profile's.
