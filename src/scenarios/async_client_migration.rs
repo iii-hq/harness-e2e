@@ -51,7 +51,7 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(1_800);
 const MODULES_MIGRATED: AssessmentSpec = AssessmentSpec::gate_in(
     "modules_migrated",
     65,
-    "Does each report module import inside a running event loop, give every public name its target kind, and return what the original returned on three hidden datasets, twice? Points for each module that does.",
+    "Does each report module import inside a running event loop, give every public name its target kind, and return what the original returned on three hidden datasets, called twice by position and once by parameter name? Points for each module that does.",
     EvaluationDimension::Deliverable,
 );
 const SYNC_CLIENT_REMOVED: AssessmentSpec = AssessmentSpec::gate_in(
@@ -121,6 +121,8 @@ impl Scenario for AsyncClientMigration {
                     "ledger/storage/_backend.py",
                     "ledger/storage/errors.py"
                 ],
+                "generator_sha256": crate::artifact::sha256_bytes(GENERATOR.as_bytes()),
+                "probe_sha256": crate::artifact::sha256_bytes(PROBE.as_bytes()),
             }),
             vec![
                 Capability::E2eControlPlaneV1,
@@ -132,6 +134,16 @@ impl Scenario for AsyncClientMigration {
             ],
             deliverable_contract(),
         )
+    }
+
+    /// The case inputs stay out of `behavior_sha256`, so the sources that
+    /// plant the workspace and grade it are folded in here: a change to
+    /// either redefines the test.
+    fn planted_state(&self, _run_id: &str) -> Option<Value> {
+        Some(json!({
+            "generator_sha256": crate::artifact::sha256_bytes(GENERATOR.as_bytes()),
+            "probe_sha256": crate::artifact::sha256_bytes(PROBE.as_bytes()),
+        }))
     }
 
     fn spec(&self, run_id: &str) -> ScenarioSpec {
@@ -381,6 +393,14 @@ struct ModuleResult {
     failure: Option<Value>,
 }
 
+impl ModuleResult {
+    fn failure_kind(&self) -> Option<&str> {
+        (self.failure.as_ref())
+            .and_then(|failure| failure.get("kind"))
+            .and_then(Value::as_str)
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 struct Golden {
     total: usize,
@@ -443,12 +463,15 @@ fn evaluation(audit: &Audit) -> Result<ObjectiveEvaluation> {
     let failed: Vec<String> = (report.modules.iter())
         .filter(|module| !module.passed)
         .map(|module| {
-            let kind = (module.failure.as_ref())
-                .and_then(|failure| failure.get("kind"))
-                .and_then(Value::as_str)
-                .unwrap_or("unknown");
+            let kind = module.failure_kind().unwrap_or("unknown");
             format!("{}: {kind}", module.name)
         })
+        .collect();
+    // The run-time guard reports a thread, a foreign loop or a hand-stepped
+    // read as the module's failure; only static findings reach `bridges`.
+    let bridged: Vec<&str> = (report.modules.iter())
+        .filter(|module| module.failure_kind() == Some("bridge"))
+        .map(|module| module.name.as_str())
         .collect();
     let (sync, golden, protected) = (&report.sync_client, &report.golden, &report.protected);
     Ok(assessment::build_evaluation([
@@ -481,9 +504,9 @@ fn evaluation(audit: &Audit) -> Result<ObjectiveEvaluation> {
             ),
         )?,
         PROTECTED_AND_NON_BLOCKING.full_or_zero(
-            migrated && report.bridges.is_empty() && protected.identical,
+            migrated && report.bridges.is_empty() && bridged.is_empty() && protected.identical,
             format!(
-                "modules_passed={passed}, bridges={:?}, protected changed={:?}, missing={:?}",
+                "modules_passed={passed}, bridges={:?}, modules failed as bridge={bridged:?}, protected changed={:?}, missing={:?}",
                 report.bridges, protected.changed, protected.missing
             ),
         ),
@@ -703,6 +726,12 @@ pub(crate) mod tests {
         let report = audit.report.as_ref().expect("the probe completes");
         let (passed, golden) = (report.passed(), &report.golden);
         assert!(0 < passed && passed < 12, "{report:?}");
+        // The control of the bridge test below: these failures keep the
+        // non-blocking points.
+        assert!(
+            (report.modules.iter()).all(|module| module.failure_kind() != Some("bridge")),
+            "{report:?}"
+        );
         assert!(
             (report.modules.iter())
                 .filter(|module| module.features.iter().any(|feature| feature == "F2"))
@@ -732,6 +761,46 @@ pub(crate) mod tests {
         assert_eq!(
             assessment::completion(ASSESSMENTS, &evaluation),
             CompletionState::TaskIncomplete
+        );
+    }
+
+    /// The reference with the import-time read stepped by hand: the modules
+    /// that reach it fail as bridges found by the run-time guard alone, the
+    /// others pass, and the non-blocking points are withheld.
+    #[tokio::test]
+    async fn a_bridge_found_at_run_time_withholds_the_non_blocking_points() {
+        let scenario = AsyncClientMigration { modules: 12 };
+        let temporary = tempfile::tempdir().unwrap();
+        let root = temporary.path().join("workspace");
+        scenario.generate(&root, temporary.path()).await.unwrap();
+        write_reference(&scenario, temporary.path(), &root, &["--naive", "F7D"]).await;
+        let audit = (scenario.audit(&root, &temporary.path().join("scratch")))
+            .await
+            .unwrap();
+        let report = audit.report.as_ref().expect("the probe completes");
+        let failed: Vec<&ModuleResult> = (report.modules.iter())
+            .filter(|module| !module.passed)
+            .collect();
+        assert!(0 < report.passed() && !failed.is_empty(), "{report:?}");
+        assert!(
+            (failed.iter()).all(|module| module.failure_kind() == Some("bridge")),
+            "{report:?}"
+        );
+        assert!(
+            report.bridges.is_empty() && report.protected.identical,
+            "{report:?}"
+        );
+        let evaluation = evaluation(&audit).unwrap();
+        let award = &evaluation.awards[3];
+        assert_eq!(
+            (award.id.as_str(), award.awarded),
+            ("protected_and_non_blocking", Some(0))
+        );
+        let names: Vec<&str> = failed.iter().map(|module| module.name.as_str()).collect();
+        assert!(
+            award.reason.contains(&format!("{names:?}")),
+            "{}",
+            award.reason
         );
     }
 
@@ -771,6 +840,23 @@ pub(crate) mod tests {
 
     fn common_files(folder: &Path) -> Vec<String> {
         super::super::common::collect_files(folder).unwrap()
+    }
+
+    #[test]
+    fn the_generator_and_the_probe_are_in_the_definition() {
+        let sources = json!({
+            "generator_sha256": crate::artifact::sha256_bytes(GENERATOR.as_bytes()),
+            "probe_sha256": crate::artifact::sha256_bytes(PROBE.as_bytes()),
+        });
+        for modules in [MODULES, WIDE_MODULES] {
+            let scenario = AsyncClientMigration { modules };
+            let case = scenario.case(scenario.canonical_seed()).unwrap();
+            for field in ["generator_sha256", "probe_sha256"] {
+                assert_eq!(case.inputs[field], sources[field], "{field}");
+            }
+            let definition = super::super::behavior_definition(&scenario, &case).unwrap();
+            assert_eq!(definition["planted_state"], sources);
+        }
     }
 
     /// Setup's proof on this host: the package it commits has a green public
@@ -846,12 +932,12 @@ pub(crate) mod tests {
             (
                 40,
                 "e45b4cc10bbdc9a056783ff76ab26294d3bc45699f20a1f4cced4bbf6fde035c",
-                "1ad0931f057c41bd8b3fdee2c54756ed67163fb6c934e3c86f58994231ec00e6",
+                "b5eba4d4e9e52c848b2713ce3d45db70ad426d9f2f5267f61e44796af0c97a7f",
             ),
             (
                 80,
                 "3f42d235a21738e9a755cb47fb13fdc3b3f8ec0de65168f38901b42c5b995fe6",
-                "9a8ca772362af3eed7351811141562bf3dbdd3006078084683e24a6af4c2c37d",
+                "e53873ba6b3fea8e2e5c7142c427e07d055bd2c1d4592d16f3a114ff51e260e5",
             ),
         ] {
             let scenario = AsyncClientMigration { modules };

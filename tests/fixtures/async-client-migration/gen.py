@@ -36,10 +36,12 @@ manifest.json:
                   "kind": "sync" | "coroutine" | "asyncgen" | "property" | "async_method",
                   "original": "function" | "generator" | "property",
                   "feature": "F1".."F8" | "E_data" | "E_gen" | "E_fmt",
+                  "params": [parameter name, ...],
                   "calls": {"h1": [[arg, ...], ...], "h2": [...], "h3": [...]}}]}}}
   "kind" is the target after the migration. For "Class.member" names each call
   is the constructor's argument list; the member is then read (property) or
-  called with no arguments (async_method).
+  called with no arguments (async_method). "params" names the arguments of
+  each call, in order (the constructor's for "Class.member").
 
 Features: F1 filter and sum, F2 get then None check, F3 sorted() with a data
 key, F4 generator consumed from another module, F5 class view with a data
@@ -1665,7 +1667,7 @@ def manifest(seed, plan, datasets):
         names = []
         for p in m.pubs:
             names.append({"name": p.name, "kind": p.target, "original": p.original,
-                          "feature": p.feature,
+                          "feature": p.feature, "params": [x[0] for x in p.params],
                           "calls": dict((d, calls_for(datasets[d], p)) for d in sorted(datasets))})
         reports[m.name] = {"features": m.features, "imports": [e.j.name for e in m.edges],
                            "names": names}

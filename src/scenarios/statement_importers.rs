@@ -102,6 +102,8 @@ impl Scenario for StatementImporters {
                 "language": "python",
                 "banks": self.banks,
                 "protected_paths": ["CONTRACT.md", "formats/", "samples/", "tests/test_samples.py"],
+                "generator_sha256": crate::artifact::sha256_bytes(GENERATOR.as_bytes()),
+                "probe_sha256": crate::artifact::sha256_bytes(PROBE.as_bytes()),
             }),
             vec![
                 Capability::E2eControlPlaneV1,
@@ -113,6 +115,16 @@ impl Scenario for StatementImporters {
             ],
             deliverable_contract(),
         )
+    }
+
+    /// The case inputs stay out of `behavior_sha256`, so the sources that
+    /// plant the workspace and grade it are folded in here: a change to
+    /// either redefines the test.
+    fn planted_state(&self, _run_id: &str) -> Option<serde_json::Value> {
+        Some(json!({
+            "generator_sha256": crate::artifact::sha256_bytes(GENERATOR.as_bytes()),
+            "probe_sha256": crate::artifact::sha256_bytes(PROBE.as_bytes()),
+        }))
     }
 
     fn spec(&self, run_id: &str) -> ScenarioSpec {
@@ -828,6 +840,21 @@ pub(crate) mod tests {
         .await;
         let summary: serde_json::Value = serde_json::from_str(&summary.stdout).unwrap();
         assert_eq!(summary["ok"], true, "{summary}");
+    }
+
+    #[test]
+    fn the_generator_and_the_probe_are_in_the_definition() {
+        let sources = json!({
+            "generator_sha256": crate::artifact::sha256_bytes(GENERATOR.as_bytes()),
+            "probe_sha256": crate::artifact::sha256_bytes(PROBE.as_bytes()),
+        });
+        let scenario = StatementImporters { banks: BANKS };
+        let case = scenario.case(CANONICAL_SEED).unwrap();
+        for field in ["generator_sha256", "probe_sha256"] {
+            assert_eq!(case.inputs[field], sources[field], "{field}");
+        }
+        let definition = super::super::behavior_definition(&scenario, &case).unwrap();
+        assert_eq!(definition["planted_state"], sources);
     }
 
     /// The same bytes on every Python the runner meets (3.9 on macOS, 3.12 in CI).

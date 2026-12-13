@@ -290,14 +290,17 @@ mod tests {
     #[test]
     fn removal_refuses_paths_outside_the_folder() {
         let folder = HostFolder("harness-e2e-host-workspace-test");
-        let root = folder.workspace("attempt-a");
+        // Four hex digits, all kept by `suffix`: another test process on this
+        // host gets another workspace.
+        let id = format!("{:04x}", std::process::id() & 0xffff);
+        let root = folder.workspace(&id);
         assert_eq!(
-            folder.sibling("attempt-a", "verify").file_name().unwrap(),
-            "atte-verify"
+            folder.sibling(&id, "verify").file_name().unwrap(),
+            format!("{id}-verify").as_str()
         );
         for outside in [
             root.join("nested"),
-            std::env::temp_dir().join("atte"),
+            std::env::temp_dir().join(&id),
             root.parent().unwrap().join("bad leaf"),
         ] {
             assert!(folder.remove(&outside).is_err(), "{}", outside.display());

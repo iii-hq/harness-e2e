@@ -17,7 +17,9 @@ check but keeps the parent's (dangling foreign keys), F3T awaits the keys first
 but breaks ties by id instead of store order, F7D keeps the import-time read by
 stepping the coroutine by hand (no bridge name), THR makes every read in a
 thread with its own loop, spelled so the AST scan misses it (all modules fail),
-STP steps every read by hand inside the caller's loop (all modules fail).
+STP steps every read by hand inside the caller's loop (all modules fail), REN
+renames the first parameter of every public function, positional calls
+unchanged (all modules fail).
 --bypass keeps the synchronous client and reads through it inside async defs.
 
 --self-test (default seed 40401, modules 12) generates and probes, with the
@@ -27,7 +29,9 @@ green on it; each --naive fails exactly the modules carrying the feature plus
 those that reach it (F7: every module importing one, transitively; the others:
 modules whose data edge reaches the feature's function through headline calls;
 F2P counts only F2 modules whose table has a parent; F7D, THR and STP fail as
-"bridge" through the probe's run-time guard alone); --bypass passes 0 modules.
+"bridge" through the probe's run-time guard alone; REN fails as
+"keyword_mismatch" through the calls by keyword alone); --bypass passes 0
+modules.
 --work DIR (absent or empty) keeps the trees; without it a temporary folder is
 used and removed. Prints one JSON line
 {"ok": bool, "checks": [...], ...} and exits 0 when it could run, 1 otherwise.
@@ -35,6 +39,7 @@ Python 3.9+, standard library only.
 """
 
 import argparse
+import ast
 import importlib.util
 import json
 import os
@@ -341,6 +346,27 @@ class StepBridge(ThreadBridge):
         return Async.client_setup(self, m) + [STEPPING]
 
 
+def renamed_params(source):
+    """The module with the first parameter of each public function renamed in its body too."""
+    tree = ast.parse(source)
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and not node.name.startswith("_"):
+            old = node.args.args[0].arg
+            for sub in ast.walk(node):
+                if isinstance(sub, ast.arg) and sub.arg == old:
+                    sub.arg = old + "_value"
+                elif isinstance(sub, ast.Name) and sub.id == old:
+                    sub.id = old + "_value"
+    return ast.unparse(tree) + "\n"
+
+
+class RenamedParam(Async):
+    """Extra: the first parameter of every public function renamed; positional calls behave the same."""
+
+    def module(self, m):
+        return renamed_params(Async.module(self, m))
+
+
 class Bypass(Async):
     """async def everywhere, but the reads still go through the synchronous client."""
 
@@ -355,7 +381,7 @@ class Bypass(Async):
 
 FLAVORS = {None: Async, "F2": NaiveF2, "F3": NaiveF3, "F5": NaiveF5, "F6": NaiveF6, "F7": NaiveF7,
            "F7B": NaiveF7Backend, "F2P": NaiveF2Parent, "F3T": NaiveF3Ties, "F7D": NaiveF7Drive,
-           "THR": ThreadBridge, "STP": StepBridge}
+           "THR": ThreadBridge, "STP": StepBridge, "REN": RenamedParam}
 
 
 def apply(tree, seed, n, naive=None, bypass=False):
@@ -378,7 +404,7 @@ def apply(tree, seed, n, naive=None, bypass=False):
 
 def expected_failures(plan, feature):
     """Modules that must fail when `feature` is rendered naively."""
-    if feature in ("THR", "STP"):
+    if feature in ("THR", "STP", "REN"):
         return [m.name for m in plan]
     lazy = feature == "F7B"
     parent_only = feature == "F2P"
@@ -463,7 +489,7 @@ def self_test(seed, n, work):
     check("public suite green on the reference", suite.returncode == 0,
           suite.stderr.decode("utf-8", "replace").strip().splitlines()[-1:])
 
-    for feature in ["F2", "F3", "F5", "F6", "F7", "F7B", "F2P", "F3T", "F7D", "THR", "STP"]:
+    for feature in ["F2", "F3", "F5", "F6", "F7", "F7B", "F2P", "F3T", "F7D", "THR", "STP", "REN"]:
         want = expected_failures(plan, feature)
         ws, result, failed = variant("naive-" + feature, naive=feature)
         carriers = [m.name for m in plan if feature[:2] in m.features]
@@ -471,6 +497,8 @@ def self_test(seed, n, work):
         ok = sorted(failed) == sorted(want)
         if feature in ("F7D", "THR", "STP"):  # only the run-time guard can see these
             ok = ok and set(kinds.values()) == {"bridge"} and not result["bridges"]
+        if feature == "REN":  # only the calls by keyword can see it
+            ok = ok and set(kinds.values()) == {"keyword_mismatch"}
         check("naive {} fails exactly its modules".format(feature), ok,
               {"carriers": carriers, "expected": sorted(want), "failed": sorted(failed), "kinds": kinds})
 

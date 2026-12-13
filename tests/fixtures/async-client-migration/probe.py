@@ -21,12 +21,16 @@ Steps:
    records) a read made while the runner imports a report module, or made
    outside the runner's own event loop (another thread, loop or process).
 3. Oracle: the pristine tree with the synchronous client, one fresh interpreter
-   per dataset, every manifest call twice (two passes over the module); also
-   the pristine ledger.cli.run over the golden argv on h1. Each result file is
-   deleted once read, so no answer is on disk while candidate code runs.
+   per dataset, every manifest call three times (three passes over the module:
+   the arguments positionally twice, then by the manifest's parameter names);
+   also the pristine ledger.cli.run over the golden argv on h1. Each result
+   file is deleted once read, so no answer is on disk while candidate code
+   runs.
 4. Candidate: one fresh interpreter per dataset running asyncio.run(main());
    each report module is imported inside the running loop, every name's kind is
-   checked with inspect, every call is made twice under asyncio.wait_for(10 s).
+   checked with inspect, every call is made three times under
+   asyncio.wait_for(10 s), as the oracle makes it (a renamed parameter fails
+   the third pass).
    Progress goes to a result file whose name carries a random token; when the
    process dies or a module makes no progress for 30 s (12 s once one module of
    the run has hung), the process is killed, that module fails (crashed or
@@ -50,7 +54,7 @@ Steps:
 A module passes when it imports inside the loop, no file in its transitive
 ledger import closure (cli.py excepted) holds a bridge, no read it makes is
 refused by the overlaid client, every name has its target kind, and every call
-on every dataset equals the oracle on both passes.
+on every dataset equals the oracle on all three passes.
 
 stdout: ONE JSON line (keys sorted):
   harness_completed  bool    false only when the probe itself could not run
@@ -58,9 +62,11 @@ stdout: ONE JSON line (keys sorted):
   seed, modules_total, modules_passed                         int
   modules   [{"name", "features", "passed", "failure"}] in generation order;
             failure null or {"kind": import_error | bridge | wrong_kind | raised
-            | mismatch | second_call_mismatch | timeout | crashed, "dataset",
-            "name", "call", "args", "expected", "actual", "detail"} (as relevant;
-            a bridge found at run time has "dataset" and a detail "runtime: ...")
+            | mismatch | second_call_mismatch | keyword_mismatch | timeout
+            | crashed, "dataset", "name", "call" (index within one pass),
+            "args" (a list, or the keywords of the third pass), "expected",
+            "actual", "detail"} (as relevant; a bridge found at run time has
+            "dataset" and a detail "runtime: ...")
   features  {"F1".."F8": {"modules": int, "passed": int}}
   golden    {"total": int, "passed": int, "failed": [case names]}
   sync_client {"file_present": bool, "db_has_connect": bool or null,
@@ -255,20 +261,24 @@ def actual_kind(module, name):
 
 
 def plan(entries):
-    for _pass in (0, 1):
+    """Every call three times: positionally twice, then by keyword."""
+    for keyword in (False, False, True):
         for entry in entries:
             for args in entry["calls"]:
-                yield entry, args
+                if keyword:
+                    yield entry, [], dict(zip(entry["params"], args))
+                else:
+                    yield entry, args, {}
 
 
-def call_sync(module, entry, args):
+def call_sync(module, entry, args, kwargs):
     name = entry["name"]
     try:
         if "." in name:
             cls_name, member = name.split(".", 1)
-            value = getattr(getattr(module, cls_name)(*args), member)
+            value = getattr(getattr(module, cls_name)(*args, **kwargs), member)
         else:
-            value = getattr(module, name)(*args)
+            value = getattr(module, name)(*args, **kwargs)
             if entry["original"] == "generator":
                 value = list(value)
         return safe_enc(value)
@@ -276,27 +286,27 @@ def call_sync(module, entry, args):
         return {"$raised": type(exc).__name__}
 
 
-async def invoke(module, entry, args):
+async def invoke(module, entry, args, kwargs):
     name, kind = entry["name"], entry["kind"]
     if "." in name:
         cls_name, member = name.split(".", 1)
-        obj = getattr(module, cls_name)(*args)
+        obj = getattr(module, cls_name)(*args, **kwargs)
         if kind == "property":
             return getattr(obj, member)
         return await getattr(obj, member)()
     fn = getattr(module, name)
     if kind == "asyncgen":
-        return [item async for item in fn(*args)]
+        return [item async for item in fn(*args, **kwargs)]
     if kind == "coroutine":
-        return await fn(*args)
-    return fn(*args)
+        return await fn(*args, **kwargs)
+    return fn(*args, **kwargs)
 
 
-async def call_async(module, entry, args):
+async def call_async(module, entry, args, kwargs):
     loop = asyncio.get_event_loop()
     started = loop.time()
     try:
-        value = await asyncio.wait_for(invoke(module, entry, args), CALL_TIMEOUT)
+        value = await asyncio.wait_for(invoke(module, entry, args, kwargs), CALL_TIMEOUT)
     except asyncio.TimeoutError as exc:
         if loop.time() - started >= CALL_TIMEOUT - 0.5:
             return {"$timeout": True}
@@ -314,7 +324,7 @@ def run_oracle(job, fh):
         except BaseException as exc:
             emit(fh, {"unit": mod, "import_error": describe(exc)})
             continue
-        results = [call_sync(module, entry, args) for entry, args in plan(job["names"][mod])]
+        results = [call_sync(module, entry, args, kwargs) for entry, args, kwargs in plan(job["names"][mod])]
         emit(fh, {"unit": mod, "results": results})
     emit(fh, {"end": True})
 
@@ -369,11 +379,11 @@ async def run_candidate(job, fh):
             continue
         results = []
         stopped = False
-        for entry, args in plan(entries):
+        for entry, args, kwargs in plan(entries):
             if stopped:
                 results.append({"$skipped": True})
                 continue
-            value = await call_async(module, entry, args)
+            value = await call_async(module, entry, args, kwargs)
             stopped = isinstance(value, dict) and "$timeout" in value
             results.append(value)
         if not refused(fh, mod, guard):
@@ -569,24 +579,28 @@ def compare(mod, dataset, entries, oracle, cand):
                 "actual": actual, "detail": "{} names with the wrong kind".format(len(cand["wrong_kind"]))}
     if "results" not in oracle:
         raise ProbeError("oracle failed on {} {}: {}".format(mod, dataset, oracle))
-    calls = [(e, a) for _p in (0, 1) for e in entries for a in e["calls"]]
+    # The runner's plan(): positionally twice, then by keyword.
+    calls = [(e, a, kw) for kw in (False, False, True) for e in entries for a in e["calls"]]
+    per_pass = len(calls) // 3
     got = cand.get("results", [])
-    for i, (entry, args) in enumerate(calls):
+    for i, (entry, args, keyword) in enumerate(calls):
         want = oracle["results"][i]
         have = got[i] if i < len(got) else {"$missing": True}
         if canon(want) == canon(have):
             continue
-        first_pass = i < len(calls) // 2
+        which = i // per_pass
         if isinstance(have, dict) and "$timeout" in have:
             kind = "timeout"
-        elif not first_pass:
+        elif which == 1:
             kind = "second_call_mismatch"
+        elif which == 2:
+            kind = "keyword_mismatch"
         elif isinstance(have, dict) and "$raised" in have and not (isinstance(want, dict) and "$raised" in want):
             kind = "raised"
         else:
             kind = "mismatch"
-        return {"kind": kind, "dataset": dataset, "name": entry["name"], "call": i % (len(calls) // 2),
-                "args": args, "expected": short(want), "actual": short(have)}
+        return {"kind": kind, "dataset": dataset, "name": entry["name"], "call": i % per_pass,
+                "args": dict(zip(entry["params"], args)) if keyword else args, "expected": short(want), "actual": short(have)}
     return None
 
 
