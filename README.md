@@ -2140,11 +2140,13 @@ statement, none of 200 attempts started a run. The profile text written for
 kit 0.1 (a Worker with a Console page is never direct) sent 19 of 69 build
 attempts with kit 0.2.0 into the kit's 0.1 program. With kit 0.2.1 under
 `workflow-e2e`, none of 63 attempts started a run, loaded that program or
-asked a question. Kit 0.2.3, which the stack pins, has not been measured on
+asked a question. Kit 0.2.4, which the stack pins, has not been measured on
 this suite. A profile that sets
 `runs=on` lets the agent start a run without asking when the goal needs one
-(a goal too large for one context, five or more independent items, or an
-independent check of its work); that has not been measured here.
+(a goal too large for one context, five or more independent items, or a
+review that calls for votes or a panel; from kit 0.2.4 an independent check
+of its work is offered when somebody can answer, not started); that has not
+been measured here.
 
 `config/test-plan.json` still words the suite's purpose for kit 0.1 (the
 profile sends the three Console builds to a run): rewording it would give
@@ -2163,26 +2165,31 @@ profile alone:
   (`session_read_back`, above), so an attempt is not incomplete for having
   used a run.
 - A test's turn and token limits bind its root session and the sub-agents it
-  spawns. A run's node sessions are outside them: the kit's prompt sets a soft
-  budget over the whole tree (`budget_tokens`, 4,000,000 by default), and the
-  worker enforces a ceiling only on a run started with one. So compare the
-  attempts' cost, which counts the whole tree.
+  spawns. A run's node sessions are outside them: the kit's prompt sets a
+  budget over the whole tree only when the session names one (`budget_tokens`;
+  kit 0.2.4 has no default, where older kits had 4,000,000), and the worker
+  enforces a ceiling only on a run started with one. So compare the attempts'
+  cost, which counts the whole tree.
 - A test's stuck timeout (900 s for the Registry tests, 1,200 s for
   `trending_topics_build`, 1,800 s for the others) applies to both arms: a tree
   with no root turn ending and no new session or function call for that long
   is stopped as `resource_limit`. A root that waits for a run is more exposed
-  to it, so count these stops per arm.
+  to it, so count these stops per arm. With kit 0.2.4 a root that runs a long
+  command itself first looks at it after 30 minutes (10 with older kits). No
+  stuck timeout is longer than that, so a command that runs past the timeout
+  can end the attempt as `resource_limit` before the root looks, where the
+  root used to stop the command at 10 minutes and report.
 - The kit's `workflow` profile sets `reasoning_effort: medium` for the root;
   with no profile the root runs at the provider's default. That difference is
   the profile's.
 
 The profile needs `iii/workflow` 0.2.0 or later: from that version the kit
 does a goal itself and reads from the session's prompt that nobody can answer.
-The stack pins `iii/workflow@0.2.3`; to measure a kit that is not published,
+The stack pins `iii/workflow@0.2.4`; to measure a kit that is not published,
 give it as `commit:iii-hq/workers/kits/workflow@<full sha>`. A commit kit adds
 no workers, so the stack declares the ones the kit lists that harness does not
 bring (`workflow`, `kanban` and `github`). Preparation checks their names, not
-their versions: kit 0.2.3 also needs `workflow` 0.3.17 or later.
+their versions: kit 0.2.4 also needs `workflow` 0.3.17 or later.
 
 ## Console
 
