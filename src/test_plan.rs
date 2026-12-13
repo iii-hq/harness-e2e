@@ -161,8 +161,9 @@ pub struct UncoveredTag {
 }
 
 /// Left out of every selection by tag: the registry pair runs 17 to 34 min
-/// a test, and Linkly, the onboarding tour, the memory tests and the approval
-/// round trip need a stack of their own.
+/// a test, the large-work tests an estimated hour or more (no model has run
+/// them yet), and Linkly, the onboarding tour, the memory tests and the
+/// approval round trip need a stack of their own.
 // ponytail: a fixed list; a ceiling from run durations belongs where the
 // durations are (Release Control's deploy check).
 const IMPACT_EXCLUDED: &[ScenarioId] = &[
@@ -223,6 +224,9 @@ const IMPACT_EXCLUDED: &[ScenarioId] = &[
     ScenarioId::MemoryNoteFromFailedFunction,
     ScenarioId::MemoryEntityCrowding,
     ScenarioId::MemoryEntityCrowdingRecall,
+    ScenarioId::StatementImporters,
+    ScenarioId::AsyncClientMigration,
+    ScenarioId::AsyncClientMigrationWide,
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -775,7 +779,7 @@ mod tests {
     #[test]
     fn profile_samples_preserve_independent_execution_and_retry_boundaries() {
         let plan = embedded().unwrap();
-        assert_eq!(plan.suites.len(), 23);
+        assert_eq!(plan.suites.len(), 24);
         for (id, cases, runs) in [
             ("regression", 21, 231),
             ("null-canary", 15, 15),
@@ -800,6 +804,7 @@ mod tests {
             ("memory-smoke", 3, 3),
             ("harness-weekly", 1, 1),
             ("context-thinking", 1, 1),
+            ("large-work", 3, 9),
         ] {
             let snapshot = plan.materialize(id).unwrap();
             assert_eq!(snapshot.scenario_ids.len(), cases);
@@ -957,7 +962,15 @@ mod tests {
             [&pr[..], &["alertmanager_route_match"]].concat()
         );
         let impact = thin.impact.unwrap();
-        assert_eq!(impact.excluded, ["registry_implementation"]);
+        assert_eq!(
+            impact.excluded,
+            [
+                "async_client_migration",
+                "async_client_migration_wide",
+                "registry_implementation",
+                "statement_importers"
+            ]
+        );
         let gap = |dimension: &str, name: &str, reason: &str| UncoveredTag {
             dimension: dimension.into(),
             name: name.into(),
@@ -1001,7 +1014,7 @@ mod tests {
     fn the_plan_digest_is_pinned() {
         assert_eq!(
             embedded().unwrap().digest().unwrap(),
-            "sha256:3be6596a4db50cca9c45cb6e1cf4d405fc0e196d895978b44af8d66eb9aa15db"
+            "sha256:759120de39916fd3f742434a678e7c13e0ae2b30b50732a586a299371a6c32f3"
         );
     }
 
@@ -1150,6 +1163,22 @@ mod tests {
             assert!(case.spec.filesystem_root.is_some());
             assert!(case.module.allowed_functions("attempt").is_none());
             assert!(!case.spec.denied_functions.contains(&"harness::spawn"));
+        }
+    }
+
+    /// Large-work compares agent profiles, so no test closes the session's
+    /// function surface, and each works in a host folder the runner grades.
+    #[test]
+    fn large_work_lets_the_session_call_any_function_in_a_host_folder() {
+        let plan = embedded().unwrap();
+        for id in plan.materialize("large-work").unwrap().scenario_ids {
+            let case = id
+                .parse::<ScenarioId>()
+                .unwrap()
+                .materialize("attempt", 4404)
+                .unwrap();
+            assert!(case.spec.filesystem_root.is_some(), "{id}");
+            assert!(case.module.allowed_functions("attempt").is_none(), "{id}");
         }
     }
 
@@ -1679,6 +1708,15 @@ mod tests {
             ScenarioId::TruncatedCallGuard => call_guards::tests::truncation_controls().await,
             ScenarioId::RestartRecovery => restart_recovery::tests::controls().await,
             ScenarioId::ApprovalRoundtrip => approval_roundtrip::tests::controls().await,
+            ScenarioId::StatementImporters => {
+                statement_importers::tests::controls(statement_importers::BANKS).await
+            }
+            ScenarioId::AsyncClientMigration => {
+                async_client_migration::tests::controls(async_client_migration::MODULES).await
+            }
+            ScenarioId::AsyncClientMigrationWide => {
+                async_client_migration::tests::controls(async_client_migration::WIDE_MODULES).await
+            }
             _ => return None,
         })
     }

@@ -76,7 +76,10 @@
         "state_machine_canvas_build",
         "git_regression_forensics",
         "typescript_chat_service",
-        "alertmanager_route_match"
+        "alertmanager_route_match",
+        "statement_importers",
+        "async_client_migration",
+        "async_client_migration_wide"
       ]
     },
     {
@@ -297,6 +300,15 @@
     ],
     "typescript_chat_service": [
       "Node 22.6+ on the runner host for direct TypeScript execution"
+    ],
+    "statement_importers": [
+      "Python 3.9+ and Git on the runner host"
+    ],
+    "async_client_migration": [
+      "Python 3.9+ and Git on the runner host"
+    ],
+    "async_client_migration_wide": [
+      "Python 3.9+ and Git on the runner host"
     ],
     "alertmanager_route_match": [
       "Pinned Alertmanager Git bundle"
@@ -826,6 +838,25 @@
       "repetitions": 3,
       "technical_retries": 1,
       "lane": "local-model-and-workers"
+    },
+    {
+      "id": "large-work",
+      "label": "Large engineering work, for comparing agent profiles",
+      "purpose": "Does an agent profile deliver more of a large piece of engineering work than the default agent, and what does it pay for it? Three host-only tests with plain engineering goals: the move of a generated Python package to an asynchronous storage client at 40 and at 80 modules, and importers for 16 bank statement formats. Hidden tests grade every attempt with partial credit per module and per bank, and a session stopped by a limit is graded on what it left. Run it on one stack and model with no profile and with each profile to compare, and read score, completion and whole-tree cost test by test with `harness-e2e compare` and `scripts/harness_ab.py`. Needs Python 3.9+ and Git on the host. Needs no Docker and no network.",
+      "metrics": [
+        "deliverable_success",
+        "completion_evidence_coverage",
+        "tokens_per_completion"
+      ],
+      "modules": [],
+      "scenarios": [
+        "async_client_migration",
+        "async_client_migration_wide",
+        "statement_importers"
+      ],
+      "repetitions": 3,
+      "technical_retries": 0,
+      "lane": "local-large-work"
     }
   ]
 }

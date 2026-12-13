@@ -210,7 +210,10 @@ impl ScenarioId {
                 // writes no test code.
                 Self::RegistryVerification => (&[], A::Verification, &[]),
                 Self::TrendingTopicsBuild => (&[], A::AppBuilding, &[D::Frontend]),
-                Self::AlertmanagerRouteMatch => (&[W::Ide], A::Coding, &[D::Backend]),
+                Self::AlertmanagerRouteMatch
+                | Self::StatementImporters
+                | Self::AsyncClientMigration
+                | Self::AsyncClientMigrationWide => (&[W::Ide], A::Coding, &[D::Backend]),
                 // Unlike the other Console builds, the subject writes its own
                 // worker-compose.yaml.
                 Self::ChessEngineBuild => (

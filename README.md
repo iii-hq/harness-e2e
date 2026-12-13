@@ -238,7 +238,9 @@ what broke.
   `error` (`session_status`), and reads back what was
   sent (`session_read_back`): the root's `kind` `e2e`, title and
   `metadata.e2e_run_id` / `e2e_scenario`; each child's `kind` `e2e`,
-  `parent_session_id` and `depth`. A node session of a workflow run (its
+  `parent_session_id` and `depth`. A title the agent set itself with
+  `harness::set-description` (`metadata.title_by` is `agent`) is not held to
+  the one sent. A node session of a workflow run (its
   `metadata.workflow_run_id` is set) is held to its status and its
   `parent_session_id` only: the workflow worker starts it with `harness::send`,
   with its own kind and no depth, while `harness::spawn` stamps its parent's
@@ -333,6 +335,14 @@ run; a cold npm cache needs Registry access.
 or newer on the runner host: the subject's TypeScript application runs through
 Node type stripping, both in the public suite and in the runner-owned
 behavioral probe.
+
+`async_client_migration`, `async_client_migration_wide` and
+`statement_importers` generate their workspace on the runner host and grade it
+there with a hidden probe. They need Python 3.9 or newer and Git on that host,
+and no Docker or network. Setup proves on the host that the probe runs on the
+untouched workspace, so a probe that dies on what the session left scores the
+attempt 0 instead of excluding it. The agent's code is graded by the host's
+`python3`: compare scores from one host only.
 
 The trending-topics build needs Linux amd64, Docker, Git, Python 3, Node, and
 access to its pinned fixture. See
@@ -461,6 +471,7 @@ native scenario contracts. There is no generated catalog to keep in sync.
 | Memory strict delivery | `memory-strict` | Opt-in, in no schedule: whether memory delivers exactly the facts each question needs, as the final model request recorded them, seven cases three times each, on the `memory-strict` stack. Needs unreleased Harness, memory and context-manager builds; advisory for one cycle. |
 | Memory with tools | `memory-tools` | Opt-in, in no schedule: whether an agent that may call functions recalls what memory did not inject, and whether a fact found only in a function's output reaches a later session, four cases three times each, on the `memory` stack. Advisory. |
 | Memory gain | `memory-gain` | How much better the memory cases go with memory than without it: the cases of Memory quality and Memory learning, six precise cases and two consolidation cases, three times each, once per stack (`memory`, `memory-off`, `memory-consolidated`) and per model, on memory releases and on demand. `scripts/memory_gain.py` reports the gain per class, and for the crowding case alone. |
+| Large engineering work, for comparing agent profiles | `large-work` | Opt-in, in no schedule: three long host-only tasks, three times each: a generated Python package moved to an asynchronous storage client at 40 and at 80 modules, and importers for 16 bank statement formats. Hidden tests give partial credit per module and per bank. See [Large work](#large-work). |
 | Essential checks before merge | `pr` | Four essential checks of a candidate stack before merging a change. |
 | Published stack checks | `after-release` | Five essential checks of the published stack. |
 
@@ -1708,6 +1719,32 @@ scored runs the test's Δ reads, grouping criteria by the runs they fall short
 in and the runs that did not evaluate them, so the points a criterion left
 unevaluated cost are a change of their own and the changes add up to the
 test's Δ. All of it warns; nothing is hidden or held back.
+
+### Large work
+
+The `large-work` suite compares agent profiles with the default agent on work
+too large for one careful pass. Its goals are plain engineering tasks and name
+no profile or way of working:
+
+- `async_client_migration`: move the 40 report modules of a generated `ledger`
+  package from a synchronous to an asynchronous storage client. Each module
+  is graded against the original on three hidden datasets.
+- `async_client_migration_wide`: the same task at 80 modules.
+- `statement_importers`: implement importers for 16 bank statement formats,
+  each from its own format document, graded per bank on hidden exports.
+
+A session stopped by a limit is graded on what it left. The first comparison
+has three arms on the same stack, model and runner commit, differing by the
+profile alone: no profile, `workflow-e2e` (the Workflow kit working alone, as
+in [Workflow](#workflow)), and `workflow-runs-e2e`, which extends the kit's
+`workflow` profile and runs every goal with `runs=on models=own`, so the kit
+may start workflow runs and every node of a run uses the session's model. Read two arms side by side, test by test, with
+`harness-e2e compare A_DIR B_DIR --label-a none --label-b workflow-e2e` and
+`python3 scripts/harness_ab.py A_DIR B_DIR`.
+
+Until a `harness-e2e` release carries these tests, they run on CI only through
+an inline stack that pins `harness-e2e` with `commit:`. No model has attempted
+them yet, so their sizes and limits are provisional.
 
 ## Release Control
 
