@@ -2164,15 +2164,20 @@ profile alone:
   (`session_read_back`, above), so an attempt is not incomplete for having
   used a run.
 - A test's turn and token limits bind its root session and the sub-agents it
-  spawns. A run's node sessions are outside them: the kit's prompt sets a soft
-  budget over the whole tree (`budget_tokens`, 4,000,000 by default), and the
-  worker enforces a ceiling only on a run started with one. So compare the
-  attempts' cost, which counts the whole tree.
+  spawns. A run's node sessions are outside them: the kit's prompt sets a
+  budget over the whole tree only when the session names one (`budget_tokens`;
+  kit 0.2.4 has no default, where older kits had 4,000,000), and the worker
+  enforces a ceiling only on a run started with one. So compare the attempts'
+  cost, which counts the whole tree.
 - A test's stuck timeout (900 s for the Registry tests, 1,200 s for
   `trending_topics_build`, 1,800 s for the others) applies to both arms: a tree
   with no root turn ending and no new session or function call for that long
   is stopped as `resource_limit`. A root that waits for a run is more exposed
-  to it, so count these stops per arm.
+  to it, so count these stops per arm. With kit 0.2.4 a root that runs a long
+  command itself first looks at it after 30 minutes (10 with older kits), as
+  long as the longest stuck timeout: a command that runs past the timeout ends
+  the attempt as `resource_limit`, where the root used to stop the command at
+  10 minutes and report.
 - The kit's `workflow` profile sets `reasoning_effort: medium` for the root;
   with no profile the root runs at the provider's default. That difference is
   the profile's.
