@@ -375,8 +375,12 @@ fn session_state(evidence: &TurnLifecycleEvidence, attempt_id: &str) -> Vec<Harn
             expected.push(("/kind", Value::from(crate::wire::E2E_SESSION_KIND)));
         }
         if index == 0 {
+            // `harness::set-description` lets an agent title its own session,
+            // and the Harness records that it did: no read-back fault.
+            if text(meta, "/metadata/title_by") != Some("agent") {
+                expected.push(("/title", Value::from(session_title(&evidence.scenario))));
+            }
             expected.extend([
-                ("/title", Value::from(session_title(&evidence.scenario))),
                 ("/metadata/e2e_run_id", Value::from(attempt_id)),
                 (
                     "/metadata/e2e_scenario",
@@ -676,6 +680,33 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    #[test]
+    fn a_title_the_agent_set_is_not_a_read_back_fault() {
+        let (events, sent_turns, mut sessions) = woken();
+        let found = |sessions: &[SessionLifecycle]| {
+            details(&report((
+                events.clone(),
+                sent_turns.clone(),
+                sessions.to_vec(),
+            )))
+        };
+        let root = sessions[0].meta.as_mut().unwrap();
+        root["title"] = json!("Ledger migration");
+        let fault = [(
+            HarnessInvariant::SessionReadBack,
+            "session root reads back /title = \"Ledger migration\", not \
+             \"Harness E2E: timer_wake\""
+                .to_string(),
+        )];
+        assert_eq!(found(&sessions), fault);
+
+        // Only a title the agent set is let through.
+        sessions[0].meta.as_mut().unwrap()["metadata"]["title_by"] = json!("client");
+        assert_eq!(found(&sessions), fault);
+        sessions[0].meta.as_mut().unwrap()["metadata"]["title_by"] = json!("agent");
+        assert_eq!(found(&sessions), []);
     }
 
     #[test]

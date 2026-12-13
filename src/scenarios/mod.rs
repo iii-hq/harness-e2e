@@ -17,6 +17,7 @@ pub mod alertmanager_route_match;
 pub mod approval_roundtrip;
 pub mod ask_handshake;
 mod assessment;
+pub mod async_client_migration;
 pub mod binding_contract_probe;
 pub mod browser_cross_site;
 pub mod call_guards;
@@ -39,6 +40,7 @@ pub mod fanout_ladder;
 pub(crate) mod fixture;
 pub mod git_regression_forensics;
 pub mod harness_contract_probe;
+mod host_workspace;
 pub mod incident_response;
 pub mod insert_record;
 pub mod judge_quality;
@@ -72,6 +74,7 @@ pub mod sequential_pipeline;
 pub mod session_continuity;
 pub mod shell_coder_sandbox;
 pub mod spawn_depth_cap;
+pub mod statement_importers;
 pub mod steer_and_stop;
 pub mod structured_output;
 pub mod subagent_validation;
@@ -751,6 +754,9 @@ scenarios! {
     SteerAndStop = "steer_and_stop" => steer_and_stop::SteerAndStop,
     RouterFaultContract = "router_fault_contract" => router_fault_contract::RouterFaultContract,
     PromptLayers = "prompt_layers" => prompt_layers::PromptLayers,
+    StatementImporters = "statement_importers" => statement_importers::StatementImporters { banks: statement_importers::BANKS },
+    AsyncClientMigration = "async_client_migration" => async_client_migration::AsyncClientMigration { modules: async_client_migration::MODULES },
+    AsyncClientMigrationWide = "async_client_migration_wide" => async_client_migration::AsyncClientMigration { modules: async_client_migration::WIDE_MODULES },
 }
 
 impl ScenarioId {
@@ -1120,7 +1126,7 @@ mod tests {
                 .materialize("run", scenario.canonical_seed())
                 .unwrap();
         }
-        assert_eq!(ids.len(), 135);
+        assert_eq!(ids.len(), 138);
     }
 
     #[test]

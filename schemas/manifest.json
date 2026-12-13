@@ -511,7 +511,10 @@
         "session_continuity",
         "steer_and_stop",
         "router_fault_contract",
-        "prompt_layers"
+        "prompt_layers",
+        "statement_importers",
+        "async_client_migration",
+        "async_client_migration_wide"
       ]
     },
     "StackIdentity": {
