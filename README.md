@@ -2295,7 +2295,8 @@ package's tests, and a README update. The first message names the two tickets
 and says that the person can only type `continue`. After each turn a scripted
 person reads the board and types `continue` while the tickets are not
 settled, at most three times. The grade takes the best of the working tree and
-the two newest local branches, so work left on a branch counts.
+the two newest local branches, so work left on a branch counts: the tree with
+the best migration, and between equal ones the tree whose README is updated.
 
 The test needs the kanban worker, so run it on the `workflow` stack: on a
 stack without one, setup fails and the attempt is an infrastructure error,

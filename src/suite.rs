@@ -2525,6 +2525,9 @@ async fn execute(
                 .before_followup(context, run_id, session_id, exchange - 1)
                 .await;
         }
+        // The control's stop reached only the turn that was running: send no new one.
+        ensure_not_cancelled(control)
+            .map_err(|error| infrastructure_failure(FailurePhase::Execute, error.to_string()))?;
         context.drain_turn_completed_events();
         let request = if crate::scenarios::sends_bare(module, exchange) {
             SendRequest::bare(session_id, message)

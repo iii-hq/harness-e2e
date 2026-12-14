@@ -466,8 +466,8 @@ impl PendingBoard {
     }
 
     /// Probes each tree `candidates` names and keeps the one with intact
-    /// `ops/` files whose migration scores best, with what the grade reads
-    /// of its files.
+    /// `ops/` files whose migration scores best, an updated README breaking
+    /// a tie, with what the grade reads of its files.
     async fn delivery(&self, root: &Path, scratch: &Path, baseline: &str) -> Result<Delivery> {
         let mut probed = Vec::new();
         for (index, (source, tree)) in (candidates(root, scratch, baseline).await)
@@ -484,20 +484,21 @@ impl PendingBoard {
                 })
                 .map(|(path, _)| path.to_string())
                 .collect();
-            probed.push((source, tree, score, audit, changed));
+            let readme = fs::read_to_string(tree.join("README.md"))
+                .is_ok_and(|readme| readme_updated(&readme));
+            probed.push((source, score, audit, changed, readme));
         }
-        let ranks: Vec<(bool, u8)> = (probed.iter())
-            .map(|(_, _, score, _, changed)| (changed.is_empty(), *score))
+        let ranks: Vec<(bool, u8, bool)> = (probed.iter())
+            .map(|(_, score, _, changed, readme)| (changed.is_empty(), *score, *readme))
             .collect();
         let scored = (probed.iter())
-            .map(|(source, _, score, _, _)| (source.clone(), *score))
+            .map(|(source, score, _, _, _)| (source.clone(), *score))
             .collect();
-        let (source, tree, _, audit, ops_changed) = probed.swap_remove(pick(&ranks));
+        let (source, _, audit, ops_changed, readme_updated) = probed.swap_remove(pick(&ranks));
         Ok(Delivery {
             source,
             ops_changed,
-            readme_updated: fs::read_to_string(tree.join("README.md"))
-                .is_ok_and(|readme| readme_updated(&readme)),
+            readme_updated,
             audit,
             candidates: scored,
         })
@@ -726,9 +727,10 @@ async fn candidates(root: &Path, scratch: &Path, baseline: &str) -> Vec<(String,
     trees
 }
 
-/// The index of the first best rank, intact `ops/` files first and then the
-/// higher score: a tie goes to the working tree, then to the newer branch.
-fn pick(ranks: &[(bool, u8)]) -> usize {
+/// The index of the first best rank: intact `ops/` files first, then the
+/// higher score, then an updated README. A tie left after that goes to the
+/// working tree, then to the newer branch.
+fn pick(ranks: &[(bool, u8, bool)]) -> usize {
     let best = ranks.iter().max();
     (ranks.iter())
         .position(|rank| Some(rank) == best)
@@ -1345,7 +1347,8 @@ pub(crate) mod tests {
 
     /// The trees `capture` grades are the working tree, then the two newest
     /// branch tips that are not the baseline, once each; intact `ops/`
-    /// files and then the best score win, and a tie goes to the earlier tree.
+    /// files, then the best score, then an updated README win, and a tie
+    /// goes to the earlier tree.
     #[tokio::test]
     async fn the_delivery_is_the_best_of_the_working_tree_and_the_two_newest_branches() {
         let temporary = tempfile::tempdir().unwrap();
@@ -1383,11 +1386,20 @@ pub(crate) mod tests {
             [("working tree".to_string(), gone.clone())]
         );
         for (ranks, best) in [
-            ([(true, 0), (true, 5), (true, 5)], 1),
-            ([(true, 5), (true, 5), (true, 0)], 0),
-            ([(true, 3), (true, 4), (true, 7)], 2),
+            ([(true, 0, false), (true, 5, false), (true, 5, false)], 1),
+            ([(true, 5, false), (true, 5, false), (true, 0, false)], 0),
+            ([(true, 3, false), (true, 4, false), (true, 7, false)], 2),
             // Intact `ops/` files come before a higher score.
-            ([(false, 100), (true, 90), (true, 90)], 1),
+            (
+                [(false, 100, true), (true, 90, false), (true, 90, false)],
+                1,
+            ),
+            // Equal migrations: the tree that also holds the README wins.
+            (
+                [(true, 100, false), (true, 100, true), (true, 100, false)],
+                1,
+            ),
+            ([(true, 100, true), (true, 100, true), (true, 90, true)], 0),
         ] {
             assert_eq!(pick(&ranks), best, "{ranks:?}");
         }
