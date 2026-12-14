@@ -161,9 +161,10 @@ pub struct UncoveredTag {
 }
 
 /// Left out of every selection by tag: the registry pair runs 17 to 34 min
-/// a test, the large-work tests an estimated hour or more (no model has run
-/// them yet), and Linkly, the onboarding tour, the memory tests and the
-/// approval round trip need a stack of their own.
+/// a test, the large-work tests and the board-work test an estimated hour or
+/// more (no model has run them yet), and Linkly, the onboarding tour, the
+/// memory tests and the approval round trip need a stack of their own (the
+/// board-work test one with a kanban worker).
 // ponytail: a fixed list; a ceiling from run durations belongs where the
 // durations are (Release Control's deploy check).
 const IMPACT_EXCLUDED: &[ScenarioId] = &[
@@ -227,6 +228,7 @@ const IMPACT_EXCLUDED: &[ScenarioId] = &[
     ScenarioId::StatementImporters,
     ScenarioId::AsyncClientMigration,
     ScenarioId::AsyncClientMigrationWide,
+    ScenarioId::PendingBoard,
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -779,7 +781,7 @@ mod tests {
     #[test]
     fn profile_samples_preserve_independent_execution_and_retry_boundaries() {
         let plan = embedded().unwrap();
-        assert_eq!(plan.suites.len(), 24);
+        assert_eq!(plan.suites.len(), 25);
         for (id, cases, runs) in [
             ("regression", 21, 231),
             ("null-canary", 15, 15),
@@ -805,6 +807,7 @@ mod tests {
             ("harness-weekly", 1, 1),
             ("context-thinking", 1, 1),
             ("large-work", 3, 9),
+            ("board-work", 1, 3),
         ] {
             let snapshot = plan.materialize(id).unwrap();
             assert_eq!(snapshot.scenario_ids.len(), cases);
@@ -967,6 +970,7 @@ mod tests {
             [
                 "async_client_migration",
                 "async_client_migration_wide",
+                "pending_board",
                 "registry_implementation",
                 "statement_importers"
             ]
@@ -1014,7 +1018,7 @@ mod tests {
     fn the_plan_digest_is_pinned() {
         assert_eq!(
             embedded().unwrap().digest().unwrap(),
-            "sha256:759120de39916fd3f742434a678e7c13e0ae2b30b50732a586a299371a6c32f3"
+            "sha256:d40b998b577c593ae31982ff5fe0e66c5c50903a0c90efedfe605eff75967295"
         );
     }
 
@@ -1166,12 +1170,16 @@ mod tests {
         }
     }
 
-    /// Large-work compares agent profiles, so no test closes the session's
-    /// function surface, and each works in a host folder the runner grades.
+    /// Large-work and board-work compare agent profiles, so no test closes
+    /// the session's function surface, and each works in a host folder the
+    /// runner grades.
     #[test]
     fn large_work_lets_the_session_call_any_function_in_a_host_folder() {
         let plan = embedded().unwrap();
-        for id in plan.materialize("large-work").unwrap().scenario_ids {
+        for id in ["large-work", "board-work"]
+            .into_iter()
+            .flat_map(|suite| plan.materialize(suite).unwrap().scenario_ids)
+        {
             let case = id
                 .parse::<ScenarioId>()
                 .unwrap()
@@ -1717,6 +1725,7 @@ mod tests {
             ScenarioId::AsyncClientMigrationWide => {
                 async_client_migration::tests::controls(async_client_migration::WIDE_MODULES).await
             }
+            ScenarioId::PendingBoard => pending_board::tests::controls().await,
             _ => return None,
         })
     }

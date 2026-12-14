@@ -213,7 +213,8 @@ impl ScenarioId {
                 Self::AlertmanagerRouteMatch
                 | Self::StatementImporters
                 | Self::AsyncClientMigration
-                | Self::AsyncClientMigrationWide => (&[W::Ide], A::Coding, &[D::Backend]),
+                | Self::AsyncClientMigrationWide
+                | Self::PendingBoard => (&[W::Ide], A::Coding, &[D::Backend]),
                 // Unlike the other Console builds, the subject writes its own
                 // worker-compose.yaml.
                 Self::ChessEngineBuild => (

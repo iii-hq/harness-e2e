@@ -2422,6 +2422,10 @@ fn preflight_failure(failure: crate::prompt_surface::PreflightFailure) -> RunFai
     run_failure
 }
 
+/// The most follow-ups one run takes from `Scenario::next_followup`, so a
+/// scenario that never answers `None` still ends.
+const MAX_HOOK_FOLLOWUPS: usize = 16;
+
 async fn execute(
     context: &E2eContext,
     request: ExecutionRequest<'_>,
@@ -2484,12 +2488,38 @@ async fn execute(
         .await
         .map_err(|error| infrastructure_failure(FailurePhase::Execute, error.to_string()))?;
     context.count_entry_events(session_id);
-    let mut messages = vec![spec.prompt.clone()];
+    let mut messages = vec![module
+        .opening_message(run_id)
+        .unwrap_or_else(|| spec.prompt.clone())];
     messages.extend(module.dialogue_followups(run_id));
-    let scripted_dialogue = messages.len() > 1;
+    let scripted_dialogue =
+        messages.len() > 1 || module.execution_kind() == ScenarioExecutionKind::ScriptedDialogue;
+    let mut messages = messages.into_iter();
+    let mut hook_followups = 0;
     let mut metrics = None;
     let mut sent_turn_ids = Vec::new();
-    for (exchange, message) in messages.into_iter().enumerate() {
+    for exchange in 0.. {
+        let message = match messages.next() {
+            Some(message) => message,
+            None if hook_followups == MAX_HOOK_FOLLOWUPS => {
+                tracing::warn!(
+                    session_id,
+                    scenario = spec.id,
+                    "the scenario's follow-ups reached their ceiling of {MAX_HOOK_FOLLOWUPS}"
+                );
+                break;
+            }
+            None => match module
+                .next_followup(context, run_id, session_id, hook_followups)
+                .await
+            {
+                None => break,
+                Some(message) => {
+                    hook_followups += 1;
+                    message
+                }
+            },
+        };
         if exchange > 0 {
             module
                 .before_followup(context, run_id, session_id, exchange - 1)

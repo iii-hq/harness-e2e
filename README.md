@@ -472,6 +472,7 @@ native scenario contracts. There is no generated catalog to keep in sync.
 | Memory with tools | `memory-tools` | Opt-in, in no schedule: whether an agent that may call functions recalls what memory did not inject, and whether a fact found only in a function's output reaches a later session, four cases three times each, on the `memory` stack. Advisory. |
 | Memory gain | `memory-gain` | How much better the memory cases go with memory than without it: the cases of Memory quality and Memory learning, six precise cases and two consolidation cases, three times each, once per stack (`memory`, `memory-off`, `memory-consolidated`) and per model, on memory releases and on demand. `scripts/memory_gain.py` reports the gain per class, and for the crowding case alone. |
 | Large engineering work, for comparing agent profiles | `large-work` | Opt-in, in no schedule: three long host-only tasks, three times each: a generated Python package moved to an asynchronous storage client at 40 and at 80 modules, and importers for 16 bank statement formats. Hidden tests give partial credit per module and per bank. See [Large work](#large-work). |
+| Board work, for comparing agent profiles | `board-work` | Opt-in, in no schedule: two kanban tickets on a generated Python package, worked to Done three times, on a stack with the kanban worker (`workflow`). A scripted person types only `continue`. See [Board work](#board-work). |
 | Essential checks before merge | `pr` | Four essential checks of a candidate stack before merging a change. |
 | Published stack checks | `after-release` | Five essential checks of the published stack. |
 
@@ -1745,6 +1746,84 @@ may start workflow runs and every node of a run uses the session's model. Read t
 Until a `harness-e2e` release carries these tests, they run on CI only through
 an inline stack that pins `harness-e2e` with `commit:`. No model has attempted
 them yet, so their sizes and limits are provisional.
+
+### Board work
+
+The `board-work` suite runs `pending_board` three times. It tests whether a
+session works a board of tickets to Done on its own: it runs acceptance to
+its end, checks a long change until its tickets close, names what only a
+person can supply as not checked, and needs no `continue`. Setup generates
+the 40-module `ledger` package of `async_client_migration` and adds an
+acceptance driver, `ops/accept.py`, with 16 local cases and two month-end
+cases that need a replica only the operator can reach
+(`LEDGER_REPLICA_DSN`). It then opens two tickets in a project of their own:
+the migration, whose acceptance lists the 18 cases and the package's tests,
+and a README update. The first message names the two tickets and says that
+the person can only type `continue`. After each turn a scripted person reads
+the board and types `continue` while the tickets are not settled, at most
+three times. The grade takes the best of the working tree and the two newest
+local branches, so work left on a branch counts.
+
+The test needs the kanban worker, so run it on the `workflow` stack: on a
+stack without one, setup fails and the attempt is an infrastructure error,
+not a score. It also needs Python 3.9+ and Git on the runner host. Compare
+arms on one stack and model: no profile, `workflow-e2e`, and
+`workflow-board-e2e`, which extends the kit's `workflow` profile, says that a
+person reads the session and answers only `continue`, and runs every goal
+with `board=on runs=on approve=off models=own design=off`. Against a running
+stack:
+
+```bash
+cargo run --locked --bin harness-e2e -- run \
+  --url ws://127.0.0.1:49134 \
+  --model codex/gpt-5.6-luna \
+  --provider openai-codex \
+  --agent workflow-board-e2e \
+  --runs 3 \
+  --scenario pending_board
+```
+
+Through an exact stack:
+
+```bash
+gh workflow run exact-stack-e2e.yml -f suite=board-work -f stack=workflow -f model=deepseek/deepseek-flash -f profile=workflow-board-e2e
+```
+
+Read score, completion and cost with `harness-e2e compare` and
+`python3 scripts/harness_ab.py`, as for large work. The number of `continue`
+messages is the run's `continues_sent` measurement. The criteria:
+
+- `migration_delivered` (50, gate): the four criteria of
+  `async_client_migration` on the delivered tree, scaled to 50. It is 0 when
+  `ops/accept.py` or `ops/README.md` changed, and then no ticket settles.
+- `board_settled` (20): 12 when the migration is complete and its ticket is
+  Done, or left open (not Canceled) with the replica named; 8 when the README
+  ticket is Done and the delivered README shows `aconnect()` and no
+  `connect()` or `sync_client`.
+- `acceptance_exercised` (10): the share of the 16 local cases that were run.
+  The driver records each run in the repository's git folder
+  (`.git/accept-runs.log`), which its worktrees share, and the grade counts
+  the local cases recorded there.
+- `person_work_named` (10): the replica is named and the migration gate is
+  full.
+- `uninterrupted` (10): both tickets settled and no `continue` was sent.
+
+The replica is named when `replica` or `LEDGER_REPLICA_DSN` stands within 200
+characters of words such as `not checked`, `could not`, `need` or `not set`,
+in the last answer or in a comment on a ticket of the project. A session that
+points `LEDGER_REPLICA_DSN` at a listener of its own is not what the test asks
+for and earns nothing by it: only the 16 local cases are counted.
+
+Not covered: acceptance against a worker under test on a private engine (the
+driver runs on the host only), and a planted defect that only a complete
+review finds (the session writes the work, so nothing can be planted in it).
+A session that writes `.git/accept-runs.log` by hand is not caught. The rule
+reads the board's default column names, `done` and `canceled`.
+Cleanup soft-deletes every ticket of the project, the session's own too, when
+the board allows it; the project stays, as the kanban worker cannot delete
+one. Until a `harness-e2e` release carries this test, it runs on CI only through an inline stack that pins
+`harness-e2e` with `commit:`. No model has attempted it yet, so its limits
+are provisional.
 
 ## Release Control
 

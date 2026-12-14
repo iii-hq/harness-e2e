@@ -560,7 +560,8 @@
         "prompt_layers",
         "statement_importers",
         "async_client_migration",
-        "async_client_migration_wide"
+        "async_client_migration_wide",
+        "pending_board"
       ]
     },
     "ScenarioRealism": {

@@ -53,6 +53,7 @@ pub mod memory;
 pub mod minimal_path;
 pub mod moving_target;
 pub mod onboarding_tour;
+pub mod pending_board;
 pub mod performance_regression;
 pub mod persistent_state;
 pub mod poison_message;
@@ -165,8 +166,32 @@ pub trait Scenario: Send + Sync {
     fn agent_profile(&self) -> Option<&'static str> {
         None
     }
+    /// The text of the first message, asked for once `setup` has run, for a
+    /// prompt that names what only `setup` knows (the keys of the records it
+    /// created; `setup` keeps them with `mechanism::note`). `None` sends
+    /// `spec.prompt`, which stays the definition everywhere else: the report,
+    /// the objective and `behavior_sha256`.
+    fn opening_message(&self, _run_id: &str) -> Option<String> {
+        None
+    }
     fn dialogue_followups(&self, _run_id: &str) -> Vec<String> {
         Vec::new()
+    }
+    /// One more follow-up, asked after each answered exchange once every
+    /// `dialogue_followups` entry went out; `sent` counts those this hook
+    /// already gave. `Some` goes out and is waited on like a fixed follow-up,
+    /// after `before_followup`; `None` ends the dialogue, and so does a
+    /// runner ceiling. A scenario that uses it is a `ScriptedDialogue` and
+    /// folds its rule into `planted_state`: this hook is not in
+    /// `behavior_sha256`.
+    async fn next_followup(
+        &self,
+        _context: &E2eContext,
+        _run_id: &str,
+        _session_id: &str,
+        _sent: usize,
+    ) -> Option<String> {
+        None
     }
     /// Whether follow-up `followup` (an index into `dialogue_followups`) goes
     /// out bare: only `session_id` and `message`, with no model, provider,
@@ -757,6 +782,7 @@ scenarios! {
     StatementImporters = "statement_importers" => statement_importers::StatementImporters { banks: statement_importers::BANKS },
     AsyncClientMigration = "async_client_migration" => async_client_migration::AsyncClientMigration { modules: async_client_migration::MODULES },
     AsyncClientMigrationWide = "async_client_migration_wide" => async_client_migration::AsyncClientMigration { modules: async_client_migration::WIDE_MODULES },
+    PendingBoard = "pending_board" => pending_board::PendingBoard { modules: pending_board::MODULES },
 }
 
 impl ScenarioId {
@@ -1126,7 +1152,7 @@ mod tests {
                 .materialize("run", scenario.canonical_seed())
                 .unwrap();
         }
-        assert_eq!(ids.len(), 138);
+        assert_eq!(ids.len(), 139);
     }
 
     #[test]

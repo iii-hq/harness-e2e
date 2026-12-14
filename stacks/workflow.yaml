@@ -1,5 +1,6 @@
 # Select suite=workflow (application builds and changes) and
 # profile=workflow-e2e, to run them with the Workflow kit.
+# Suite board-work needs this stack's kanban worker (profile workflow-board-e2e).
 #
 # The profile needs iii/workflow 0.2.0 or later: from that version the kit does
 # a goal itself and, told that nobody can answer, offers no run. To measure a
