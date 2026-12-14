@@ -162,9 +162,9 @@ pub struct UncoveredTag {
 
 /// Left out of every selection by tag: the registry pair runs 17 to 34 min
 /// a test, the large-work tests and `pending_board` an estimated hour or
-/// more, the Registry plan, the Git forensics, the Todo Worker and the trend
-/// blog may spend 600,000 to 800,000 tokens a run and are scheduled only to
-/// compare agent profiles, and Linkly, the onboarding tour, the memory tests
+/// more, the Registry plan, the Git forensics and the trend blog may spend
+/// 600,000 to 800,000 tokens a run and are scheduled only to compare agent
+/// profiles, and Linkly, the onboarding tour, the memory tests
 /// and the approval round trip need a stack of their own (`pending_board` one
 /// with a kanban worker).
 // ponytail: a fixed list; a ceiling from run durations belongs where the
@@ -175,7 +175,6 @@ const IMPACT_EXCLUDED: &[ScenarioId] = &[
     ScenarioId::RegistryVerification,
     ScenarioId::RegistryPlanning,
     ScenarioId::GitRegressionForensics,
-    ScenarioId::TodoWorkerSimple,
     ScenarioId::TrendBlog,
     ScenarioId::LinklyTutorial,
     ScenarioId::OnboardingTour,
@@ -798,7 +797,7 @@ mod tests {
             ("model-and-workers", 2, 6),
             ("context-capacity", 4, 4),
             ("deepwork", 3, 3),
-            ("workflow", 16, 16),
+            ("workflow", 15, 15),
             ("linkly", 1, 1),
             ("onboarding", 1, 1),
             ("pr", 4, 4),
@@ -1024,7 +1023,7 @@ mod tests {
     fn the_plan_digest_is_pinned() {
         assert_eq!(
             embedded().unwrap().digest().unwrap(),
-            "sha256:73c4f7bdade3e9c093400ededc68a6f6069f31863c0e9d5c1002c128feb8825c"
+            "sha256:784e41e605dd07931c57c37bff78467020973a6cd1947a3562b01efed1c07659"
         );
     }
 
@@ -1240,7 +1239,6 @@ mod tests {
                 "registry_planning",
                 // Medium.
                 "shell_coder_sandbox",
-                "todo_worker_simple",
                 "trend_blog",
                 "trending_topics_build",
                 "registry_verification",
@@ -1605,12 +1603,6 @@ mod tests {
             "capture reads the clone, the probe trace and the report the session left in its \
              host workspace; the scenario's unit tests check the report contract and its \
              evidence offline; no CI control",
-            &[],
-        ),
-        (
-            ScenarioId::TodoWorkerSimple,
-            "capture probes the Todo Worker the session started under Compose; the scenario's \
-             unit tests turn each probe's gate red offline; no CI control",
             &[],
         ),
         (

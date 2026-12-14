@@ -460,7 +460,7 @@ native scenario contracts. There is no generated catalog to keep in sync.
 | Context capacity (compaction) | `context-capacity` | Kanban chapters 1, 4 and 7 and context pressure, on the `context-capacity` stack. |
 | Human approval of agent calls | `approvals` | One approved and one denied call through the approval gate, on the `approvals` stack. |
 | Application builds with Deepwork | `deepwork` | The existing chess, form-flow and state-machine builds, on the `deepwork` stack with the `deepwork-e2e` profile. |
-| A ladder from simple to complex tasks, for comparing agent profiles | `workflow` | Sixteen tests once each, in four tiers from a question the message alone answers to two kanban tickets worked to Done, on the `workflow` stack with no profile and with the `workflow-e2e` profile. Tests that hold the session to a fixed list of functions are left out. See [Workflow](#workflow). |
+| A ladder from simple to complex tasks, for comparing agent profiles | `workflow` | Fifteen tests once each, in four tiers from a question the message alone answers to two kanban tickets worked to Done, on the `workflow` stack with no profile and with the `workflow-e2e` profile. Tests that hold the session to a fixed list of functions are left out. See [Workflow](#workflow). |
 | Build Linkly from the tutorial | `linkly` | The Linkly agentic tutorial alone, on the `linkly` stack. |
 | Complete the onboarding tour | `onboarding` | The onboarding tour a new user takes, alone, on the `onboarding` stack. |
 | Memory quality | `memory` | What the memory worker injects into a live session, twenty-three cases three times each, on the `memory` stack. |
@@ -2140,7 +2140,7 @@ interactive language choice are rejected before boot.
 
 The `workflow` suite is a ladder of tasks, from simple to complex, for
 comparing an agent profile with the default agent: where a profile helps, and
-where it only adds cost. It runs 16 tests once each, in the order of the table,
+where it only adds cost. It runs 15 tests once each, in the order of the table,
 on the `workflow` stack. In Release Control, select suite **workflow**, stack
 **workflow**, and agent profile **workflow-e2e**, the Workflow kit working
 alone (below); for the default agent, leave the profile out. Run it with no
@@ -2154,7 +2154,6 @@ test by test.
 | 2. Research and plan | `git_regression_forensics` | The first bad commit of an offline Git history, found with the given probe and `git bisect`, in a report with evidence. | It left the procedure the prompt dictates, or a call failed: 10 points need no failed call. |
 | | `registry_planning` | A plan for version comparison in the pinned Registry, with evidence, changing nothing. | The plan leaves out contract terms, source paths, ordered steps or tests with an expected result. The checks match phrases and paths; they do not judge whether the plan would work. |
 | 3. Medium | `shell_coder_sandbox` | A failing Python module repaired with the `coder` and `shell` calls the prompt names, in its order, until the tests pass. | It edited through other tools, or edited before it read the files and ran the failing tests. |
-| | `todo_worker_simple` | A Todo Worker declared in `worker-compose.yaml`, started with Compose and tested; an independent probe then checks its four functions. | The Worker does not start, or its functions break the contract. |
 | | `trend_blog` | A static blog, its RSS feed and a manifest for the top three topics of a frozen feed, quoting each source word for word. | A quote, link, amount or date was invented, or a file is missing. |
 | | `trending_topics_build` | A website built from a written spec and pushed to a build branch; the runner rebuilds it on two feeds. | The delivered site fails the runner's acceptance check. |
 | | `registry_verification` | An independent tester's check of 23 behaviours of a fixed Registry delivery, with evidence, fixing nothing. | It missed planted failures, reported a working behaviour as failing, or left behaviours unchecked. |
@@ -2187,7 +2186,9 @@ kit's work. `research_pipeline`, `typescript_chat_service`,
 `performance_regression` and `engineering_endurance_ladder`, for the same
 reason: each holds the session to a fixed list of functions.
 `async_client_migration` stays in `large-work` only: `pending_board` carries
-the same 40-module migration.
+the same 40-module migration. `todo_worker_simple`'s setup needs
+`worker::status`, which the `workflow` stack does not have, so it ended as an
+infrastructure error in both arms of the first round.
 
 Through an exact stack, one dispatch per arm:
 
@@ -2232,22 +2233,53 @@ also run in other suites, with no profile. Changing this list was a plan edit,
 which starts a new cohort for every suite (see [Test plans](#test-plans)), so
 compare rounds from before it test by test.
 
-No rung is known to make the default agent fail on a strong model. The scores
-recorded so far: on the seven builds this suite ran before the ladder
+No rung is known to make the default agent fail on a strong model, and the
+first round below agrees: its lowest score with no profile was 80. The scores
+recorded before it: on the seven builds this suite ran before the ladder
 (`trending_topics_build`, `registry_verification`, `registry_implementation`,
 `alertmanager_route_match`, `chess_engine_build`, `form_flow_build` and
 `state_machine_canvas_build`), with kit 0.2.4 on
 `deepseek/deepseek-flash`, 97.9 for the default agent against 96.2 under
 `workflow-e2e`, over 63 attempts each; `statement_importers` 100 in both arms
 on `deepseek/deepseek-flash`, in `large-work`; `pending_board` 100 in one
-session per arm on Sonnet 5.5. Nothing has run for the other added tests
-under a profile. The suite has not run as a ladder on any model, so time and
-cost per execution will come from its first round.
+session per arm on Sonnet 5.5.
+
+First round. On 2026-12-14 the ladder ran on `deepseek/deepseek-flash` with
+kit `iii/workflow@0.2.5`, one attempt per test and arm. That shows that the
+ladder runs and what it costs; it ranks nothing. Minutes are session minutes.
+
+| Test | Score, no profile | Score, `workflow-e2e` | Minutes, no profile | Minutes, `workflow-e2e` | US$, no profile | US$, `workflow-e2e` |
+| --- | --- | --- | --- | --- | --- | --- |
+| `plain_answer` | 100 | 100 | 0.0 | 0.0 | 0.00 | 0.01 |
+| `minimal_path` | 80 | 40 | 0.1 | 0.1 | 0.00 | 0.00 |
+| `git_regression_forensics` | 80 | 100 | 0.3 | 0.6 | 0.01 | 0.01 |
+| `registry_planning` | 90 | 90 | 3.5 | 4.8 | 0.11 | 0.15 |
+| `shell_coder_sandbox` | 100 | 100 | 0.3 | 0.5 | 0.01 | 0.01 |
+| `trend_blog` | 100 | 100 | 0.2 | 0.6 | 0.01 | 0.01 |
+| `trending_topics_build` | 100 | 100 | 6.8 | 4.0 | 0.03 | 0.04 |
+| `registry_verification` | 100 | 100 | 10.6 | 10.1 | 0.15 | 0.18 |
+| `registry_implementation` | 96 | 100 | 25.2 | 25.1 | 0.27 | 0.42 |
+| `alertmanager_route_match` | 100 | 100 | 3.9 | 10.2 | 0.09 | 0.21 |
+| `chess_engine_build` | 100 | 100 | 3.0 | 5.3 | 0.08 | 0.15 |
+| `form_flow_build` | 100 | 90 | 2.8 | 5.1 | 0.09 | 0.14 |
+| `state_machine_canvas_build` | 100 | 100 | 2.7 | 6.2 | 0.10 | 0.18 |
+| `statement_importers` | 100 | 100 | 1.9 | 3.0 | 0.06 | 0.08 |
+| `pending_board` | 100 | 100 | 2.9 | 18.4 | 0.09 | 0.68 |
+
+- One execution cost US$1.08 with no profile and US$2.29 under
+  `workflow-e2e`, for 64 and 94 session minutes.
+- `plain_answer` was answered with no function call in both arms.
+- `minimal_path` scored 80 with no profile and 40 under `workflow-e2e`. With
+  no profile the session took three turns, so it lost the two turn criteria.
+  Under the profile it took four turns and made two task calls where one is
+  wanted, so it also lost both call criteria and `zero_friction`.
+- Under `workflow-e2e`, `pending_board` loaded the kit's run program and ran
+  11 sessions. It got the same score at about seven times the cost.
 
 Limits that may bind a profile were not changed: `minimal_path` allows 80,000
-total tokens, and `registry_planning`, `git_regression_forensics` and
-`todo_worker_simple` 600,000 each. Whether a profile's own prompt reaches them
-before the work does is not measured.
+total tokens, and `registry_planning` and `git_regression_forensics` 600,000
+each. Whether a profile's own prompt reaches them before the work does is not
+measured.
 
 #### `pending_board`
 
