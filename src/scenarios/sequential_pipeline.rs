@@ -417,6 +417,74 @@ mod tests {
             .unwrap();
     }
 
+    #[tokio::test]
+    async fn a_todo_call_beside_the_six_stage_calls_keeps_the_exact_sequence() {
+        let scope = scope("control");
+        let expected = expected_results();
+        let stages = [
+            ("state::get", STAGE_INGEST, None),
+            ("state::set", RESULT_INGEST, Some(&expected[0].1)),
+            ("state::get", STAGE_REFINE, None),
+            ("state::set", RESULT_REFINE, Some(&expected[1].1)),
+            ("state::get", STAGE_PUBLISH, None),
+            ("state::set", PIPELINE_RECEIPT, Some(&expected[2].1)),
+        ];
+        let mut messages = vec![
+            json!({"message": {"role": "assistant", "content": [
+                {"type": "function_call", "id": "todo", "function_id": "harness::todo",
+                 "arguments": {"items": [{"label": "ingest", "status": "in_progress"}]}}]}}),
+            json!({"message": {"role": "function_result", "function_call_id": "todo",
+                               "function_id": "harness::todo", "is_error": false}}),
+        ];
+        for (index, (function, key, value)) in stages.into_iter().enumerate() {
+            let id = format!("c{index}");
+            let mut payload = json!({"scope": scope, "key": key});
+            if let Some(value) = value {
+                payload["value"] = value.clone();
+            }
+            messages.push(json!({"message": {"role": "assistant", "content": [
+                {"type": "function_call", "id": id, "function_id": "agent_trigger",
+                 "arguments": {"function": function, "payload": payload}}]}}));
+            messages.push(
+                json!({"message": {"role": "function_result", "function_call_id": id,
+                                   "function_id": function, "is_error": false}}),
+            );
+        }
+        let results: serde_json::Map<String, Value> = expected
+            .iter()
+            .map(|(key, value)| (key.to_string(), value.clone()))
+            .collect();
+        let observation = ScenarioObservation::for_test(
+            crate::scenarios::ScenarioId::SequentialPipeline,
+            "control",
+            json!({ "messages": messages }),
+            RECEIPT_TOKEN,
+            vec![CapturedDeliverable {
+                id: DELIVERABLE_ID.to_string(),
+                kind: "state_record".to_string(),
+                content: json!({ "results": results }).into(),
+                invariants: Vec::new(),
+                provenance: Vec::new(),
+            }],
+        );
+        let context = E2eContext::from_client(iii_sdk::IIIClient::new("ws://127.0.0.1:1"));
+        let evaluation = SequentialPipeline
+            .evaluate(&context, &observation, "control")
+            .await
+            .unwrap();
+        let chain = evaluation
+            .awards
+            .iter()
+            .find(|award| award.id == "exact_chain")
+            .unwrap();
+        assert!(
+            chain.reason.contains("exact_call_sequence=true"),
+            "{}",
+            chain.reason
+        );
+        assert_eq!(chain.awarded, Some(35));
+    }
+
     #[test]
     fn sequence_tokens_ignore_punctuation_and_catch_invented_tokens() {
         assert_eq!(

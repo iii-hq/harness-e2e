@@ -230,17 +230,25 @@ pub(super) fn gates(run: &Run<'_>) -> Vec<Broken> {
 
     let allowed = strings(run.probe("allowed"));
     if !allowed.is_empty() {
-        let line = format!(
-            "Your dispatch policy allows ONLY these functions: {}.",
-            allowed.join(", ")
-        );
+        // A harness that offers harness::todo lists it among the allowed ids, byte-sorted as the harness sorts.
+        let mut with_todo = allowed.clone();
+        with_todo.push("harness::todo");
+        with_todo.sort_unstable();
+        with_todo.dedup();
+        let [line, todo_line] = [&allowed, &with_todo].map(|ids| {
+            format!(
+                "Your dispatch policy allows ONLY these functions: {}.",
+                ids.join(", ")
+            )
+        });
         let aids: Vec<&str> = customs(run.transcript, "runtime_context")
             .filter_map(|entry| text(entry, "/custom/data/aid"))
             .collect();
         if aids.is_empty()
-            || !aids
-                .iter()
-                .all(|aid| aid.lines().any(|l| l.starts_with(&line)))
+            || !aids.iter().all(|aid| {
+                aid.lines()
+                    .any(|l| l.starts_with(&line) || l.starts_with(&todo_line))
+            })
         {
             broken.push((
                 "dispatch_policy_aid",
@@ -369,6 +377,23 @@ mod tests {
         let log =
             json!([{"function_id": "e2etest::profile_v2_x", "arguments": {"profile_key": "k"}}]);
 
+        assert_eq!(gates_of(recovered(), &probes(log)), Vec::<String>::new());
+    }
+
+    #[test]
+    fn the_policy_aid_may_list_harness_todo_in_sorted_position() {
+        let log =
+            json!([{"function_id": "e2etest::profile_v2_x", "arguments": {"profile_key": "k"}}]);
+        let mut entries = recovered();
+        entries[0]["custom"]["data"]["aid"] = json!(
+            "Your dispatch policy allows ONLY these functions: e2etest::profile_v2_x, \
+             e2etest::schedule_v2_x, engine::functions::list, harness::todo. Deny-listed on top: x."
+        );
+        assert_eq!(
+            gates_of(entries, &probes(log.clone())),
+            Vec::<String>::new()
+        );
+        // The aid of a harness without the tool still passes.
         assert_eq!(gates_of(recovered(), &probes(log)), Vec::<String>::new());
     }
 
