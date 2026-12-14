@@ -56,6 +56,7 @@ pub mod onboarding_tour;
 pub mod pending_board;
 pub mod performance_regression;
 pub mod persistent_state;
+pub mod plain_answer;
 pub mod poison_message;
 pub mod policy_bound_action;
 pub(crate) mod probe;
@@ -783,6 +784,7 @@ scenarios! {
     AsyncClientMigration = "async_client_migration" => async_client_migration::AsyncClientMigration { modules: async_client_migration::MODULES },
     AsyncClientMigrationWide = "async_client_migration_wide" => async_client_migration::AsyncClientMigration { modules: async_client_migration::WIDE_MODULES },
     PendingBoard = "pending_board" => pending_board::PendingBoard { modules: pending_board::MODULES },
+    PlainAnswer = "plain_answer" => plain_answer::PlainAnswer,
 }
 
 impl ScenarioId {
@@ -1152,7 +1154,7 @@ mod tests {
                 .materialize("run", scenario.canonical_seed())
                 .unwrap();
         }
-        assert_eq!(ids.len(), 139);
+        assert_eq!(ids.len(), 140);
     }
 
     #[test]

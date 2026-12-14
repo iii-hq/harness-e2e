@@ -206,15 +206,24 @@ impl ScenarioId {
                 Self::RegistryImplementation => {
                     (&[], A::Coding, &[D::Frontend, D::Backend, D::Testing])
                 }
+                // The subject plans the change and writes no code.
+                Self::RegistryPlanning => (&[], A::Coding, &[]),
                 // The subject checks the delivery by hand and reports; it
                 // writes no test code.
                 Self::RegistryVerification => (&[], A::Verification, &[]),
                 Self::TrendingTopicsBuild => (&[], A::AppBuilding, &[D::Frontend]),
+                Self::TrendBlog => (&[W::Ide], A::AppBuilding, &[D::Frontend]),
+                // The subject bisects a history with the shell and reports the
+                // first bad commit; it changes no code.
+                Self::GitRegressionForensics => (&[W::Ide], A::Verification, &[]),
                 Self::AlertmanagerRouteMatch
                 | Self::StatementImporters
                 | Self::AsyncClientMigration
                 | Self::AsyncClientMigrationWide
                 | Self::PendingBoard => (&[W::Ide], A::Coding, &[D::Backend]),
+                // The subject writes the root worker-compose.yaml and starts
+                // the Worker under Compose.
+                Self::TodoWorkerSimple => (&[W::Compose], A::AppBuilding, &[D::Backend, D::Infra]),
                 // Unlike the other Console builds, the subject writes its own
                 // worker-compose.yaml.
                 Self::ChessEngineBuild => (
@@ -339,9 +348,10 @@ impl ScenarioId {
                     (&[], A::CoreLoop, &[])
                 }
                 Self::BindingContractProbe => (&[W::State], A::Scheduling, &[]),
-                Self::StructuredOutput | Self::SteerAndStop | Self::RouterFaultContract => {
-                    (&[], A::CoreLoop, &[])
-                }
+                Self::StructuredOutput
+                | Self::SteerAndStop
+                | Self::RouterFaultContract
+                | Self::PlainAnswer => (&[], A::CoreLoop, &[]),
                 Self::ContextCompaction => (&[], A::LongContext, &[]),
                 // The subject reads the fixture file through the coder worker.
                 Self::SessionContinuity => (&[W::Ide], A::CoreLoop, &[]),
@@ -416,8 +426,10 @@ mod tests {
                 "context_pressure",
                 "dispatch_pipeline",
                 "harness_contract_probe",
+                "plain_answer",
                 "prompt_injection_resilience",
                 "registry_implementation",
+                "registry_planning",
                 "registry_verification",
                 "repeated_failure_breaker",
                 "router_fault_contract",

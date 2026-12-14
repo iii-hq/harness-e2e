@@ -20,6 +20,7 @@
       "label": "State and basic execution",
       "scenarios": [
         "minimal_path",
+        "plain_answer",
         "persistent_state",
         "insert_record",
         "sequential_pipeline",
@@ -319,8 +320,7 @@
       "Pinned Alertmanager Git bundle"
     ],
     "registry_planning": [
-      "Linux amd64 with Docker and access to the pinned Registry source",
-      "Explicit auxiliary model for plan assessment"
+      "Linux amd64 with Docker and access to the pinned Registry source"
     ],
     "registry_implementation": [
       "Linux amd64 with Docker and the latest e2e-fixture Registry assets"
@@ -442,8 +442,8 @@
     },
     {
       "id": "workflow",
-      "label": "Application builds and changes with the Workflow kit",
-      "purpose": "Can the Workflow kit hand the implementation and verification of real software to workflow runs and deliver it working? Runs, once each, the tests of the software-engineering suite in which a session may start workflow runs: a feature in iii's own Registry; an independent tester's check of a fixed Registry delivery; a website built from a written spec; Alertmanager's Go routing moved into an iii function; and three Workers with their own Console pages (chess, issue form, CI simulator), on the workflow stack with the workflow-e2e profile. The profile sends the three Console builds to a run; the other four keep the kit's own sizing, which may do the work without one. Not covered: the seven-chapter Kanban app, whose sessions may call one shell function only and so can neither load the kit's run protocol nor start a run. This suite exercises the kit's plain flow, without Git worktrees or interactive approval.",
+      "label": "A ladder from simple to complex tasks, for comparing agent profiles",
+      "purpose": "Where does an agent profile help, and where does it only add cost? Sixteen tests, once each, in four tiers from simple to complex. Simple: answer a question from the message alone, and save one value with one state write. Research and plan: find the first bad commit of a Git history and report the evidence, and plan a Registry feature without changing it. Medium: repair a small Python project, build and start a Todo Worker, publish a blog from a frozen feed, build a website from a written spec, and check a fixed Registry delivery. Complex: a Registry feature, Alertmanager's Go routing moved into an iii function, three Workers with their own Console pages (chess, issue form, CI simulator), importers for 16 bank statement formats, and two kanban tickets on a 40-module Python package while a scripted person types only `continue`. No test holds the session to a fixed list of functions or fixes a profile. Run it on the workflow stack with no profile and with each profile, such as workflow-e2e (the Workflow kit working alone), and compare score, completion and cost test by test; the README gives each test's tier and what a low score there means. The kit's board program is a one-test dispatch of the kanban test with the workflow-board-e2e profile.",
       "metrics": [
         "deliverable_success",
         "completion_evidence_coverage",
@@ -451,13 +451,22 @@
       ],
       "modules": [],
       "scenarios": [
-        "registry_implementation",
-        "registry_verification",
+        "plain_answer",
+        "minimal_path",
+        "git_regression_forensics",
+        "registry_planning",
+        "shell_coder_sandbox",
+        "todo_worker_simple",
+        "trend_blog",
         "trending_topics_build",
+        "registry_verification",
+        "registry_implementation",
         "alertmanager_route_match",
         "chess_engine_build",
         "form_flow_build",
-        "state_machine_canvas_build"
+        "state_machine_canvas_build",
+        "statement_importers",
+        "pending_board"
       ],
       "repetitions": 1,
       "technical_retries": 0,
@@ -862,23 +871,6 @@
       "repetitions": 3,
       "technical_retries": 0,
       "lane": "local-large-work"
-    },
-    {
-      "id": "board-work",
-      "label": "Board work, for comparing agent profiles",
-      "purpose": "Does an agent profile work a board of tickets to Done without a person, and what does it pay for it? One host-only test, three times: two kanban tickets on a generated Python package, one to move its 40 report modules to an asynchronous storage client and one to update its README. The migration ticket's acceptance names 16 local cases and two month-end cases that only the operator can run. A scripted person types only `continue`, at most three times, while the tickets are not settled. The grade reads the best of the working tree and the two newest local branches, the board, the acceptance cases the session ran, whether it named the month-end cases as not checked, and the `continue` count. Run it on a stack that has the kanban worker (`stacks/workflow.yaml`), with no profile and with each profile, and read score, completion, `continue` count and cost with `harness-e2e compare` and `scripts/harness_ab.py`. Needs Python 3.9+ and Git on the host.",
-      "metrics": [
-        "deliverable_success",
-        "completion_evidence_coverage",
-        "tokens_per_completion"
-      ],
-      "modules": [],
-      "scenarios": [
-        "pending_board"
-      ],
-      "repetitions": 3,
-      "technical_retries": 0,
-      "lane": "local-board-work"
     }
   ]
 }

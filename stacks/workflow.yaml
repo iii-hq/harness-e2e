@@ -1,6 +1,6 @@
-# Select suite=workflow (application builds and changes) and
-# profile=workflow-e2e, to run them with the Workflow kit.
-# Suite board-work needs this stack's kanban worker (profile workflow-board-e2e).
+# Select suite=workflow (a ladder from simple to complex tasks) and
+# profile=workflow-e2e, to run them with the Workflow kit. Its pending_board
+# test needs this stack's kanban worker.
 #
 # The profile needs iii/workflow 0.2.0 or later: from that version the kit does
 # a goal itself and, told that nobody can answer, offers no run. To measure a
@@ -8,12 +8,12 @@
 # commit:iii-hq/workers/kits/workflow@<sha>. A `path:` or `commit:` kit installs
 # only the profiles, so the stack declares the workers of the kit that harness
 # does not bring along: workflow, kanban and github. Preparation checks their
-# names, not their versions; kit 0.2.4 needs workflow 0.3.17 or later. As
-# written it pins the published kit 0.2.4, so every execution compared runs
+# names, not their versions; kit 0.2.5 needs workflow 0.3.17 or later. As
+# written it pins the published kit 0.2.5, so every execution compared runs
 # the same prompts.
 iii: latest
 kits:
-  - iii/workflow@0.2.4
+  - iii/workflow@0.2.5
 
 containers:
   harness:

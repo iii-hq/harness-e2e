@@ -1,6 +1,6 @@
 ---
 name: Workflow board E2E
-description: Runs the Workflow kit on the board-work suite, where a person reads the session and answers only with `continue`, and lets it start workflow runs on the session's own model.
+description: Runs the Workflow kit's board program on pending_board, where a person reads the session and answers only with `continue`, and lets it start workflow runs on the session's own model.
 extends: workflow
 ---
 A person reads this session and answers only with `continue`.

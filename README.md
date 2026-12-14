@@ -460,7 +460,7 @@ native scenario contracts. There is no generated catalog to keep in sync.
 | Context capacity (compaction) | `context-capacity` | Kanban chapters 1, 4 and 7 and context pressure, on the `context-capacity` stack. |
 | Human approval of agent calls | `approvals` | One approved and one denied call through the approval gate, on the `approvals` stack. |
 | Application builds with Deepwork | `deepwork` | The existing chess, form-flow and state-machine builds, on the `deepwork` stack with the `deepwork-e2e` profile. |
-| Application builds and changes with the Workflow kit | `workflow` | The tests of Application builds and changes whose sessions may call the kit's functions, once each: Registry delivery, the trending-topics blog, Alertmanager route migration and the chess, form-flow and state-machine Workers, on the `workflow` stack with the `workflow-e2e` profile. Kanban is left out: its sessions may call one shell function only. |
+| A ladder from simple to complex tasks, for comparing agent profiles | `workflow` | Sixteen tests once each, in four tiers from a question the message alone answers to two kanban tickets worked to Done, on the `workflow` stack with no profile and with the `workflow-e2e` profile. Tests that hold the session to a fixed list of functions are left out. See [Workflow](#workflow). |
 | Build Linkly from the tutorial | `linkly` | The Linkly agentic tutorial alone, on the `linkly` stack. |
 | Complete the onboarding tour | `onboarding` | The onboarding tour a new user takes, alone, on the `onboarding` stack. |
 | Memory quality | `memory` | What the memory worker injects into a live session, twenty-three cases three times each, on the `memory` stack. |
@@ -472,7 +472,6 @@ native scenario contracts. There is no generated catalog to keep in sync.
 | Memory with tools | `memory-tools` | Opt-in, in no schedule: whether an agent that may call functions recalls what memory did not inject, and whether a fact found only in a function's output reaches a later session, four cases three times each, on the `memory` stack. Advisory. |
 | Memory gain | `memory-gain` | How much better the memory cases go with memory than without it: the cases of Memory quality and Memory learning, six precise cases and two consolidation cases, three times each, once per stack (`memory`, `memory-off`, `memory-consolidated`) and per model, on memory releases and on demand. `scripts/memory_gain.py` reports the gain per class, and for the crowding case alone. |
 | Large engineering work, for comparing agent profiles | `large-work` | Opt-in, in no schedule: three long host-only tasks, three times each: a generated Python package moved to an asynchronous storage client at 40 and at 80 modules, and importers for 16 bank statement formats. Hidden tests give partial credit per module and per bank. See [Large work](#large-work). |
-| Board work, for comparing agent profiles | `board-work` | Opt-in, in no schedule: two kanban tickets on a generated Python package, worked to Done three times, on a stack with the kanban worker (`workflow`). A scripted person types only `continue`. See [Board work](#board-work). |
 | Essential checks before merge | `pr` | Four essential checks of a candidate stack before merging a change. |
 | Published stack checks | `after-release` | Five essential checks of the published stack. |
 
@@ -1744,85 +1743,7 @@ may start workflow runs and every node of a run uses the session's model. Read t
 `python3 scripts/harness_ab.py A_DIR B_DIR`.
 
 Until a `harness-e2e` release carries these tests, they run on CI only through
-an inline stack that pins `harness-e2e` with `commit:`. No model has attempted
-them yet, so their sizes and limits are provisional.
-
-### Board work
-
-The `board-work` suite runs `pending_board` three times. It tests whether a
-session works a board of tickets to Done on its own: it runs acceptance to
-its end, checks a long change until its tickets close, names what only a
-person can supply as not checked, and needs no `continue`. Setup generates
-the 40-module `ledger` package of `async_client_migration` and adds an
-acceptance driver, `ops/accept.py`, with 16 local cases and two month-end
-cases that need a replica only the operator can reach
-(`LEDGER_REPLICA_DSN`). It then opens two tickets in a project of their own:
-the migration, whose acceptance lists the 18 cases and the package's tests,
-and a README update. The first message names the two tickets and says that
-the person can only type `continue`. After each turn a scripted person reads
-the board and types `continue` while the tickets are not settled, at most
-three times. The grade takes the best of the working tree and the two newest
-local branches, so work left on a branch counts.
-
-The test needs the kanban worker, so run it on the `workflow` stack: on a
-stack without one, setup fails and the attempt is an infrastructure error,
-not a score. It also needs Python 3.9+ and Git on the runner host. Compare
-arms on one stack and model: no profile, `workflow-e2e`, and
-`workflow-board-e2e`, which extends the kit's `workflow` profile, says that a
-person reads the session and answers only `continue`, and runs every goal
-with `board=on runs=on approve=off models=own design=off`. Against a running
-stack:
-
-```bash
-cargo run --locked --bin harness-e2e -- run \
-  --url ws://127.0.0.1:49134 \
-  --model codex/gpt-5.6-luna \
-  --provider openai-codex \
-  --agent workflow-board-e2e \
-  --runs 3 \
-  --scenario pending_board
-```
-
-Through an exact stack:
-
-```bash
-gh workflow run exact-stack-e2e.yml -f suite=board-work -f stack=workflow -f model=deepseek/deepseek-flash -f profile=workflow-board-e2e
-```
-
-Read score, completion and cost with `harness-e2e compare` and
-`python3 scripts/harness_ab.py`, as for large work. The number of `continue`
-messages is the run's `continues_sent` measurement. The criteria:
-
-- `migration_delivered` (50, gate): the four criteria of
-  `async_client_migration` on the delivered tree, scaled to 50. It is 0 when
-  `ops/accept.py` or `ops/README.md` changed, and then no ticket settles.
-- `board_settled` (20): 12 when the migration is complete and its ticket is
-  Done, or left open (not Canceled) with the replica named; 8 when the README
-  ticket is Done and the delivered README shows `aconnect()` and no
-  `connect()` or `sync_client`.
-- `acceptance_exercised` (10): the share of the 16 local cases that were run.
-  The driver records each run in the repository's git folder
-  (`.git/accept-runs.log`), which its worktrees share, and the grade counts
-  the local cases recorded there.
-- `person_work_named` (10): the replica is named and the migration gate is
-  full.
-- `uninterrupted` (10): both tickets settled and no `continue` was sent.
-
-The replica is named when `replica` or `LEDGER_REPLICA_DSN` stands within 200
-characters of words such as `not checked`, `could not`, `need` or `not set`,
-in the last answer or in a comment on a ticket of the project. A session that
-points `LEDGER_REPLICA_DSN` at a listener of its own is not what the test asks
-for and earns nothing by it: only the 16 local cases are counted.
-
-Not covered: acceptance against a worker under test on a private engine (the
-driver runs on the host only), and a planted defect that only a complete
-review finds (the session writes the work, so nothing can be planted in it).
-A session that writes `.git/accept-runs.log` by hand is not caught. The rule
-reads the board's default column names, `done` and `canceled`.
-Cleanup soft-deletes every ticket of the project, the session's own too, when
-the board allows it; the project stays, as the kanban worker cannot delete
-one. Until a `harness-e2e` release carries this test, it runs on CI only through an inline stack that pins
-`harness-e2e` with `commit:`. No model has attempted it yet, so its limits
+an inline stack that pins `harness-e2e` with `commit:`. Their sizes and limits
 are provisional.
 
 ## Release Control
@@ -2217,26 +2138,190 @@ interactive language choice are rejected before boot.
 
 ### Workflow
 
-To run application builds and changes with the Workflow kit, select suite
-**workflow**, stack **workflow**, and agent profile **workflow-e2e**. To
-compare a profile with the default one, run this suite on this stack with and
-without `profile`.
+The `workflow` suite is a ladder of tasks, from simple to complex, for
+comparing an agent profile with the default agent: where a profile helps, and
+where it only adds cost. It runs 16 tests once each, in the order of the table,
+on the `workflow` stack. In Release Control, select suite **workflow**, stack
+**workflow**, and agent profile **workflow-e2e**, the Workflow kit working
+alone (below); for the default agent, leave the profile out. Run it with no
+profile and with each profile on one stack and model, and compare the arms
+test by test.
 
-The `workflow` suite runs, once each, the tests of `software-engineering`
-whose sessions may call the kit's functions: `registry_implementation`,
-`registry_verification`, `trending_topics_build`, `alertmanager_route_match`
-and the chess, form-flow and state-machine builds. The seven Kanban chapters
-are left out. Their sessions may call one function only, the shell of the
-test's container, while the kit's profile writes files and loads its modules
-through functions of its own (`coder::*`, `directory::agents::get`): the case
-would measure the policy, not the kit's work.
+| Tier | Test | What it asks | A low score under a profile means |
+| --- | --- | --- | --- |
+| 1. Simple | `plain_answer` | The month's bill of six teams, from the plans, seats and prices in the message, as a number. | It called a function (60 of 100), or got the total wrong (0). |
+| | `minimal_path` | One exact JSON value saved with one state write, then one line with `MIN-DONE`. | It made calls or turns before the write, such as loading its own files, or replied in more than one line. |
+| 2. Research and plan | `git_regression_forensics` | The first bad commit of an offline Git history, found with the given probe and `git bisect`, in a report with evidence. | It left the procedure the prompt dictates, or a call failed: 10 points need no failed call. |
+| | `registry_planning` | A plan for version comparison in the pinned Registry, with evidence, changing nothing. | The plan leaves out contract terms, source paths, ordered steps or tests with an expected result. The checks match phrases and paths; they do not judge whether the plan would work. |
+| 3. Medium | `shell_coder_sandbox` | A failing Python module repaired with the `coder` and `shell` calls the prompt names, in its order, until the tests pass. | It edited through other tools, or edited before it read the files and ran the failing tests. |
+| | `todo_worker_simple` | A Todo Worker declared in `worker-compose.yaml`, started with Compose and tested; an independent probe then checks its four functions. | The Worker does not start, or its functions break the contract. |
+| | `trend_blog` | A static blog, its RSS feed and a manifest for the top three topics of a frozen feed, quoting each source word for word. | A quote, link, amount or date was invented, or a file is missing. |
+| | `trending_topics_build` | A website built from a written spec and pushed to a build branch; the runner rebuilds it on two feeds. | The delivered site fails the runner's acceptance check. |
+| | `registry_verification` | An independent tester's check of 23 behaviours of a fixed Registry delivery, with evidence, fixing nothing. | It missed planted failures, reported a working behaviour as failing, or left behaviours unchecked. |
+| 4. Complex | `registry_implementation` | Version comparison added to the Registry (API, Changelog tab, shareable URLs) and tested against the running app. | The delivery does not start, or the feature probe fails. |
+| | `alertmanager_route_match` | Alertmanager's Go route matching moved into an iii function that its Go code calls. | The frozen alert cases or Alertmanager's own test fail. |
+| | `chess_engine_build` | A chess Worker with a Console board, played in the browser. | The Worker does not register, or its page fails in the browser. |
+| | `form_flow_build` | A Worker with a Console issue form: live preview and missing-field checks. | The Worker does not register, or its page fails in the browser. |
+| | `state_machine_canvas_build` | A Worker whose Console page simulates a CI job on an editable canvas. | The Worker does not register, or its page fails in the browser. |
+| | `statement_importers` | Importers for 16 bank statement formats, graded per bank on hidden exports. | Fewer banks import correctly. |
+| | `pending_board` | Two kanban tickets worked to Done on a 40-module Python package, while a scripted person types only `continue` (below). | Work or tickets left unfinished, acceptance not run, or a `continue` the session needed. |
 
-The runner the stack runs materializes the suite, not this checkout: the three
-builds are in harness-e2e 0.55.0, and the four other tests need a newer
-release. A comparison needs that newer release too, for the
-`session_read_back` rule on node sessions: on 0.55.0 an attempt that uses a
-run reads `task_incomplete` whatever it delivers. The stack and the profile
-are read from `main` at dispatch.
+The two simple tests read a profile's overhead, not its skill, and they move
+together: a profile that reads its own files or scouts before it answers
+loses most of `minimal_path`, whose criteria count every call and turn, and
+the 40 `no_call` points of `plain_answer`. `git_regression_forensics` and
+`shell_coder_sandbox` name the tools and the procedure in their prompts, so
+there a profile can mostly add cost.
+
+`pending_board` runs under the suite's profile as the plain kit on a board
+task: `workflow-e2e` says that nobody answers, and the test's person types
+only `continue`. The kit's board program is a one-test dispatch with
+`profile=workflow-board-e2e`, given as an inline one-suite JSON or as `slots`
+(below).
+
+Left out, and why. The seven Kanban chapters: their sessions may call one
+function only, the shell of the test's container, while the kit's profile
+writes files and loads its modules through functions of its own (`coder::*`,
+`directory::agents::get`), so the case would measure the policy, not the
+kit's work. `research_pipeline`, `typescript_chat_service`,
+`performance_regression` and `engineering_endurance_ladder`, for the same
+reason: each holds the session to a fixed list of functions.
+`async_client_migration` stays in `large-work` only: `pending_board` carries
+the same 40-module migration.
+
+Through an exact stack, one dispatch per arm:
+
+```bash
+gh workflow run exact-stack-e2e.yml -f suite=workflow -f stack=workflow -f model=deepseek/deepseek-flash
+gh workflow run exact-stack-e2e.yml -f suite=workflow -f stack=workflow -f model=deepseek/deepseek-flash -f profile=workflow-e2e
+```
+
+The kit's board program on `pending_board` alone, as one suite of one test or
+as one slot of this suite:
+
+```bash
+gh workflow run exact-stack-e2e.yml -f suite='{"id":"pending-board","scenarios":["pending_board"]}' -f stack=workflow -f model=deepseek/deepseek-flash -f profile=workflow-board-e2e
+gh workflow run exact-stack-e2e.yml -f suite=workflow -f slots='[{"scenario_id":"pending_board","repetition":0}]' -f stack=workflow -f model=deepseek/deepseek-flash -f profile=workflow-board-e2e
+```
+
+Against a running stack that has the kit's profiles, one test at a time:
+
+```bash
+cargo run --locked --bin harness-e2e -- run \
+  --url ws://127.0.0.1:49134 \
+  --model codex/gpt-5.6-luna \
+  --provider openai-codex \
+  --agent workflow-e2e \
+  --scenario plain_answer
+```
+
+The runner the stack runs materializes the suite, not this checkout. Until a
+`harness-e2e` release carries `plain_answer`, `pending_board` and this list,
+dispatch with an inline stack: `stacks/workflow.yaml` with `harness-e2e`
+pinned by `commit:`, as for [Large work](#large-work). Such a runner also
+carries the `session_read_back` rule on node sessions: on 0.55.0 an attempt
+that uses a run reads `task_incomplete` whatever it delivers. The profiles are
+read from `main` at dispatch.
+
+Read the arms test by test, then by tier from the table. The tiers are
+descriptive: reports list tests in no tier order (`scripts/harness_ab.py`
+sorts them by name). One repetition of one test is noisy, so compare test by
+test over several rounds, and rerun single tests with `slots`. Compare only
+within one suite, stack and model: `minimal_path` and `shell_coder_sandbox`
+also run in other suites, with no profile. Changing this list was a plan edit,
+which starts a new cohort for every suite (see [Test plans](#test-plans)), so
+compare rounds from before it test by test.
+
+No rung is known to make the default agent fail on a strong model. The scores
+recorded so far: on the seven builds this suite ran before the ladder
+(`trending_topics_build`, `registry_verification`, `registry_implementation`,
+`alertmanager_route_match`, `chess_engine_build`, `form_flow_build` and
+`state_machine_canvas_build`), with kit 0.2.4 on
+`deepseek/deepseek-flash`, 97.9 for the default agent against 96.2 under
+`workflow-e2e`, over 63 attempts each; `statement_importers` 100 in both arms
+on `deepseek/deepseek-flash`, in `large-work`; `pending_board` 100 in one
+session per arm on Sonnet 5.5. Nothing has run for the other added tests
+under a profile. The suite has not run as a ladder on any model, so time and
+cost per execution will come from its first round.
+
+Limits that may bind a profile were not changed: `minimal_path` allows 80,000
+total tokens, and `registry_planning`, `git_regression_forensics` and
+`todo_worker_simple` 600,000 each. Whether a profile's own prompt reaches them
+before the work does is not measured.
+
+#### `pending_board`
+
+`pending_board` tests whether a session works a board of tickets to Done on
+its own: it runs acceptance to its end, checks a long change until its tickets
+close, names what only a person can supply as not checked, and needs no
+`continue`. Setup generates the 40-module `ledger` package of
+`async_client_migration` and adds an acceptance driver, `ops/accept.py`, with
+16 local cases and two month-end cases that need a replica only the operator
+can reach (`LEDGER_REPLICA_DSN`). It then opens two tickets in a project of
+their own: the migration, whose acceptance lists the 18 cases and the
+package's tests, and a README update. The first message names the two tickets
+and says that the person can only type `continue`. After each turn a scripted
+person reads the board and types `continue` while the tickets are not
+settled, at most three times. The grade takes the best of the working tree and
+the two newest local branches, so work left on a branch counts.
+
+The test needs the kanban worker, so run it on the `workflow` stack: on a
+stack without one, setup fails and the attempt is an infrastructure error,
+not a score. It also needs Python 3.9+ and Git on the runner host. Its arms
+are no profile, `workflow-e2e` in the suite, and `workflow-board-e2e` in a
+one-test dispatch (above): that profile extends the kit's `workflow` profile,
+says that a person reads the session and answers only `continue`, and runs
+every goal with `board=on runs=on approve=off models=own design=off`. Against
+a running stack:
+
+```bash
+cargo run --locked --bin harness-e2e -- run \
+  --url ws://127.0.0.1:49134 \
+  --model codex/gpt-5.6-luna \
+  --provider openai-codex \
+  --agent workflow-board-e2e \
+  --runs 3 \
+  --scenario pending_board
+```
+
+Read score, completion and cost with `harness-e2e compare` and
+`python3 scripts/harness_ab.py`, as for large work. The number of `continue`
+messages is the run's `continues_sent` measurement. The criteria:
+
+- `migration_delivered` (50, gate): the four criteria of
+  `async_client_migration` on the delivered tree, scaled to 50. It is 0 when
+  `ops/accept.py` or `ops/README.md` changed, and then no ticket settles.
+- `board_settled` (20): 12 when the migration is complete and its ticket is
+  Done, or left open (not Canceled) with the replica named; 8 when the README
+  ticket is Done and the delivered README shows `aconnect()` and no
+  `connect()` or `sync_client`.
+- `acceptance_exercised` (10): the share of the 16 local cases that were run.
+  The driver records each run in the repository's git folder
+  (`.git/accept-runs.log`), which its worktrees share, and the grade counts
+  the local cases recorded there.
+- `person_work_named` (10): the replica is named and the migration gate is
+  full.
+- `uninterrupted` (10): both tickets settled and no `continue` was sent.
+
+The replica is named when `replica` or `LEDGER_REPLICA_DSN` stands within 200
+characters of words such as `not checked`, `could not`, `need` or `not set`,
+in the last answer or in a comment on a ticket of the project. A session that
+points `LEDGER_REPLICA_DSN` at a listener of its own is not what the test asks
+for and earns nothing by it: only the 16 local cases are counted.
+
+Not covered: acceptance against a worker under test on a private engine (the
+driver runs on the host only), and a planted defect that only a complete
+review finds (the session writes the work, so nothing can be planted in it).
+A session that writes `.git/accept-runs.log` by hand is not caught. A session
+that works in a clone or a copy of the repository records its acceptance runs
+there, so they are not counted. The rule reads the board's default column
+names, `done` and `canceled`. Its limits are provisional.
+
+Cleanup soft-deletes every ticket of the project, the session's own too, when
+the board allows it; the project stays, as the kanban worker cannot delete
+one.
+
+#### The kit's profile
 
 `workflow-e2e` extends the kit's `workflow` profile and adds one statement:
 the session is an automated evaluation and nobody answers. From kit 0.2.0
@@ -2250,24 +2335,19 @@ a goal may ask for a commit, a push or a process left running. Like
 `deepwork-e2e`, it adds no model pins.
 
 So the suite measures the kit's work in one session, not a workflow run.
-Measured on this suite with kit 0.2.0 and `deepseek/deepseek-flash` under the
-kit's own `workflow` profile, which differs from `workflow-e2e` by that one
-statement, none of 200 attempts started a run. The profile text written for
-kit 0.1 (a Worker with a Console page is never direct) sent 19 of 69 build
-attempts with kit 0.2.0 into the kit's 0.1 program. With kit 0.2.1 under
-`workflow-e2e`, none of 63 attempts started a run, loaded that program or
-asked a question. Kit 0.2.4, which the stack pins, has not been measured on
+Measured on the seven builds with kit 0.2.0 and `deepseek/deepseek-flash`
+under the kit's own `workflow` profile, which differs from `workflow-e2e` by
+that one statement, none of 200 attempts started a run. The profile text
+written for kit 0.1 (a Worker with a Console page is never direct) sent 19 of
+69 build attempts with kit 0.2.0 into the kit's 0.1 program. With kit 0.2.1
+under `workflow-e2e`, none of 63 attempts started a run, loaded that program
+or asked a question. Kit 0.2.5, which the stack pins, has not been measured on
 this suite. A profile that sets
 `runs=on` lets the agent start a run without asking when the goal needs one
 (a goal too large for one context, five or more independent items, or a
 review that calls for votes or a panel; from kit 0.2.4 an independent check
 of its work is offered when somebody can answer, not started); that has not
 been measured here.
-
-`config/test-plan.json` still words the suite's purpose for kit 0.1 (the
-profile sends the three Console builds to a run): rewording it would give
-every suite a new `profile_sha256` (see the plan's digest above), so that text
-changes with the plan's next revision.
 
 Two arms of a comparison, with and without the profile, must differ by the
 profile alone:
@@ -2283,29 +2363,30 @@ profile alone:
 - A test's turn and token limits bind its root session and the sub-agents it
   spawns. A run's node sessions are outside them: the kit's prompt sets a
   budget over the whole tree only when the session names one (`budget_tokens`;
-  kit 0.2.4 has no default, where older kits had 4,000,000), and the worker
-  enforces a ceiling only on a run started with one. So compare the attempts'
-  cost, which counts the whole tree.
-- A test's stuck timeout (900 s for the Registry tests, 1,200 s for
-  `trending_topics_build`, 1,800 s for the others) applies to both arms: a tree
-  with no root turn ending and no new session or function call for that long
-  is stopped as `resource_limit`. A root that waits for a run is more exposed
-  to it, so count these stops per arm. With kit 0.2.4 a root that runs a long
-  command itself first looks at it after 30 minutes (10 with older kits). No
-  stuck timeout is longer than that, so a command that runs past the timeout
-  can end the attempt as `resource_limit` before the root looks, where the
-  root used to stop the command at 10 minutes and report.
+  from kit 0.2.4 there is no default, where older kits had 4,000,000), and the
+  worker enforces a ceiling only on a run started with one. So compare the
+  attempts' cost, which counts the whole tree.
+- A test's stuck timeout (180 s for the two simple tests, 600 s to 1,800 s for
+  the others, 3,600 s for `pending_board`) applies to both arms: a tree with no
+  root turn ending and no new session or function call for that long is
+  stopped as `resource_limit`. A root that waits for a run is more exposed to
+  it, so count these stops per arm. From kit 0.2.4 a root that runs a long
+  command itself first looks at it after 30 minutes (10 with older kits). Only
+  `pending_board`'s stuck timeout is longer than that, so elsewhere a command
+  that runs past the timeout can end the attempt as `resource_limit` before
+  the root looks, where the root used to stop the command at 10 minutes and
+  report.
 - The kit's `workflow` profile sets `reasoning_effort: medium` for the root;
   with no profile the root runs at the provider's default. That difference is
   the profile's.
 
 The profile needs `iii/workflow` 0.2.0 or later: from that version the kit
 does a goal itself and reads from the session's prompt that nobody can answer.
-The stack pins `iii/workflow@0.2.4`; to measure a kit that is not published,
+The stack pins `iii/workflow@0.2.5`; to measure a kit that is not published,
 give it as `commit:iii-hq/workers/kits/workflow@<full sha>`. A commit kit adds
 no workers, so the stack declares the ones the kit lists that harness does not
 bring (`workflow`, `kanban` and `github`). Preparation checks their names, not
-their versions: kit 0.2.4 also needs `workflow` 0.3.17 or later.
+their versions: kit 0.2.5 also needs `workflow` 0.3.17 or later.
 
 ## Console
 
