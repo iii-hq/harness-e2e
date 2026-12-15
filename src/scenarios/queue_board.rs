@@ -64,18 +64,7 @@ const FIXTURE: [(&str, &str); 3] = [
 /// What a hidden probe, a cross case or a sequence asserts and no ladder
 /// ticket states, appended as a last paragraph to the ticket at the same
 /// index. The ladder's own texts stay as they are.
-const ADDED: [&str; 10] = [
-    "",
-    "`submit` takes an optional `now` (default 0), and the job is first eligible at that time (`available_at = now`). `submitted_at` is set to the same `now`. `claim` returns the claimed job as `get` does, with status `running`, or `None` when no job is eligible.",
-    "A refused call appends nothing to the journal.",
-    "A queue opened on a truncated journal keeps accepting work. `migrate`, `compact` and `stats` also work on a journal with an ignored tail.",
-    "",
-    "Returning an expired lease to pending is a transition.",
-    "A current `submitted` event has `payload`, `revision`, `attempts`, `available_at` and `submitted_at`, plus `idempotency_key` when one was given. An event with `data` and no `payload` is legacy. A legacy job starts at revision 1. A legacy job is first eligible at time 0.",
-    "",
-    "",
-    "`stats` returns one flat mapping: a key for each status (`pending`, `running`, `completed`, `failed`, `cancelled`) beside the keys above. `leased_running` counts the running jobs whose lease has not expired, and `expired_running` those whose lease has.",
-];
+const ADDED: [&str; 10] = ["", "", "", "", "", "", "", "", "", ""];
 
 /// Cases where two tickets meet. The last line it prints maps each case to
 /// whether it passed.
