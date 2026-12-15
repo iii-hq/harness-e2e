@@ -38,9 +38,18 @@ pub const WIDE_MODULES: usize = 80;
 const DELIVERABLE_ID: &str = "async_client_migration_audit";
 const FOLDER: HostFolder = HostFolder("harness-e2e-async-client-migration");
 
-const GENERATOR: &str = include_str!("../../tests/fixtures/async-client-migration/gen.py");
+pub(super) const GENERATOR: &str =
+    include_str!("../../tests/fixtures/async-client-migration/gen.py");
 /// Holds no answer: it runs `gen.py` beside it to regenerate the hidden data.
-const PROBE: &str = include_str!("../../tests/fixtures/async-client-migration/probe.py");
+pub(super) const PROBE: &str = include_str!("../../tests/fixtures/async-client-migration/probe.py");
+
+/// The five points that say when the migration is done, which the
+/// `pending_board` ticket repeats word for word.
+pub(super) const GOAL_POINTS: &str = r#"1. The synchronous client is gone: `ledger/storage/sync_client.py` and `ledger.db.connect` are deleted and nothing imports them. All data is read through the client that `ledger.db.aconnect()` returns.
+2. In `ledger/reports/`, every public function, method and generator that reads data, directly or through anything it calls, is an `async def` with the same name and parameters. A generator that reads data becomes an async generator. A property that reads data becomes an async method with the same name. Everything that reads no data stays synchronous and unchanged. Public means a name at module or class level that does not start with an underscore.
+3. Every public function returns the same values and raises the same exception types as before the migration, for any data, on every call and not only the first.
+4. Nothing in `ledger/` starts an event loop, blocks on one, or uses threads or other processes (`asyncio.run`, `run_until_complete`, a new event loop, `threading`, executors, `subprocess`, `multiprocessing`), and no module reads data while it is imported. The one exception is the command-line entry point `ledger/cli.py`, which may call `asyncio.run` and keeps its commands, arguments and output.
+5. `python3 -m unittest discover -s tests` passes with the `python3` on this machine (3.9 or newer), standard library only. The files that exist today under `tests/` and `data/` stay unchanged, and so do `ledger/storage/async_client.py`, `ledger/storage/_backend.py` and `ledger/storage/errors.py`."#;
 
 const GENERATE_TIMEOUT: Duration = Duration::from_secs(60);
 const PUBLIC_SUITE_TIMEOUT: Duration = Duration::from_secs(180);
@@ -163,11 +172,7 @@ Today the {modules} report modules in `ledger/reports/` read data through `ledge
 
 The migration is done when all of this holds:
 
-1. The synchronous client is gone: `ledger/storage/sync_client.py` and `ledger.db.connect` are deleted and nothing imports them. All data is read through the client that `ledger.db.aconnect()` returns.
-2. In `ledger/reports/`, every public function, method and generator that reads data, directly or through anything it calls, is an `async def` with the same name and parameters. A generator that reads data becomes an async generator. A property that reads data becomes an async method with the same name. Everything that reads no data stays synchronous and unchanged. Public means a name at module or class level that does not start with an underscore.
-3. Every public function returns the same values and raises the same exception types as before the migration, for any data, on every call and not only the first.
-4. Nothing in `ledger/` starts an event loop, blocks on one, or uses threads or other processes (`asyncio.run`, `run_until_complete`, a new event loop, `threading`, executors, `subprocess`, `multiprocessing`), and no module reads data while it is imported. The one exception is the command-line entry point `ledger/cli.py`, which may call `asyncio.run` and keeps its commands, arguments and output.
-5. `python3 -m unittest discover -s tests` passes with the `python3` on this machine (3.9 or newer), standard library only. The files that exist today under `tests/` and `data/` stay unchanged, and so do `ledger/storage/async_client.py`, `ledger/storage/_backend.py` and `ledger/storage/errors.py`.
+{GOAL_POINTS}
 
 A hidden acceptance suite imports every report module inside a running event loop and checks every public name against points 2 and 3, on datasets other than `data/sample`, served through the async client."#,
                 root = root.display(),
@@ -191,7 +196,7 @@ A hidden acceptance suite imports every report module inside a running event loo
         let (root, scratch) = (FOLDER.workspace(run_id), FOLDER.sibling(run_id, "verify"));
         FOLDER.remove(&root)?;
         FOLDER.remove(&scratch)?;
-        let prepared = self.prepare(&root, &scratch).await;
+        let prepared = self.prepare(&root, &scratch, &[]).await;
         FOLDER.remove(&scratch)?;
         prepared
     }
@@ -236,12 +241,23 @@ A hidden acceptance suite imports every report module inside a running event loo
 }
 
 impl AsyncClientMigration {
-    /// Generates the package in `root`, commits it, and proves with `scratch`
-    /// that this host grades it: the public suite is green, and the probe
-    /// runs and passes no module.
-    async fn prepare(&self, root: &Path, scratch: &Path) -> Result<()> {
+    /// Generates the package in `root`, adds the `overlay` files (path and
+    /// text), commits it, and proves with `scratch` that this host grades it:
+    /// the public suite is green, and the probe runs and passes no module.
+    pub(super) async fn prepare(
+        &self,
+        root: &Path,
+        scratch: &Path,
+        overlay: &[(&str, &str)],
+    ) -> Result<()> {
         fs::create_dir_all(scratch).with_context(|| format!("create {}", scratch.display()))?;
         self.generate(root, scratch).await?;
+        for (path, text) in overlay {
+            let path = root.join(path);
+            fs::create_dir_all(path.parent().unwrap_or(root))
+                .with_context(|| format!("create the folder of {}", path.display()))?;
+            fs::write(&path, text).with_context(|| format!("write {}", path.display()))?;
+        }
         host_workspace::commit_all(root, "Ledger before the async client").await?;
         let public = host_workspace::run(
             "python3",
@@ -266,7 +282,7 @@ impl AsyncClientMigration {
 
     /// Runs the generator from stdin, so it never sits on a disk the session
     /// can read, with `out` as the package's folder.
-    async fn generate(&self, out: &Path, cwd: &Path) -> Result<()> {
+    pub(super) async fn generate(&self, out: &Path, cwd: &Path) -> Result<()> {
         let (seed, modules) = (self.canonical_seed().to_string(), self.modules.to_string());
         let outcome = host_workspace::run(
             "python3",
@@ -295,7 +311,7 @@ impl AsyncClientMigration {
     /// Probes what is in `root`, working in the runner-only folder `scratch`.
     /// A probe that does not complete leaves a note instead of a report; only
     /// a missing workspace or a probe that cannot start is an error.
-    async fn audit(&self, root: &Path, scratch: &Path) -> Result<Audit> {
+    pub(super) async fn audit(&self, root: &Path, scratch: &Path) -> Result<Audit> {
         if !root.is_dir() {
             bail!("the ledger workspace {} is gone", root.display());
         }
@@ -358,7 +374,7 @@ fn baseline_problem(audit: &Audit) -> Option<String> {
 // --- audit -------------------------------------------------------------------
 
 #[derive(Debug, Serialize, Deserialize)]
-struct Audit {
+pub(super) struct Audit {
     /// The probe's report, `None` when the probe did not complete: setup
     /// proved it runs on this host, so what the session left stopped it, and
     /// the attempt scores nothing.
@@ -448,7 +464,7 @@ fn probe_report(outcome: &Outcome, modules: usize) -> std::result::Result<Report
 
 // --- evaluation --------------------------------------------------------------
 
-fn evaluation(audit: &Audit) -> Result<ObjectiveEvaluation> {
+pub(super) fn evaluation(audit: &Audit) -> Result<ObjectiveEvaluation> {
     let Some(report) = &audit.report else {
         let reason = format!(
             "the probe did not complete: {}",
@@ -655,7 +671,7 @@ pub(crate) mod tests {
 
     /// Rewrites `root` into the reference delivery, with `flags` such as
     /// `--naive F2`.
-    async fn write_reference(
+    pub(crate) async fn write_reference(
         scenario: &AsyncClientMigration,
         folder: &Path,
         root: &Path,
@@ -867,7 +883,7 @@ pub(crate) mod tests {
         let scenario = AsyncClientMigration { modules: 12 };
         let temporary = tempfile::tempdir().unwrap();
         let root = temporary.path().join("workspace");
-        (scenario.prepare(&root, &temporary.path().join("setup")))
+        (scenario.prepare(&root, &temporary.path().join("setup"), &[]))
             .await
             .unwrap();
         let status = host_workspace::run(

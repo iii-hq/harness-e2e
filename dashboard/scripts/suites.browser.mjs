@@ -598,7 +598,7 @@ try {
     .check()
   await page.getByRole('checkbox', { name: 'Select minimal_path' }).check()
   const selection = page.getByRole('toolbar', { name: 'Selected tests' })
-  await selection.getByText('3 tests selected', { exact: true }).waitFor()
+  await selection.getByText('4 tests selected', { exact: true }).waitFor()
   await selection
     .getByRole('button', { name: 'Save as suite…', exact: true })
     .click()
@@ -622,12 +622,17 @@ try {
   await name.waitFor({ state: 'hidden' })
   assert.equal(local.filter((suite) => suite.label === 'Picked').length, 1)
   assert.deepEqual(calls.create.at(-1), {
-    tests: ['registry_implementation', 'registry_verification', 'minimal_path'],
+    tests: [
+      'registry_implementation',
+      'registry_planning',
+      'registry_verification',
+      'minimal_path',
+    ],
     label: 'Picked',
   })
   // Read out as it appears: the save and what it changed.
   const said = page.locator('[aria-live="polite"]').filter({ hasText: 'Saved' })
-  await said.getByText('Saved “Picked” with 3 tests.').waitFor()
+  await said.getByText('Saved “Picked” with 4 tests.').waitFor()
   assert.equal(
     await said
       .getByRole('link', { name: 'Open it in Suites' })
@@ -641,7 +646,7 @@ try {
     .getByText('Picked', { exact: true })
     .waitFor()
   await page.getByLabel('Filter by suite').selectOption({ label: 'Picked' })
-  assert.equal(await page.locator('tr[data-test-id]').count(), 3)
+  assert.equal(await page.locator('tr[data-test-id]').count(), 4)
   await page.getByLabel('Filter by suite').selectOption('all')
   await page.getByRole('radio', { name: /^Definition changed/ }).click()
   await page
@@ -654,14 +659,15 @@ try {
     ['kanban_c1_foundation'],
   )
   await page.getByRole('radio', { name: /^All/ }).click()
-  // Run 3 tests opens Run tests with them ticked.
+  // Run 4 tests opens Run tests with them ticked.
   await selection
-    .getByRole('button', { name: 'Run 3 tests', exact: true })
+    .getByRole('button', { name: 'Run 4 tests', exact: true })
     .click()
   const fromCatalog = page.getByRole('dialog', { name: 'Run tests' })
   await fromCatalog.getByText('catalog ready').waitFor()
   for (const scenario of [
     'registry_implementation',
+    'registry_planning',
     'registry_verification',
     'minimal_path',
   ])

@@ -161,15 +161,21 @@ pub struct UncoveredTag {
 }
 
 /// Left out of every selection by tag: the registry pair runs 17 to 34 min
-/// a test, the large-work tests an estimated hour or more (no model has run
-/// them yet), and Linkly, the onboarding tour, the memory tests and the
-/// approval round trip need a stack of their own.
+/// a test, the large-work tests and `pending_board` an estimated hour or
+/// more, the Registry plan, the Git forensics and the trend blog may spend
+/// 600,000 to 800,000 tokens a run and are scheduled only to compare agent
+/// profiles, and Linkly, the onboarding tour, the memory tests
+/// and the approval round trip need a stack of their own (`pending_board` one
+/// with a kanban worker).
 // ponytail: a fixed list; a ceiling from run durations belongs where the
 // durations are (Release Control's deploy check).
 const IMPACT_EXCLUDED: &[ScenarioId] = &[
     ScenarioId::ApprovalRoundtrip,
     ScenarioId::RegistryImplementation,
     ScenarioId::RegistryVerification,
+    ScenarioId::RegistryPlanning,
+    ScenarioId::GitRegressionForensics,
+    ScenarioId::TrendBlog,
     ScenarioId::LinklyTutorial,
     ScenarioId::OnboardingTour,
     ScenarioId::MemoryRelevantRecall,
@@ -227,6 +233,7 @@ const IMPACT_EXCLUDED: &[ScenarioId] = &[
     ScenarioId::StatementImporters,
     ScenarioId::AsyncClientMigration,
     ScenarioId::AsyncClientMigrationWide,
+    ScenarioId::PendingBoard,
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -790,7 +797,7 @@ mod tests {
             ("model-and-workers", 2, 6),
             ("context-capacity", 4, 4),
             ("deepwork", 3, 3),
-            ("workflow", 7, 7),
+            ("workflow", 15, 15),
             ("linkly", 1, 1),
             ("onboarding", 1, 1),
             ("pr", 4, 4),
@@ -967,7 +974,9 @@ mod tests {
             [
                 "async_client_migration",
                 "async_client_migration_wide",
+                "pending_board",
                 "registry_implementation",
+                "registry_planning",
                 "statement_importers"
             ]
         );
@@ -1014,7 +1023,7 @@ mod tests {
     fn the_plan_digest_is_pinned() {
         assert_eq!(
             embedded().unwrap().digest().unwrap(),
-            "sha256:759120de39916fd3f742434a678e7c13e0ae2b30b50732a586a299371a6c32f3"
+            "sha256:784e41e605dd07931c57c37bff78467020973a6cd1947a3562b01efed1c07659"
         );
     }
 
@@ -1076,7 +1085,7 @@ mod tests {
         );
         assert_eq!(
             coverage["areas"]["verification"],
-            json!(["registry_verification"])
+            json!(["git_regression_forensics", "registry_verification"])
         );
         assert_eq!(
             coverage["disciplines"]["data"],
@@ -1166,12 +1175,16 @@ mod tests {
         }
     }
 
-    /// Large-work compares agent profiles, so no test closes the session's
-    /// function surface, and each works in a host folder the runner grades.
+    /// Large-work and `pending_board` compare agent profiles, so no test
+    /// closes the session's function surface, and each works in a host folder
+    /// the runner grades.
     #[test]
     fn large_work_lets_the_session_call_any_function_in_a_host_folder() {
         let plan = embedded().unwrap();
-        for id in plan.materialize("large-work").unwrap().scenario_ids {
+        for id in (plan.materialize("large-work").unwrap().scenario_ids)
+            .into_iter()
+            .chain(["pending_board".to_string()])
+        {
             let case = id
                 .parse::<ScenarioId>()
                 .unwrap()
@@ -1185,28 +1198,60 @@ mod tests {
     /// The Workflow kit's profile writes files with `coder::*` and loads its
     /// modules with `directory::agents::get`. A test that closes the
     /// subject's function surface (Kanban: one shell function) refuses both,
-    /// so the case would measure the policy, not the kit's work.
+    /// so the case would measure the policy, not the kit's work, and a test
+    /// that fixes a profile refuses the one compared. The list is the ladder
+    /// the README describes, from simple to complex.
     #[test]
-    fn workflow_runs_the_software_engineering_tests_that_can_start_a_workflow_run() {
+    fn workflow_runs_a_ladder_of_tests_that_can_start_a_workflow_run() {
         let plan = embedded().unwrap();
-        let mut expected = plan
-            .materialize("software-engineering")
-            .unwrap()
-            .scenario_ids;
-        expected.retain(|id| {
+        let open = |id: &str| {
             let case = id
                 .parse::<ScenarioId>()
                 .unwrap()
                 .materialize("attempt", 4404)
                 .unwrap();
             case.module.allowed_functions("attempt").is_none()
-        });
+        };
         let workflow = plan.materialize("workflow").unwrap();
+        for id in &workflow.scenario_ids {
+            let scenario = id.parse::<ScenarioId>().unwrap();
+            assert!(open(id), "{id} closes the session's function surface");
+            assert!(scenario.module().agent_profile().is_none(), "{id}");
+        }
+        for id in plan
+            .materialize("software-engineering")
+            .unwrap()
+            .scenario_ids
+        {
+            assert!(
+                !open(&id) || workflow.scenario_ids.contains(&id),
+                "{id}: a software-engineering test whose session may call any function belongs in suite workflow too"
+            );
+        }
         assert_eq!(
-            workflow.scenario_ids, expected,
-            "a software-engineering test whose session may call any function belongs in suite workflow too"
+            workflow.scenario_ids,
+            [
+                // Simple.
+                "plain_answer",
+                "minimal_path",
+                // Research and plan.
+                "git_regression_forensics",
+                "registry_planning",
+                // Medium.
+                "shell_coder_sandbox",
+                "trend_blog",
+                "trending_topics_build",
+                "registry_verification",
+                // Complex.
+                "registry_implementation",
+                "alertmanager_route_match",
+                "chess_engine_build",
+                "form_flow_build",
+                "state_machine_canvas_build",
+                "statement_importers",
+                "pending_board",
+            ]
         );
-        assert_eq!(workflow.scenario_ids.len(), 7);
         assert_eq!(workflow.campaigns.len(), 1);
     }
 
@@ -1546,6 +1591,26 @@ mod tests {
              controls of tests/fixtures/chess-eval/negative-control.mjs",
             &["tests/python/test_chess_eval_regressions.py"],
         ),
+        (
+            ScenarioId::RegistryPlanning,
+            "capture pauses the session's Registry container in Docker and checks the plan it \
+             wrote to the workspace; the scenario's unit tests score the reference plan and an \
+             empty one offline; no CI control",
+            &[],
+        ),
+        (
+            ScenarioId::GitRegressionForensics,
+            "capture reads the clone, the probe trace and the report the session left in its \
+             host workspace; the scenario's unit tests check the report contract and its \
+             evidence offline; no CI control",
+            &[],
+        ),
+        (
+            ScenarioId::TrendBlog,
+            "evaluate reads the site the session left in its host workspace; the scenario's \
+             unit tests fail a fabricated quote, link, amount or date offline; no CI control",
+            &[],
+        ),
         (ScenarioId::FormFlowBuild, VISUAL_LIVE, VISUAL_CI),
         (ScenarioId::StateMachineCanvasBuild, VISUAL_LIVE, VISUAL_CI),
         (
@@ -1691,6 +1756,7 @@ mod tests {
         use crate::scenarios::*;
         Some(match id {
             ScenarioId::MinimalPath => minimal_path::tests::controls().await,
+            ScenarioId::PlainAnswer => plain_answer::tests::controls().await,
             ScenarioId::PersistentState => persistent_state::tests::controls().await,
             ScenarioId::ToolContractRecovery => tool_contract_recovery::tests::controls(),
             ScenarioId::TimerWake => timer_wake::tests::controls(),
@@ -1717,6 +1783,7 @@ mod tests {
             ScenarioId::AsyncClientMigrationWide => {
                 async_client_migration::tests::controls(async_client_migration::WIDE_MODULES).await
             }
+            ScenarioId::PendingBoard => pending_board::tests::controls().await,
             _ => return None,
         })
     }
