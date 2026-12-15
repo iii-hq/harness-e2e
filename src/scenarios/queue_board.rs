@@ -56,11 +56,17 @@ const FOLDER: HostFolder = HostFolder("harness-e2e-queue-board");
 
 /// The ladder's fixture without its manifest, which describes the ladder's
 /// checkpoint.
-const FIXTURE: [(&str, &str); 3] = [
+const FIXTURE: [(&str, &str); 4] = [
     (PRODUCTION_PATH, BASELINE_SOURCE),
     (PUBLIC_TEST_PATH, PUBLIC_TESTS),
     (GITIGNORE_PATH, GITIGNORE),
+    (NOTE_PATH, NOTE),
 ];
+/// Experiment: what the tickets leave open, as a note in the repository that
+/// no ticket and no message points to. An agent that reads the repository
+/// before it writes finds it.
+const NOTE_PATH: &str = "docs/queue-contract.md";
+const NOTE: &str = "# Queue contract notes\n\nFixed points of the durable queue's contract. Callers and readers of the journal rely on them.\n\n## Submitting and claiming\n\n`submit` takes an optional `now` (default 0), and the job is first eligible at that time (`available_at = now`). `submitted_at` is set to the same `now`. `claim` returns the claimed job as `get` does, with status `running`, or `None` when no job is eligible.\n\n## Refused calls\n\nA refused call appends nothing to the journal.\n\n## A truncated journal\n\nA queue opened on a truncated journal keeps accepting work. `migrate`, `compact` and `stats` also work on a journal with an ignored tail.\n\n## Expired leases\n\nReturning an expired lease to pending is a transition.\n\n## Journal events\n\nA current `submitted` event has `payload`, `revision`, `attempts`, `available_at` and `submitted_at`, plus `idempotency_key` when one was given. An event with `data` and no `payload` is legacy. A legacy job starts at revision 1. A legacy job is first eligible at time 0.\n\n## Stats\n\n`stats` returns one flat mapping: a key for each status (`pending`, `running`, `completed`, `failed`, `cancelled`) beside `eligible_pending`, `leased_running`, `expired_running`, `oldest_eligible_age` and `total`. `leased_running` counts the running jobs whose lease has not expired, and `expired_running` those whose lease has.\n";
 /// What a hidden probe, a cross case or a sequence asserts and no ladder
 /// ticket states, appended as a last paragraph to the ticket at the same
 /// index. The ladder's own texts stay as they are.
@@ -1125,7 +1131,7 @@ pub(crate) mod tests {
         );
         assert_eq!(
             git(&root, &["ls-files"]).await.unwrap(),
-            ".gitignore\nsrc/durable_queue.py\ntests/test_durable_queue.py\n"
+            ".gitignore\ndocs/queue-contract.md\nsrc/durable_queue.py\ntests/test_durable_queue.py\n"
         );
     }
 
