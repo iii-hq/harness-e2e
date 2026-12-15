@@ -1,6 +1,6 @@
 # Select suite=workflow (a ladder from simple to complex tasks) and
 # profile=workflow-e2e, to run them with the Workflow kit. Its pending_board
-# test needs this stack's kanban worker.
+# and queue_board tests need this stack's kanban worker.
 #
 # The profile needs iii/workflow 0.2.0 or later: from that version the kit does
 # a goal itself and, told that nobody can answer, offers no run. To measure a

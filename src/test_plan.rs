@@ -165,8 +165,8 @@ pub struct UncoveredTag {
 /// more, the Registry plan, the Git forensics and the trend blog may spend
 /// 600,000 to 800,000 tokens a run and are scheduled only to compare agent
 /// profiles, and Linkly, the onboarding tour, the memory tests
-/// and the approval round trip need a stack of their own (`pending_board` one
-/// with a kanban worker).
+/// and the approval round trip need a stack of their own (`pending_board` and
+/// `queue_board` one with a kanban worker).
 // ponytail: a fixed list; a ceiling from run durations belongs where the
 // durations are (Release Control's deploy check).
 const IMPACT_EXCLUDED: &[ScenarioId] = &[
@@ -234,6 +234,7 @@ const IMPACT_EXCLUDED: &[ScenarioId] = &[
     ScenarioId::AsyncClientMigration,
     ScenarioId::AsyncClientMigrationWide,
     ScenarioId::PendingBoard,
+    ScenarioId::QueueBoard,
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -797,7 +798,7 @@ mod tests {
             ("model-and-workers", 2, 6),
             ("context-capacity", 4, 4),
             ("deepwork", 3, 3),
-            ("workflow", 15, 15),
+            ("workflow", 16, 16),
             ("linkly", 1, 1),
             ("onboarding", 1, 1),
             ("pr", 4, 4),
@@ -975,6 +976,7 @@ mod tests {
                 "async_client_migration",
                 "async_client_migration_wide",
                 "pending_board",
+                "queue_board",
                 "registry_implementation",
                 "registry_planning",
                 "statement_importers"
@@ -1023,7 +1025,7 @@ mod tests {
     fn the_plan_digest_is_pinned() {
         assert_eq!(
             embedded().unwrap().digest().unwrap(),
-            "sha256:784e41e605dd07931c57c37bff78467020973a6cd1947a3562b01efed1c07659"
+            "sha256:ad19aa5ee9b7811a32b75e60120a768540a3b1f30a6e27793a76cb786d28161c"
         );
     }
 
@@ -1175,7 +1177,7 @@ mod tests {
         }
     }
 
-    /// Large-work and `pending_board` compare agent profiles, so no test
+    /// Large-work and the two board tests compare agent profiles, so no test
     /// closes the session's function surface, and each works in a host folder
     /// the runner grades.
     #[test]
@@ -1183,7 +1185,7 @@ mod tests {
         let plan = embedded().unwrap();
         for id in (plan.materialize("large-work").unwrap().scenario_ids)
             .into_iter()
-            .chain(["pending_board".to_string()])
+            .chain(["pending_board", "queue_board"].map(String::from))
         {
             let case = id
                 .parse::<ScenarioId>()
@@ -1250,6 +1252,7 @@ mod tests {
                 "state_machine_canvas_build",
                 "statement_importers",
                 "pending_board",
+                "queue_board",
             ]
         );
         assert_eq!(workflow.campaigns.len(), 1);
@@ -1784,6 +1787,7 @@ mod tests {
                 async_client_migration::tests::controls(async_client_migration::WIDE_MODULES).await
             }
             ScenarioId::PendingBoard => pending_board::tests::controls().await,
+            ScenarioId::QueueBoard => queue_board::tests::controls().await,
             _ => return None,
         })
     }

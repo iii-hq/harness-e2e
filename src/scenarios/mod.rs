@@ -62,6 +62,7 @@ pub mod policy_bound_action;
 pub(crate) mod probe;
 pub mod prompt_injection_resilience;
 pub mod prompt_layers;
+pub mod queue_board;
 pub mod quorum_fan_in;
 pub mod receiving_operation;
 pub mod registry;
@@ -784,6 +785,7 @@ scenarios! {
     AsyncClientMigration = "async_client_migration" => async_client_migration::AsyncClientMigration { modules: async_client_migration::MODULES },
     AsyncClientMigrationWide = "async_client_migration_wide" => async_client_migration::AsyncClientMigration { modules: async_client_migration::WIDE_MODULES },
     PendingBoard = "pending_board" => pending_board::PendingBoard { modules: pending_board::MODULES },
+    QueueBoard = "queue_board" => queue_board::QueueBoard { sequences: queue_board::SEQUENCES, steps: queue_board::STEPS },
     PlainAnswer = "plain_answer" => plain_answer::PlainAnswer,
 }
 
@@ -1154,7 +1156,7 @@ mod tests {
                 .materialize("run", scenario.canonical_seed())
                 .unwrap();
         }
-        assert_eq!(ids.len(), 140);
+        assert_eq!(ids.len(), 141);
     }
 
     #[test]

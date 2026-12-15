@@ -39,19 +39,19 @@ const MAX_ATTEMPTS_PER_RUNG: u32 = 3;
 const MAX_CHANGED_FILES_PER_RUNG: usize = 4;
 const MAX_CHANGED_LINES_PER_RUNG: u64 = 700;
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(90);
-const PRODUCTION_PATH: &str = "src/durable_queue.py";
-const PUBLIC_TEST_PATH: &str = "tests/test_durable_queue.py";
+pub(super) const PRODUCTION_PATH: &str = "src/durable_queue.py";
+pub(super) const PUBLIC_TEST_PATH: &str = "tests/test_durable_queue.py";
 const MANIFEST_PATH: &str = ".harness-e2e/endurance-case.json";
-const GITIGNORE_PATH: &str = ".gitignore";
+pub(super) const GITIGNORE_PATH: &str = ".gitignore";
 
-const BASELINE_SOURCE: &str =
+pub(super) const BASELINE_SOURCE: &str =
     include_str!("../../tests/fixtures/engineering-endurance-ladder/src/durable_queue.py");
-const PUBLIC_TESTS: &str =
+pub(super) const PUBLIC_TESTS: &str =
     include_str!("../../tests/fixtures/engineering-endurance-ladder/tests/test_durable_queue.py");
 const CASE_MANIFEST: &str = include_str!(
     "../../tests/fixtures/engineering-endurance-ladder/.harness-e2e/endurance-case.json"
 );
-const GITIGNORE: &str =
+pub(super) const GITIGNORE: &str =
     include_str!("../../tests/fixtures/engineering-endurance-ladder/.gitignore");
 
 const CAPABILITY_DEPTH: AssessmentSpec = AssessmentSpec::scored_in(
@@ -95,13 +95,13 @@ const ASSESSMENTS: &[AssessmentSpec] = &[
 ];
 
 #[derive(Debug, Clone, Copy)]
-struct Ticket {
+pub(super) struct Ticket {
     id: &'static str,
-    title: &'static str,
-    body: &'static str,
+    pub(super) title: &'static str,
+    pub(super) body: &'static str,
 }
 
-const TICKETS: &[Ticket] = &[
+pub(super) const TICKETS: &[Ticket] = &[
     Ticket {
         id: "idempotent-submit",
         title: "Make submission idempotent",
@@ -156,7 +156,7 @@ const TICKETS: &[Ticket] = &[
 
 // This is deliberately kept runner-side. Tickets describe behavior; this probe
 // is independent evidence and is never materialized into the subject workspace.
-const HIDDEN_PROBE: &str = r#"
+pub(super) const HIDDEN_PROBE: &str = r#"
 import json, sys, tempfile
 from pathlib import Path
 

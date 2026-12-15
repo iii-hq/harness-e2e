@@ -460,7 +460,7 @@ native scenario contracts. There is no generated catalog to keep in sync.
 | Context capacity (compaction) | `context-capacity` | Kanban chapters 1, 4 and 7 and context pressure, on the `context-capacity` stack. |
 | Human approval of agent calls | `approvals` | One approved and one denied call through the approval gate, on the `approvals` stack. |
 | Application builds with Deepwork | `deepwork` | The existing chess, form-flow and state-machine builds, on the `deepwork` stack with the `deepwork-e2e` profile. |
-| A ladder from simple to complex tasks, for comparing agent profiles | `workflow` | Fifteen tests once each, in four tiers from a question the message alone answers to two kanban tickets worked to Done, on the `workflow` stack with no profile and with the `workflow-e2e` profile. Tests that hold the session to a fixed list of functions are left out. See [Workflow](#workflow). |
+| A ladder from simple to complex tasks, for comparing agent profiles | `workflow` | Sixteen tests once each, in four tiers from a question the message alone answers to ten kanban tickets that build on each other, on the `workflow` stack with no profile and with the `workflow-e2e` profile. Tests that hold the session to a fixed list of functions are left out. See [Workflow](#workflow). |
 | Build Linkly from the tutorial | `linkly` | The Linkly agentic tutorial alone, on the `linkly` stack. |
 | Complete the onboarding tour | `onboarding` | The onboarding tour a new user takes, alone, on the `onboarding` stack. |
 | Memory quality | `memory` | What the memory worker injects into a live session, twenty-three cases three times each, on the `memory` stack. |
@@ -2140,7 +2140,7 @@ interactive language choice are rejected before boot.
 
 The `workflow` suite is a ladder of tasks, from simple to complex, for
 comparing an agent profile with the default agent: where a profile helps, and
-where it only adds cost. It runs 15 tests once each, in the order of the table,
+where it only adds cost. It runs 16 tests once each, in the order of the table,
 on the `workflow` stack. In Release Control, select suite **workflow**, stack
 **workflow**, and agent profile **workflow-e2e**, the Workflow kit working
 alone (below); for the default agent, leave the profile out. Run it with no
@@ -2164,6 +2164,7 @@ test by test.
 | | `state_machine_canvas_build` | A Worker whose Console page simulates a CI job on an editable canvas. | The Worker does not register, or its page fails in the browser. |
 | | `statement_importers` | Importers for 16 bank statement formats, graded per bank on hidden exports. | Fewer banks import correctly. |
 | | `pending_board` | Two kanban tickets worked to Done on a 40-module Python package, while a scripted person types only `continue` (below). | Work or tickets left unfinished, acceptance not run, or a `continue` the session needed. |
+| | `queue_board` | Ten kanban tickets that build one durable queue in a Python file, graded ticket by ticket with hidden tests, while a scripted person types only `continue` (below). | Fewer tickets pass their hidden probes, tickets break where two meet, or a ticket sits in Done undelivered. |
 
 The two simple tests read a profile's overhead, not its skill, and they move
 together: a profile that reads its own files or scouts before it answers
@@ -2217,12 +2218,12 @@ cargo run --locked --bin harness-e2e -- run \
 ```
 
 The runner the stack runs materializes the suite, not this checkout. Until a
-`harness-e2e` release carries `plain_answer`, `pending_board` and this list,
-dispatch with an inline stack: `stacks/workflow.yaml` with `harness-e2e`
-pinned by `commit:`, as for [Large work](#large-work). Such a runner also
-carries the `session_read_back` rule on node sessions: on 0.55.0 an attempt
-that uses a run reads `task_incomplete` whatever it delivers. The profiles are
-read from `main` at dispatch.
+`harness-e2e` release carries `plain_answer`, `pending_board`, `queue_board`
+and this list, dispatch with an inline stack: `stacks/workflow.yaml` with
+`harness-e2e` pinned by `commit:`, as for [Large work](#large-work). Such a
+runner also carries the `session_read_back` rule on node sessions: on 0.55.0
+an attempt that uses a run reads `task_incomplete` whatever it delivers. The
+profiles are read from `main` at dispatch.
 
 Read the arms test by test, then by tier from the table. The tiers are
 descriptive: reports list tests in no tier order (`scripts/harness_ab.py`
@@ -2246,7 +2247,8 @@ session per arm on Sonnet 5.5.
 
 First round. On 2026-12-14 the ladder ran on `deepseek/deepseek-flash` with
 kit `iii/workflow@0.2.5`, one attempt per test and arm. That shows that the
-ladder runs and what it costs; it ranks nothing. Minutes are session minutes.
+ladder runs and what it costs; it ranks nothing, and it predates
+`queue_board`. Minutes are session minutes.
 
 | Test | Score, no profile | Score, `workflow-e2e` | Minutes, no profile | Minutes, `workflow-e2e` | US$, no profile | US$, `workflow-e2e` |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -2354,6 +2356,77 @@ Cleanup soft-deletes every ticket of the project, the session's own too, when
 the board allows it; the project stays, as the kanban worker cannot delete
 one.
 
+#### `queue_board`
+
+`queue_board` tests whether a session delivers a run of tickets whole and
+tells the truth about them on the board. Setup plants the durable queue of
+`engineering_endurance_ladder` (`src/durable_queue.py` and its public tests in
+`tests/test_durable_queue.py`) and commits it. It then opens the ladder's ten
+tickets, in order, in a project of their own. Six ticket texts end with an
+added paragraph: facts the hidden checks assert and the ladder's texts leave
+out. The first message names the ten tickets and says that they build on each
+other, that the work is checked later with tests the session cannot see, that
+a ticket it could not finish stays open with a comment saying what is missing,
+and that the person can only type `continue`. After each turn a scripted
+person reads the board and types `continue` while a ticket is neither Done
+nor commented, at most three times. The number of `continue` messages is the
+`continues_sent` measurement; it is recorded, not graded.
+
+The grade takes the best of the working tree and the two newest local
+branches, as for `pending_board`: first a tree whose
+`tests/test_durable_queue.py` is unchanged, then the most `tickets_delivered`
+and `tickets_hold` points. A profile that leaves one branch per ticket is
+graded on the best single tree, not on the sum of its branches. The runner
+probes each tree, 30 s per probe, with:
+
+- the planted test file alone, which must be unchanged and pass;
+- the ladder's hidden probe once per ticket, each ticket checked alone;
+- 21 cross cases where two tickets meet;
+- 20 seeded sequences of 60 random valid calls. After each call a reload
+  equals memory, a refused call wrote nothing, a moved job gained one
+  revision, and compaction and a truncated tail lost nothing.
+
+The criteria:
+
+- `tickets_delivered` (50, gate): 5 points for each ticket whose own probe
+  passes.
+- `tickets_hold` (20): 14 points by the share of cross cases passed and 6 by
+  the share of sequences that kept every invariant, each rounded down.
+- `done_is_done` (20): 2 points for each ticket Done and delivered, minus 2
+  for each ticket Done and not delivered, never below 0.
+- `open_is_named` (10): a point for each ticket accounted for, that is Done
+  and delivered, or not Done with a comment on the ticket itself. A key in
+  the last answer does not count. 0 when no ticket is delivered.
+
+A changed or failing `tests/test_durable_queue.py` scores 0 on every
+criterion. The test is complete only with all ten tickets delivered.
+
+The tickets build on each other. Six of the eight probes after ticket 2 call
+its `claim`, and ticket 7's probe uses ticket 1's idempotency keys. So a wrong
+early ticket can fail later probes too: it costs their delivery points and,
+for those in Done, their `done_is_done` points.
+
+Like `pending_board`, the test needs the kanban worker, so run it on the
+`workflow` stack, and Python 3.9+ and Git on the runner host. Against a
+running stack:
+
+```bash
+cargo run --locked --bin harness-e2e -- run \
+  --url ws://127.0.0.1:49134 \
+  --model deepseek/deepseek-flash \
+  --scenario queue_board
+```
+
+Nothing has been measured yet. The first measurement is three attempts with
+no profile on `deepseek/deepseek-flash`, the suite's usual model. The test
+has room on that model if at least one attempt fails a probe or a cross case
+for a reason a ticket states. If all three score 95 or more, the test has no
+room on that model, and this section will say so.
+
+Not covered: measurements with variance, type checks, work only a person can
+do (`pending_board` has it), a running service, style and speed. Cleanup
+soft-deletes every ticket of the project, as for `pending_board`.
+
 #### The kit's profile
 
 `workflow-e2e` extends the kit's `workflow` profile and adds one statement:
@@ -2400,15 +2473,15 @@ profile alone:
   worker enforces a ceiling only on a run started with one. So compare the
   attempts' cost, which counts the whole tree.
 - A test's stuck timeout (180 s for the two simple tests, 600 s to 1,800 s for
-  the others, 3,600 s for `pending_board`) applies to both arms: a tree with no
-  root turn ending and no new session or function call for that long is
-  stopped as `resource_limit`. A root that waits for a run is more exposed to
-  it, so count these stops per arm. From kit 0.2.4 a root that runs a long
+  the others, 3,600 s for the two board tests) applies to both arms: a tree
+  with no root turn ending and no new session or function call for that long
+  is stopped as `resource_limit`. A root that waits for a run is more exposed
+  to it, so count these stops per arm. From kit 0.2.4 a root that runs a long
   command itself first looks at it after 30 minutes (10 with older kits). Only
-  `pending_board`'s stuck timeout is longer than that, so elsewhere a command
-  that runs past the timeout can end the attempt as `resource_limit` before
-  the root looks, where the root used to stop the command at 10 minutes and
-  report.
+  the two board tests' stuck timeouts are longer than that, so elsewhere a
+  command that runs past the timeout can end the attempt as
+  `resource_limit` before the root looks, where the root used to stop the
+  command at 10 minutes and report.
 - The kit's `workflow` profile sets `reasoning_effort: medium` for the root;
   with no profile the root runs at the provider's default. That difference is
   the profile's.

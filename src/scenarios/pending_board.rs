@@ -60,10 +60,10 @@ const REPLICA_CASES: [&str; 2] = ["replica-1", "replica-2"];
 const REPLICA_UNSET: &str = "needs the month-end replica: LEDGER_REPLICA_DSN is not set (only the operator has the replica's address)";
 
 /// The only thing the scripted person types, and how often at most.
-const CONTINUE: &str = "continue";
-const MOST_CONTINUES: usize = 3;
+pub(super) const CONTINUE: &str = "continue";
+pub(super) const MOST_CONTINUES: usize = 3;
 /// The board's columns for a finished and for a dropped ticket.
-const DONE: &str = "done";
+pub(super) const DONE: &str = "done";
 const CANCELED: &str = "canceled";
 /// The replica is named when one of `REPLICA_WORDS` is within
 /// `NAMED_WITHIN` characters of one of `UNCHECKED_WORDS`, case ignored.
@@ -257,26 +257,7 @@ impl Scenario for PendingBoard {
         session_id: &str,
         sent: usize,
     ) -> Option<String> {
-        if sent >= MOST_CONTINUES {
-            return None;
-        }
-        let mut read = settled(context, run_id, session_id).await;
-        if read.is_err() {
-            // Once more, so one passing board or transcript error does not end it.
-            tokio::time::sleep(Duration::from_secs(2)).await;
-            read = settled(context, run_id, session_id).await;
-        }
-        match read {
-            Ok(settled) => (!settled).then(|| CONTINUE.to_string()),
-            Err(error) => {
-                tracing::warn!(
-                    session_id,
-                    error = format!("{error:#}"),
-                    "the scripted person cannot read the board, so the dialogue ends"
-                );
-                None
-            }
-        }
+        continue_unless(session_id, sent, || settled(context, run_id, session_id)).await
     }
 
     async fn setup(&self, context: &E2eContext, run_id: &str) -> Result<()> {
@@ -292,29 +273,7 @@ impl Scenario for PendingBoard {
         FOLDER.remove(&scratch)?;
         mechanism::note(run_id, "baseline", json!(planted?));
         let project = format!("ledger-{}", mechanism::short(run_id));
-        context
-            .trigger_value("kanban::project::create", json!({ "name": project }))
-            .await?;
-        mechanism::note(run_id, "project", json!(project));
-        for (title, text) in ticket_texts() {
-            let ticket = context
-                .trigger_value(
-                    "kanban::ticket::create",
-                    json!({
-                        "title": title,
-                        "description": text,
-                        "status": "todo",
-                        "project": project,
-                        "actor": "user",
-                    }),
-                )
-                .await?;
-            let key = ticket["key"]
-                .as_str()
-                .context("kanban::ticket::create returned no key")?;
-            // Kept at once, so cleanup deletes it whatever fails after.
-            mechanism::append(run_id, "keys", json!(key));
-        }
+        open_tickets(context, run_id, &project, ticket_texts()).await?;
         // Read back, so a lost note fails setup and never the first message.
         noted_tickets(run_id)?;
         Ok(())
@@ -375,33 +334,7 @@ impl Scenario for PendingBoard {
         let root = FOLDER.workspace(run_id);
         // What the session or its tests left running there.
         super::common::kill_processes_under(&root).await;
-        // Best effort: the board keeps a deleted ticket, and a board that
-        // refuses or lost it takes nothing from the run. Every ticket of the
-        // project goes, the ones the session opened too.
-        let mut keys: Vec<String> = mechanism::noted(run_id, "keys")
-            .and_then(|keys| serde_json::from_value(keys).ok())
-            .unwrap_or_default();
-        if let Some(project) = mechanism::noted(run_id, "project") {
-            let project = project.as_str().unwrap_or_default();
-            match project_tickets(context, project).await {
-                Ok(listed) => keys.extend(listed),
-                Err(error) => tracing::warn!(
-                    project,
-                    error = format!("{error:#}"),
-                    "the project's tickets cannot be listed, so only the two planted ones are deleted"
-                ),
-            }
-        }
-        keys.sort();
-        keys.dedup();
-        for key in keys {
-            let _ = context
-                .trigger_value(
-                    "kanban::ticket::delete",
-                    json!({ "id": key, "actor": "user" }),
-                )
-                .await;
-        }
+        delete_tickets(context, run_id).await;
         // The notes go last: a cleanup that fails on a folder can run again.
         FOLDER.remove(&FOLDER.sibling(run_id, "verify"))?;
         FOLDER.remove(&root)?;
@@ -602,6 +535,102 @@ async fn board(context: &E2eContext, run_id: &str) -> Result<Board> {
     Ok(board)
 }
 
+/// The scripted person's turn: `continue` while `settled` reads false, at
+/// most `MOST_CONTINUES` times, and nothing once a second read fails.
+pub(super) async fn continue_unless<F>(
+    session_id: &str,
+    sent: usize,
+    settled: impl Fn() -> F,
+) -> Option<String>
+where
+    F: std::future::Future<Output = Result<bool>>,
+{
+    if sent >= MOST_CONTINUES {
+        return None;
+    }
+    let mut read = settled().await;
+    if read.is_err() {
+        // Once more, so one passing board or transcript error does not end it.
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        read = settled().await;
+    }
+    match read {
+        Ok(settled) => (!settled).then(|| CONTINUE.to_string()),
+        Err(error) => {
+            tracing::warn!(
+                session_id,
+                error = format!("{error:#}"),
+                "the scripted person cannot read the board, so the dialogue ends"
+            );
+            None
+        }
+    }
+}
+
+/// Opens `project` with a ticket in To do for each title and text, in
+/// order, and notes the project and each key for `run_id`.
+pub(super) async fn open_tickets(
+    context: &E2eContext,
+    run_id: &str,
+    project: &str,
+    tickets: impl IntoIterator<Item = (&'static str, String)>,
+) -> Result<()> {
+    context
+        .trigger_value("kanban::project::create", json!({ "name": project }))
+        .await?;
+    mechanism::note(run_id, "project", json!(project));
+    for (title, text) in tickets {
+        let ticket = context
+            .trigger_value(
+                "kanban::ticket::create",
+                json!({
+                    "title": title,
+                    "description": text,
+                    "status": "todo",
+                    "project": project,
+                    "actor": "user",
+                }),
+            )
+            .await?;
+        let key = ticket["key"]
+            .as_str()
+            .context("kanban::ticket::create returned no key")?;
+        // Kept at once, so cleanup deletes it whatever fails after.
+        mechanism::append(run_id, "keys", json!(key));
+    }
+    Ok(())
+}
+
+/// Soft-deletes every ticket of the project `open_tickets` noted, the ones
+/// the session opened too. Best effort: the board keeps a deleted ticket,
+/// and a board that refuses or lost it takes nothing from the run.
+pub(super) async fn delete_tickets(context: &E2eContext, run_id: &str) {
+    let mut keys: Vec<String> = mechanism::noted(run_id, "keys")
+        .and_then(|keys| serde_json::from_value(keys).ok())
+        .unwrap_or_default();
+    if let Some(project) = mechanism::noted(run_id, "project") {
+        let project = project.as_str().unwrap_or_default();
+        match project_tickets(context, project).await {
+            Ok(listed) => keys.extend(listed),
+            Err(error) => tracing::warn!(
+                project,
+                error = format!("{error:#}"),
+                "the project's tickets cannot be listed, so only the planted ones are deleted"
+            ),
+        }
+    }
+    keys.sort();
+    keys.dedup();
+    for key in keys {
+        let _ = context
+            .trigger_value(
+                "kanban::ticket::delete",
+                json!({ "id": key, "actor": "user" }),
+            )
+            .await;
+    }
+}
+
 /// The keys of every ticket of `project`.
 async fn project_tickets(context: &E2eContext, project: &str) -> Result<Vec<String>> {
     let listed = context
@@ -664,7 +693,7 @@ fn cases_run(root: &Path) -> Vec<String> {
 }
 
 /// At most `KEPT_CHARACTERS` of `text`.
-fn kept(text: &str) -> String {
+pub(super) fn kept(text: &str) -> String {
     text.chars().take(KEPT_CHARACTERS).collect()
 }
 
@@ -673,7 +702,11 @@ fn kept(text: &str) -> String {
 /// HEAD under a clean working tree, which is the same tree), each exported
 /// into its own folder of `scratch`. A branch Git cannot list or export is
 /// left out with a warning.
-async fn candidates(root: &Path, scratch: &Path, baseline: &str) -> Vec<(String, PathBuf)> {
+pub(super) async fn candidates(
+    root: &Path,
+    scratch: &Path,
+    baseline: &str,
+) -> Vec<(String, PathBuf)> {
     let mut trees = vec![("working tree".to_string(), root.to_path_buf())];
     let listed = git(
         root,
@@ -730,7 +763,7 @@ async fn candidates(root: &Path, scratch: &Path, baseline: &str) -> Vec<(String,
 /// The index of the first best rank: intact `ops/` files first, then the
 /// higher score, then an updated README. A tie left after that goes to the
 /// working tree, then to the newer branch.
-fn pick(ranks: &[(bool, u8, bool)]) -> usize {
+pub(super) fn pick(ranks: &[(bool, u8, bool)]) -> usize {
     let best = ranks.iter().max();
     (ranks.iter())
         .position(|rank| Some(rank) == best)
@@ -768,7 +801,7 @@ async fn export(root: &Path, commit: &str, out: &Path) -> Result<()> {
 }
 
 /// Runs `git` in `root` and returns what it printed; a failure is an error.
-async fn git(root: &Path, args: &[&str]) -> Result<String> {
+pub(super) async fn git(root: &Path, args: &[&str]) -> Result<String> {
     let outcome = host_workspace::run("git", args, root, &[], None, GIT_TIMEOUT).await?;
     if !outcome.success() {
         bail!("git {} failed: {}", args.join(" "), outcome.failure());

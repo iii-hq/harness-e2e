@@ -220,7 +220,8 @@ impl ScenarioId {
                 | Self::StatementImporters
                 | Self::AsyncClientMigration
                 | Self::AsyncClientMigrationWide
-                | Self::PendingBoard => (&[W::Ide], A::Coding, &[D::Backend]),
+                | Self::PendingBoard
+                | Self::QueueBoard => (&[W::Ide], A::Coding, &[D::Backend]),
                 // The subject writes the root worker-compose.yaml and starts
                 // the Worker under Compose.
                 Self::TodoWorkerSimple => (&[W::Compose], A::AppBuilding, &[D::Backend, D::Infra]),

@@ -3198,6 +3198,7 @@
         "async_client_migration",
         "async_client_migration_wide",
         "pending_board",
+        "queue_board",
         "plain_answer"
       ]
     },
