@@ -81,7 +81,9 @@
         "statement_importers",
         "async_client_migration",
         "async_client_migration_wide",
-        "pending_board"
+        "pending_board",
+        "gap_search",
+        "gap_report"
       ]
     },
     {
@@ -314,6 +316,13 @@
     ],
     "pending_board": [
       "Python 3.9+ and Git on the runner host",
+      "The kanban worker on the stack (stacks/workflow.yaml)"
+    ],
+    "gap_search": [
+      "Python 3.9+ and Git on the runner host"
+    ],
+    "gap_report": [
+      "Git on the runner host",
       "The kanban worker on the stack (stacks/workflow.yaml)"
     ],
     "alertmanager_route_match": [

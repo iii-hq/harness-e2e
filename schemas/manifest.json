@@ -516,7 +516,9 @@
         "async_client_migration",
         "async_client_migration_wide",
         "pending_board",
-        "plain_answer"
+        "plain_answer",
+        "gap_search",
+        "gap_report"
       ]
     },
     "StackIdentity": {

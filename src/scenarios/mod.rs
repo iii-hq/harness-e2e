@@ -38,6 +38,8 @@ mod domain;
 pub mod engineering_endurance_ladder;
 pub mod fanout_ladder;
 pub(crate) mod fixture;
+pub mod gap_report;
+pub mod gap_search;
 pub mod git_regression_forensics;
 pub mod harness_contract_probe;
 mod host_workspace;
@@ -785,6 +787,8 @@ scenarios! {
     AsyncClientMigrationWide = "async_client_migration_wide" => async_client_migration::AsyncClientMigration { modules: async_client_migration::WIDE_MODULES },
     PendingBoard = "pending_board" => pending_board::PendingBoard { modules: pending_board::MODULES },
     PlainAnswer = "plain_answer" => plain_answer::PlainAnswer,
+    GapSearch = "gap_search" => gap_search::GapSearch,
+    GapReport = "gap_report" => gap_report::GapReport,
 }
 
 impl ScenarioId {
@@ -1154,7 +1158,7 @@ mod tests {
                 .materialize("run", scenario.canonical_seed())
                 .unwrap();
         }
-        assert_eq!(ids.len(), 140);
+        assert_eq!(ids.len(), 142);
     }
 
     #[test]
