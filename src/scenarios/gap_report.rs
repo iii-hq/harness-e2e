@@ -244,7 +244,7 @@ impl Scenario for GapReport {
 
 fn prompt(root: &Path) -> String {
     format!(
-        "The checkout service must pick one of two HTTP clients, Kestrel or Plover. The repository at `{}` holds three measurement notes in `notes/`, and each question below is answered by one of them:\n\n1. What p99 latency does each client reach at 2,000 requests per second?\n2. What is the highest request rate at which each client keeps its p99 under 60 ms?\n3. Does each client retry a request that times out, and for which requests was that checked?\n\nAnswer each question from its own note. Then write one report that merges the three answers and recommends one client for the checkout service, which sends 2,000 requests per second at peak and needs a p99 under 60 ms. Cite the note behind each fact. Only read: change no file.",
+        "The checkout service must pick one of two HTTP clients, Kestrel or Plover. The repository at `{}` holds three measurement notes in `notes/`, and each question below is answered by one of them:\n\n1. What p99 latency does each client reach at 2,000 requests per second?\n2. What is the highest request rate at which each client keeps its p99 under 60 ms?\n3. Does each client retry a request that times out, and for which requests was that checked?\n\nAnswer each question from its own note. Then write one report that merges the three answers and recommends one client for the checkout service, which sends 2,000 requests per second at peak and needs a p99 under 60 ms. Cite the note behind each fact. Only read: change no file.\n\nargs: board=on",
         root.display()
     )
 }
