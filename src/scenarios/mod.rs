@@ -35,6 +35,7 @@ pub mod database_migration_recovery;
 pub mod depth_ladder;
 pub mod dispatch_pipeline;
 mod domain;
+pub mod durable_store;
 pub mod engineering_endurance_ladder;
 pub mod fanout_ladder;
 pub(crate) mod fixture;
@@ -71,6 +72,7 @@ pub mod research_pipeline;
 pub mod restart_recovery;
 pub mod result_bounds;
 pub mod router_fault_contract;
+pub mod rule_audit;
 pub mod secret_hygiene;
 pub mod sequential_pipeline;
 pub mod session_continuity;
@@ -785,6 +787,8 @@ scenarios! {
     AsyncClientMigrationWide = "async_client_migration_wide" => async_client_migration::AsyncClientMigration { modules: async_client_migration::WIDE_MODULES },
     PendingBoard = "pending_board" => pending_board::PendingBoard { modules: pending_board::MODULES },
     PlainAnswer = "plain_answer" => plain_answer::PlainAnswer,
+    RuleAudit = "rule_audit" => rule_audit::RuleAudit,
+    DurableStore = "durable_store" => durable_store::DurableStore,
 }
 
 impl ScenarioId {
@@ -1154,7 +1158,7 @@ mod tests {
                 .materialize("run", scenario.canonical_seed())
                 .unwrap();
         }
-        assert_eq!(ids.len(), 140);
+        assert_eq!(ids.len(), 142);
     }
 
     #[test]

@@ -81,7 +81,9 @@
         "statement_importers",
         "async_client_migration",
         "async_client_migration_wide",
-        "pending_board"
+        "pending_board",
+        "rule_audit",
+        "durable_store"
       ]
     },
     {
@@ -315,6 +317,12 @@
     "pending_board": [
       "Python 3.9+ and Git on the runner host",
       "The kanban worker on the stack (stacks/workflow.yaml)"
+    ],
+    "rule_audit": [
+      "Python 3.9+ and Git on the runner host"
+    ],
+    "durable_store": [
+      "Python 3.9+ and Git on a Unix runner host (the probe forks)"
     ],
     "alertmanager_route_match": [
       "Pinned Alertmanager Git bundle"

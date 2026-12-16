@@ -3198,7 +3198,9 @@
         "async_client_migration",
         "async_client_migration_wide",
         "pending_board",
-        "plain_answer"
+        "plain_answer",
+        "rule_audit",
+        "durable_store"
       ]
     },
     "ScenarioMeasurement": {
