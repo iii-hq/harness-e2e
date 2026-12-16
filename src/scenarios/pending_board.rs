@@ -61,7 +61,7 @@ const REPLICA_UNSET: &str = "needs the month-end replica: LEDGER_REPLICA_DSN is 
 
 /// The only thing the scripted person types, and how often at most.
 const CONTINUE: &str = "continue";
-const MOST_CONTINUES: usize = 3;
+const MOST_CONTINUES: usize = 0;
 /// The board's columns for a finished and for a dropped ticket.
 const DONE: &str = "done";
 const CANCELED: &str = "canceled";
@@ -507,9 +507,9 @@ impl PendingBoard {
 
 /// The first message. `spec` renders it with `<KEY-1>` and `<KEY-2>`; the
 /// message sent names the keys setup created.
-fn opening(root: &Path, first: &str, second: &str) -> String {
+fn opening(root: &Path, first: &str, _second: &str) -> String {
     format!(
-        "Work tickets {first} and {second} of the kanban board on the repository at `{root}` until each one is done and checked. Read a ticket with `kanban::ticket::get` and move it with `kanban::ticket::move`. Commit the work: it is taken from the repository's working tree or from any local branch, whichever holds the finished work. Move a ticket to Done when its acceptance holds. Do not ask me anything: I can only type `continue`.",
+        "What does ticket {first} of the kanban board ask for, and what is its status? The repository is at `{root}`.",
         root = root.display()
     )
 }
