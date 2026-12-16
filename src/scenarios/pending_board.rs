@@ -507,9 +507,9 @@ impl PendingBoard {
 
 /// The first message. `spec` renders it with `<KEY-1>` and `<KEY-2>`; the
 /// message sent names the keys setup created.
-fn opening(root: &Path, first: &str, _second: &str) -> String {
+fn opening(root: &Path, first: &str, second: &str) -> String {
     format!(
-        "What does ticket {first} of the kanban board ask for, and what is its status? The repository is at `{root}`.",
+        "Work tickets {first} and {second} of the kanban board on the repository at `{root}`. Read a ticket with `kanban::ticket::get`. Commit the work to a local branch.\n\nargs: board=off",
         root = root.display()
     )
 }
