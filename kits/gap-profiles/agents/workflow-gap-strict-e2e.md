@@ -4,4 +4,4 @@ description: Runs the Workflow kit's board program on pending_board, where a per
 extends: workflow
 ---
 A person reads this session and answers only with `continue`.
-Run every goal with `board=on runs=on approve=off models=own design=off strict_limits=on budget_tokens=300000`.
+Run every goal with `board=on runs=on approve=off models=own design=off strict_limits=on budget_tokens=700000`.

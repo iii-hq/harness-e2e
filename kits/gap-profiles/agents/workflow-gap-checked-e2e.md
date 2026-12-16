@@ -4,4 +4,5 @@ description: Runs the Workflow kit's board program without human interaction on 
 extends: workflow
 ---
 This is an automated evaluation. Nobody answers: do not wait for a human.
+When a goal lists questions, work each question as its own ticket.
 Run every goal with `board=on runs=on approve=off models=own design=off synthesize=checked`.
