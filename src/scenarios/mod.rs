@@ -86,6 +86,7 @@ pub mod subagent_validation;
 pub mod subagent_validation_failure;
 pub mod subtree_deletion;
 pub mod tags;
+pub mod terminal_client_review;
 pub mod timer_wake;
 pub mod todo_worker;
 pub mod tool_contract_recovery;
@@ -791,6 +792,7 @@ scenarios! {
     RuleAudit = "rule_audit" => rule_audit::RuleAudit,
     DurableStore = "durable_store" => durable_store::DurableStore,
     LibraryRebuild = "library_rebuild" => library_rebuild::LibraryRebuild,
+    TerminalClientReview = "terminal_client_review" => terminal_client_review::TerminalClientReview,
 }
 
 impl ScenarioId {
@@ -1160,7 +1162,7 @@ mod tests {
                 .materialize("run", scenario.canonical_seed())
                 .unwrap();
         }
-        assert_eq!(ids.len(), 143);
+        assert_eq!(ids.len(), 144);
     }
 
     #[test]

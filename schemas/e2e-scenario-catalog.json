@@ -565,7 +565,8 @@
         "plain_answer",
         "rule_audit",
         "durable_store",
-        "library_rebuild"
+        "library_rebuild",
+        "terminal_client_review"
       ]
     },
     "ScenarioRealism": {

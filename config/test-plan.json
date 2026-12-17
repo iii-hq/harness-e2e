@@ -84,7 +84,8 @@
         "pending_board",
         "rule_audit",
         "durable_store",
-        "library_rebuild"
+        "library_rebuild",
+        "terminal_client_review"
       ]
     },
     {
@@ -324,6 +325,9 @@
     ],
     "durable_store": [
       "Python 3.9+ and Git on a Unix runner host (the probe forks)"
+    ],
+    "terminal_client_review": [
+      "Python 3.9+, Git and Rust 1.88+ with crates.io access on the runner host"
     ],
     "library_rebuild": [
       "Python 3.10+ with pip, Git and network (PyPI) on a Unix runner host"
