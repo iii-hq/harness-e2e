@@ -311,7 +311,7 @@ impl E2eContext {
         let binding = self.client.observe(
             observe::event(observe::MESSAGE_ADDED_TRIGGER)
                 .filters(json!({ "input.session_id": { "$eq": session_id } })),
-            &self.sink_id(observe::ENTRY_SINK_FUNCTION_ID),
+            self.sink_id(observe::ENTRY_SINK_FUNCTION_ID),
         );
         *self
             .entry_binding
