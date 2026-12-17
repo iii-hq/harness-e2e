@@ -46,6 +46,7 @@ const runtimeConfig: RuntimeConfig = {
     credential_delete: 'e2e::dashboard::credential-delete',
     trends_get: 'e2e::dashboard::trends-get',
     release_overview_get: 'e2e::dashboard::release-overview-get',
+    intelligence_get: 'e2e::dashboard::intelligence-get',
     version_compare: 'e2e::dashboard::version-compare',
     ci_sync_status_get: 'e2e::dashboard::ci-sync-status-get',
     ci_sync_set: 'e2e::dashboard::ci-sync-set',

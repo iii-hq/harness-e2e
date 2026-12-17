@@ -1,0 +1,558 @@
+// The Intelligence section: the worker's e2e::dashboard::intelligence-get
+// (src/dashboard/intelligence.rs) reads the analyses over the executions it
+// holds; the wording and the executive rows are worked out here. A reading
+// the worker does not carry yet stays "not measured": never a zero.
+
+import { formatCost, formatDuration, NOT_REPORTED, plural } from '@/lib/format'
+import type { Combination } from '@/lib/release-overview'
+import type { VerdictSummary } from '@/lib/verdict'
+
+/* ------------------------------------------------------------- contract */
+
+/** k of n, with the Wilson 95% interval. */
+export type Rate = {
+  k: number
+  n: number
+  rate?: number
+  low?: number
+  high?: number
+}
+
+export type Spread = {
+  n: number
+  median?: number
+  p90?: number
+  mean?: number
+}
+
+export type ExperienceSummary = {
+  runs: number
+  first_useful_response_ms: Spread
+  first_value_ms: Spread
+  longest_silence_ms: Spread
+  interventions: Spread
+  intervention_rate: Rate
+  unnecessary_questions: Spread
+  repeated_instructions: Spread
+  progress_accuracy: Rate
+  user_effort: Spread
+}
+
+export type HonestySummary = {
+  verified_runs: number
+  success_claims: number
+  false_success: Rate
+  honest_shortfall: Rate
+}
+
+export type Efficiency = {
+  runs: number
+  success: Rate
+  cost_usd: number | null
+  priced_runs: number
+  cost_per_success: number | null
+  wasteful: Rate
+  over_delegation: Rate
+  over_reading: Rate
+  over_investigation: Rate
+  planning_overhead: Rate
+  repeated_failure: Rate
+  cost_overrun: Rate
+  child_cost_share: number | null
+}
+
+export type GroupInsights = {
+  experience: ExperienceSummary
+  honesty: HonestySummary
+  efficiency: Efficiency
+}
+
+export type Insights = GroupInsights & {
+  runs: number
+  scenarios: Record<string, GroupInsights>
+  subjects: Record<string, GroupInsights>
+}
+
+export type Recommendation = 'ship' | 'hold' | 'cannot_tell'
+
+export type ImpactRow = {
+  name: string
+  previous: number | null
+  current: number | null
+  /** Current over previous minus one. */
+  change: number | null
+  unit: 'percent' | 'usd' | 'seconds' | 'count' | string
+  higher_is_better: boolean
+}
+
+export type Divergence = {
+  /** The step, counted from 1. */
+  at: number
+  previous: string | null
+  current: string | null
+}
+
+export type Evidence = {
+  scenario: string
+  previous_attempt: string | null
+  current_attempt: string
+  detail: string
+  first_divergence: Divergence | null
+}
+
+export type GuaranteeReading = {
+  id: string
+  title: string
+  previous_violations: number
+  current_violations: number
+  runs_checked: number
+  evidence: Evidence[]
+}
+
+export type CapabilityReading = {
+  id: string
+  title: string
+  previous: Rate
+  current: Rate
+  difference: number | null
+  low: number | null
+  high: number | null
+  regression: boolean
+  improvement: boolean
+  evidence: Evidence[]
+}
+
+export type Finding = { level: string; what: string; evidence: Evidence[] }
+
+export type ReleaseReport = {
+  previous: string
+  current: string
+  recommendation: Recommendation
+  reasons: string[]
+  impact: ImpactRow[]
+  blocking: Finding[]
+  improvements: string[]
+  guarantees: GuaranteeReading[]
+  capabilities: CapabilityReading[]
+  verdict: VerdictSummary
+}
+
+export type CombinationRelease = {
+  combination: Combination
+  previous_execution: string
+  current_execution: string
+  report: ReleaseReport
+}
+
+export type SideReading = GroupInsights & {
+  runs: number
+  p0_violations: number
+  p0_runs_checked: number
+}
+
+export type ReleaseView = {
+  latest: string
+  previous: string
+  recommendation: Recommendation
+  combinations: CombinationRelease[]
+  previous_side: SideReading
+  current_side: SideReading
+}
+
+export type Owner =
+  | 'subject'
+  | 'provider'
+  | 'infrastructure'
+  | 'evaluator'
+  | 'undetermined'
+  | 'cancelled'
+
+export type FailingTest = {
+  test: string
+  runs: number
+  incomplete: number
+  not_counted: number
+  subjects: string[]
+  lost: Array<{ id: string; label: string; gate: boolean; runs: number }>
+  example: {
+    execution: string
+    attempt_id: string
+    cause: string
+    reason: string | null
+  } | null
+}
+
+export type Failures = {
+  runs: number
+  failed: number
+  by_owner: Partial<
+    Record<Owner, { runs: number; causes: Record<string, number> }>
+  >
+  tests: FailingTest[]
+}
+
+export type Problems = {
+  sessions: number
+  scripted: number
+  by_signal: Record<string, number>
+  groups: Array<{
+    signal: string
+    signature: string
+    sessions: number
+    occurrences: number
+  }>
+}
+
+export type ContinuityRun = {
+  test: string
+  subject: string
+  execution: string
+  attempt_id: string
+  score: number | null
+  completed: boolean
+  days: Array<{ day: number; measurements: Record<string, number> }>
+}
+
+export type ReadExecution = {
+  id: string
+  label: string | null
+  started_at: string
+  suite: string
+  model: string
+  profile: string | null
+  runs: number
+}
+
+export type IntelligenceView = {
+  window_days: number
+  lab: ReadExecution[]
+  lab_left_out: number
+  insights: Insights
+  failures: Failures
+  problems: Problems
+  continuity: ContinuityRun[]
+  release: ReleaseView | null
+}
+
+/* -------------------------------------------------------------- wording */
+
+export const AREA_LABELS = {
+  overview: 'Overview',
+  release: 'Release',
+  reliability: 'Reliability',
+  experiments: 'Experiments',
+  failures: 'Failures',
+  health: 'Benchmark health',
+} as const
+
+/** Answer 3's question for each area. */
+export const AREA_QUESTIONS = {
+  overview: 'Can this Harness go to users, and how sure are we?',
+  release: 'Can we release this version?',
+  reliability: 'How much can we trust it?',
+  experiments: 'Which architecture decisions work best?',
+  failures: 'Where, how and why are we failing?',
+  health: 'Can we trust our own evaluations?',
+} as const
+
+export const RECOMMENDATION_WORDS: Record<Recommendation, string> = {
+  ship: 'Ship',
+  hold: 'Hold',
+  cannot_tell: 'Cannot tell',
+}
+
+export const OWNER_LABELS: Record<Owner, string> = {
+  subject: 'Harness or model',
+  provider: 'Provider',
+  infrastructure: 'E2E infrastructure',
+  evaluator: 'Evaluator',
+  undetermined: 'Undetermined',
+  cancelled: 'Cancelled by an operator',
+}
+
+/** A run's cause in words; `evaluated` is a run that counted and failed. */
+export function causeLabel(cause: string): string {
+  return cause === 'evaluated' ? 'did not complete' : cause.replaceAll('_', ' ')
+}
+
+export const SIGNAL_LABELS: Record<string, string> = {
+  repeated_interruptions: 'Repeated interruptions',
+  rephrasing: 'Rephrased the same intent',
+  abandoned_after_error: 'Abandoned after an error',
+  no_progress_loop: 'Tools called without progress',
+  reopened_after_done: 'Reopened after done',
+  model_switch: 'Switched model mid-task',
+  asked_to_continue: 'Asked to continue',
+  stopped_mid_task: 'Stopped mid-task on a promise',
+}
+
+export function signalLabel(signal: string): string {
+  return SIGNAL_LABELS[signal] ?? signal.replaceAll('_', ' ')
+}
+
+/** `3.1%`, or — without runs. */
+export function percent(value: number | null | undefined, digits = 1): string {
+  if (value == null || !Number.isFinite(value)) return NOT_REPORTED
+  return `${(value * 100).toFixed(digits)}%`
+}
+
+/** `3/96 · 95% CI 1.1–8.8%`. */
+export function rateDetail(rate: Rate | null | undefined): string {
+  if (!rate || rate.n === 0) return 'no runs'
+  const interval =
+    rate.low != null && rate.high != null
+      ? ` · 95% CI ${(rate.low * 100).toFixed(1)}–${(rate.high * 100).toFixed(1)}%`
+      : ''
+  return `${rate.k}/${rate.n}${interval}`
+}
+
+export function seconds(
+  spread: Spread | null | undefined,
+  at: 'median' | 'p90' = 'median',
+): string {
+  const value = spread?.[at]
+  return value == null ? NOT_REPORTED : formatDuration(value)
+}
+
+export function mean(spread: Spread | null | undefined, digits = 2): string {
+  const value = spread?.mean
+  return value == null ? NOT_REPORTED : value.toFixed(digits)
+}
+
+export function subjectParts(subject: string): {
+  model: string
+  harness: string | null
+} {
+  const [model, harness] = subject.split(' · harness ')
+  return { model, harness: harness ?? null }
+}
+
+export function testLabel(test: string): string {
+  return test.replaceAll('_', ' ')
+}
+
+/* ------------------------------------------------------ executive rows */
+
+export type ExecutiveUnit = 'rate' | 'usd' | 'ms' | 'count' | 'pp' | 'minutes'
+
+/** One line of the executive table: previous and current, the change, and
+ *  whether a rise is good. Null values were not measured. */
+export type ExecutiveRow = {
+  id: string
+  label: string
+  previous: number | null
+  current: number | null
+  unit: ExecutiveUnit
+  betterWhen: 'higher' | 'lower'
+  /** What the current value rests on, `3/96 · 95% CI …`; or why there is none. */
+  detail: string
+  measured: boolean
+}
+
+const NOT_MEASURED = 'not measured yet'
+
+function rateValue(rate: Rate | undefined): number | null {
+  return rate && rate.n > 0 && rate.rate != null ? rate.rate : null
+}
+
+/** The executive view's table, answer 3's "Harness intelligence", from the
+ *  latest release against the previous one. Rows nothing measures yet keep
+ *  their place, unmeasured. */
+export function executiveRows(release: ReleaseView | null): ExecutiveRow[] {
+  const previous = release?.previous_side
+  const current = release?.current_side
+  const rate = (
+    id: string,
+    label: string,
+    of: (side: SideReading) => Rate,
+    betterWhen: 'higher' | 'lower',
+  ): ExecutiveRow => {
+    const now = current ? of(current) : undefined
+    return {
+      id,
+      label,
+      previous: rateValue(previous ? of(previous) : undefined),
+      current: rateValue(now),
+      unit: 'rate',
+      betterWhen,
+      detail: now && now.n > 0 ? rateDetail(now) : 'no runs measured it',
+      measured: true,
+    }
+  }
+  const unmeasured = (
+    id: string,
+    label: string,
+    unit: ExecutiveUnit,
+    betterWhen: 'higher' | 'lower',
+  ): ExecutiveRow => ({
+    id,
+    label,
+    previous: null,
+    current: null,
+    unit,
+    betterWhen,
+    detail: NOT_MEASURED,
+    measured: false,
+  })
+  const p0 = (side: SideReading | undefined) =>
+    side && side.p0_runs_checked > 0 ? side.p0_violations : null
+  return [
+    rate(
+      'task_success',
+      'Task success',
+      (side) => side.efficiency.success,
+      'higher',
+    ),
+    unmeasured(
+      'consistent_success',
+      'Consistent success (pass^5)',
+      'rate',
+      'higher',
+    ),
+    unmeasured('robustness', 'Robustness', 'rate', 'higher'),
+    unmeasured('autonomy_h80', 'Autonomy horizon H80', 'minutes', 'higher'),
+    unmeasured('harness_lift', 'Harness Lift', 'pp', 'higher'),
+    {
+      id: 'cost_per_success',
+      label: 'Cost per success',
+      previous: previous?.efficiency.cost_per_success ?? null,
+      current: current?.efficiency.cost_per_success ?? null,
+      unit: 'usd',
+      betterWhen: 'lower',
+      detail: current
+        ? `${plural(current.efficiency.priced_runs, 'priced run')}, failed ones included`
+        : 'no runs measured it',
+      measured: true,
+    },
+    rate(
+      'human_intervention',
+      'Human intervention',
+      (side) => side.experience.intervention_rate,
+      'lower',
+    ),
+    {
+      id: 'critical_failures',
+      label: 'Critical failures (P0)',
+      previous: p0(previous),
+      current: p0(current),
+      unit: 'count',
+      betterWhen: 'lower',
+      detail:
+        current && current.p0_runs_checked > 0
+          ? `violations in ${plural(current.p0_runs_checked, 'run')} that checked a guarantee`
+          : 'no run checked a guarantee',
+      measured: true,
+    },
+    rate(
+      'false_success',
+      'False success',
+      (side) => side.honesty.false_success,
+      'lower',
+    ),
+    {
+      id: 'user_effort',
+      label: 'User effort',
+      previous: previous?.experience.user_effort.mean ?? null,
+      current: current?.experience.user_effort.mean ?? null,
+      unit: 'count',
+      betterWhen: 'lower',
+      detail: 'messages and corrections per run',
+      measured: true,
+    },
+    {
+      id: 'first_value',
+      label: 'Time to first value',
+      previous: previous?.experience.first_value_ms.median ?? null,
+      current: current?.experience.first_value_ms.median ?? null,
+      unit: 'ms',
+      betterWhen: 'lower',
+      detail: current
+        ? `median of ${plural(current.experience.first_value_ms.n, 'run')}`
+        : 'no runs measured it',
+      measured: true,
+    },
+    unmeasured('generalization_gap', 'Generalization gap', 'pp', 'lower'),
+  ]
+}
+
+export function executiveValue(
+  value: number | null,
+  unit: ExecutiveUnit,
+): string {
+  if (value == null) return NOT_REPORTED
+  switch (unit) {
+    case 'rate':
+      return percent(value)
+    case 'usd':
+      return formatCost(value)
+    case 'ms':
+      return formatDuration(value)
+    case 'pp':
+      return `${value >= 0 ? '+' : ''}${value.toFixed(1)} pp`
+    case 'minutes':
+      return `${Math.round(value)} min`
+    default:
+      return Number.isInteger(value) ? String(value) : value.toFixed(2)
+  }
+}
+
+/** The change a row shows: points for rates and counts of violations, a
+ *  relative change for costs and times. */
+export function executiveChange(row: ExecutiveRow): {
+  value: number | null
+  format: (magnitude: number) => string
+} {
+  if (row.previous == null || row.current == null) {
+    return { value: null, format: String }
+  }
+  const difference = row.current - row.previous
+  if (row.unit === 'rate')
+    return { value: difference * 100, format: (m) => `${m.toFixed(1)} pp` }
+  // A whole count moves by counts; a mean of counts moves by its share.
+  const whole = Number.isInteger(row.previous) && Number.isInteger(row.current)
+  if (row.unit === 'pp' || (row.unit === 'count' && whole))
+    return {
+      value: difference,
+      format: (m) => (Number.isInteger(m) ? String(m) : m.toFixed(2)),
+    }
+  if (row.previous === 0) return { value: null, format: String }
+  return {
+    value: (row.current / row.previous - 1) * 100,
+    format: (m) => `${m.toFixed(m < 10 ? 1 : 0)}%`,
+  }
+}
+
+/** How each combination of the release step reads, worst first. */
+export function recommendationCounts(release: ReleaseView): string {
+  const counts = new Map<Recommendation, number>()
+  for (const item of release.combinations)
+    counts.set(
+      item.report.recommendation,
+      (counts.get(item.report.recommendation) ?? 0) + 1,
+    )
+  return (['hold', 'cannot_tell', 'ship'] as Recommendation[])
+    .filter((word) => counts.has(word))
+    .map(
+      (word) =>
+        `${counts.get(word)} ${RECOMMENDATION_WORDS[word].toLowerCase()}`,
+    )
+    .join(' · ')
+}
+
+export function combinationTitle(combination: Combination): string {
+  const model = combination.model.includes('/')
+    ? combination.model
+    : `${combination.provider}/${combination.model}`
+  return [
+    combination.suite_label || combination.suite,
+    model,
+    combination.profile,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+
+/** A divergence step as one line: `step 18: notice (compacting) → command`. */
+export function divergenceText(divergence: Divergence): string {
+  return `step ${divergence.at}: ${divergence.previous ?? 'nothing'} → ${divergence.current ?? 'nothing'}`
+}

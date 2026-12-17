@@ -1,0 +1,276 @@
+/* The Intelligence section: the executive view and the five areas, on the
+   host's tables, status panel and tokens. Host tokens only; no borders: a
+   region is one background step (the cards), selection is surface-selected
+   and ink. The bundle's scoping prefixes each selector branch. */
+
+.in-page {
+  gap: calc(var(--spacing) * 5);
+}
+
+/* The areas: links, since each is a route; one row that scrolls sideways on
+   a narrow pane instead of wrapping. */
+.in-areas ul {
+  display: flex;
+  gap: calc(var(--spacing) * 1);
+  margin: 0;
+  padding: 0;
+  overflow-x: auto;
+  list-style: none;
+  scrollbar-width: none;
+}
+
+.in-area {
+  display: inline-flex;
+  align-items: center;
+  height: calc(var(--spacing) * 8);
+  padding: 0 calc(var(--spacing) * 3);
+  border-radius: var(--radius-sm);
+  color: var(--color-ink-faint);
+  font-size: var(--ds-text-sm, 0.8125rem);
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.in-area:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-ink);
+}
+
+.in-area[aria-current="page"] {
+  background: var(--color-surface-selected);
+  color: var(--color-ink);
+  font-weight: 600;
+}
+
+.in-area:focus-visible,
+.in-card:focus-visible,
+.in-link:focus-visible {
+  outline: 2px solid var(--color-rule-focus);
+  outline-offset: 2px;
+}
+
+.in-section,
+.in-combination,
+.in-verdict {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--spacing) * 2);
+  min-width: 0;
+}
+
+.in-combination {
+  scroll-margin-top: calc(var(--spacing) * 4);
+  gap: calc(var(--spacing) * 3);
+}
+
+.in-block {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--spacing) * 1.5);
+  min-width: 0;
+}
+
+.in-verdict-head,
+.in-combination-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--spacing) * 2) calc(var(--spacing) * 3);
+}
+
+.in-h2,
+.in-h3 {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--ds-text-md, 0.875rem);
+  font-weight: 600;
+}
+
+.in-h4 {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--ds-text-sm, 0.8125rem);
+  font-weight: 600;
+}
+
+.in-lead {
+  max-width: 52rem;
+  margin: 0;
+  color: var(--color-ink-faint);
+  font-size: var(--text-xs);
+  line-height: calc(var(--spacing) * 4.5);
+}
+
+.in-reasons,
+.in-findings,
+.in-evidence {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--spacing) * 1);
+  margin: 0;
+  padding-left: calc(var(--spacing) * 4);
+  color: var(--color-ink);
+  font-size: var(--ds-text-sm, 0.8125rem);
+}
+
+.in-evidence {
+  margin-top: calc(var(--spacing) * 1);
+  padding-left: calc(var(--spacing) * 3);
+  font-size: var(--text-xs);
+}
+
+.in-combinations {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--spacing) * 2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.in-combinations li {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--spacing) * 0.5);
+}
+
+.in-combination-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--spacing) * 3);
+  font-size: var(--ds-text-sm, 0.8125rem);
+}
+
+.in-faint {
+  color: var(--color-ink-faint);
+}
+
+.in-strong {
+  font-weight: 600;
+}
+
+.in-small {
+  font-size: var(--text-xs);
+}
+
+.in-mono,
+.in-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.in-link {
+  color: var(--color-ink);
+  text-decoration: underline;
+  text-decoration-color: var(--color-ink-ghost);
+  text-underline-offset: 2px;
+}
+
+.in-link:hover {
+  text-decoration-color: var(--color-ink);
+}
+
+.in-link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* A value over what it rests on. */
+.in-rate {
+  display: inline-flex;
+  flex-direction: column;
+  gap: calc(var(--spacing) * 0.5);
+}
+
+.in-detail {
+  color: var(--color-ink-faint);
+  font-family: var(--font-mono);
+  font-size: var(--ds-text-label, 0.6875rem);
+  font-variant-numeric: tabular-nums;
+}
+
+.in-clamp {
+  display: -webkit-box;
+  max-width: 28rem;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.in-table-viewport {
+  min-width: 0;
+}
+
+.in-table th[data-numeric],
+.in-table td.in-num {
+  text-align: right;
+}
+
+.in-table td.in-num .in-rate {
+  align-items: flex-end;
+}
+
+/* The executive view's areas: one background step, no border. */
+.in-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+  gap: calc(var(--spacing) * 2);
+}
+
+.in-card {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--spacing) * 1);
+  min-width: 0;
+  padding: calc(var(--spacing) * 3);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  text-decoration: none;
+}
+
+.in-card:hover {
+  background: var(--color-surface-hover);
+}
+
+.in-eyebrow {
+  color: var(--color-ink-faint);
+  font-family: var(--font-mono);
+  font-size: var(--ds-text-label, 0.6875rem);
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.in-card-value {
+  font-family: var(--font-mono);
+  font-size: var(--text-base);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.in-card-detail {
+  color: var(--color-ink-faint);
+  font-size: var(--text-xs);
+}
+
+.in-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--spacing) * 3);
+}
+
+.in-skeleton-line {
+  width: 40%;
+  height: calc(var(--spacing) * 5);
+}
+
+.in-skeleton-block {
+  height: calc(var(--spacing) * 40);
+}

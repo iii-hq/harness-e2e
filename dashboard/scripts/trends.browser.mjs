@@ -167,7 +167,7 @@ try {
     return requests(id).at(-1)
   }
   overviewFails = 1
-  await page.goto(`${server.url}#/ext/harness-e2e`)
+  await page.goto(`${server.url}#/ext/harness-e2e/trends`)
   await page.getByRole('heading', { name: 'Trends', level: 1 }).waitFor()
   await page.getByText('Couldn’t load the release overview').waitFor()
   await page.getByRole('heading', { name: 'Harness evolution' }).waitFor()

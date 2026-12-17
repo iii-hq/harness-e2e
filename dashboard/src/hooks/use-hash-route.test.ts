@@ -66,8 +66,17 @@ describe('a run page opened from a comparison', () => {
 })
 
 describe('dashboard hash routes', () => {
-  it('opens the release overview in the Console and rejects standalone routes', () => {
-    expect(routeFromHash('#/ext/harness-e2e')).toEqual(TRENDS)
+  it('opens the executive view in the Console and rejects standalone routes', () => {
+    expect(routeFromHash('#/ext/harness-e2e')).toEqual({
+      page: 'intelligence',
+      area: 'overview',
+    })
+    expect(routeFromHash('#/ext/harness-e2e/intelligence/health')).toEqual({
+      page: 'intelligence',
+      area: 'health',
+    })
+    expect(routeFromHash('#/ext/harness-e2e/intelligence/nope')).toBeNull()
+    expect(routeFromHash('#/ext/harness-e2e/trends')).toEqual(TRENDS)
     expect(routeFromHash('#/ext/harness-e2e?metric=turns')).toMatchObject({
       mode: 'overview',
       metric: 'turns',

@@ -3,6 +3,7 @@ import { type DashboardRoute, useHashRoute } from '@/hooks/use-hash-route'
 import { ExecutionComparePage } from '@/pages/ExecutionComparePage'
 import { ExecutionPage } from '@/pages/ExecutionPage'
 import { ExecutionsPage } from '@/pages/ExecutionsPage'
+import { IntelligencePage } from '@/pages/IntelligencePage'
 import { RunComparePage } from '@/pages/RunComparePage'
 import { StacksPage } from '@/pages/StacksPage'
 import { SuitesPage } from '@/pages/SuitesPage'
@@ -54,6 +55,8 @@ function RoutedPage({ route }: { route: DashboardRoute }) {
           metric={route.metric}
         />
       )
+    case 'intelligence':
+      return <IntelligencePage area={route.area} />
     case 'workspace':
       if (route.view === 'tests') return <TestsCatalogPage />
       return <ExecutionsPage />

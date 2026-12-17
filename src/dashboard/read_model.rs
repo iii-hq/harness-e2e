@@ -1266,6 +1266,11 @@ impl DashboardReadModel {
         runs
     }
 
+    /// Where a native execution's results file is in the data directory.
+    pub(super) fn results_file(&self, runs_dir: &Path, native: &str) -> PathBuf {
+        results_file(runs_dir.join(self.result_paths.get(native).map_or(native, String::as_str)))
+    }
+
     /// Completes a history page with what only the runs' native results and
     /// the listed executions hold: each run's sessions, calls and
     /// criteria, and the execution each observation is listed under.

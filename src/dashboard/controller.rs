@@ -96,6 +96,8 @@ pub(super) struct Controller {
     summaries: Mutex<Option<(Key, Arc<Vec<Value>>)>>,
     /// The last `release_overview`, kept as `summaries` is.
     overview: Mutex<Option<(Key, Arc<ReleaseOverview>)>>,
+    /// The last `intelligence`, kept as `summaries` is.
+    intelligence: Mutex<Option<(Key, Arc<super::intelligence::IntelligenceView>)>>,
     events: Option<Arc<DashboardEvents>>,
     /// Turns for the GitHub imports in the background (`GITHUB_IMPORTS`).
     github_imports: Semaphore,
@@ -151,6 +153,7 @@ impl Controller {
             read_model: RwLock::default(),
             summaries: Mutex::new(None),
             overview: Mutex::new(None),
+            intelligence: Mutex::new(None),
             events,
             github_imports: Semaphore::new(GITHUB_IMPORTS),
         });
@@ -572,6 +575,32 @@ impl Controller {
         }
         *kept = Some((key, overview.clone()));
         Ok(overview)
+    }
+
+    /// The Intelligence section's readings over the executions held.
+    pub(super) async fn intelligence(&self) -> Result<Arc<super::intelligence::IntelligenceView>> {
+        let (key, model) = self.keyed_read_model().await?;
+        let mut kept = self.intelligence.lock().await;
+        if let Some((at, view)) = kept.as_ref() {
+            if *at == key {
+                return Ok(view.clone());
+            }
+        }
+        let overview = self.release_overview().await?;
+        let summaries = self.summaries_of(key, &model).await?;
+        let runs_dir = self.runs_dir.clone();
+        let view = tokio::task::spawn_blocking(move || {
+            Arc::new(super::intelligence::view(
+                &summaries,
+                &overview,
+                &|native| model.results_file(&runs_dir, native),
+                chrono::Utc::now(),
+            ))
+        })
+        .await
+        .context("compute the intelligence readings")?;
+        *kept = Some((key, view.clone()));
+        Ok(view)
     }
 
     async fn invalidate_summaries(&self) {
@@ -1059,6 +1088,7 @@ pub(super) mod tests {
             read_model: RwLock::default(),
             summaries: Mutex::new(None),
             overview: Mutex::new(None),
+            intelligence: Mutex::new(None),
             events: None,
             github_imports: Semaphore::new(GITHUB_IMPORTS),
             ci_sync: crate::dashboard::ci_sync::CiSync::load(runs_dir),

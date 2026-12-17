@@ -206,6 +206,7 @@ describe('live dashboard transport', () => {
     installDashboardRuntimeConfig({
       functions: {
         release_overview_get: 'release-overview-get',
+        intelligence_get: 'intelligence-get',
         ci_sync_status_get: 'ci-sync-status-get',
         ci_sync_set: 'ci-sync-set',
         ci_sync_check: 'ci-sync-check',

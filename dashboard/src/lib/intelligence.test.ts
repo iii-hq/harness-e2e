@@ -1,0 +1,114 @@
+import { describe, expect, it } from 'vitest'
+import {
+  causeLabel,
+  type ExecutiveRow,
+  executiveChange,
+  executiveRows,
+  type ReleaseView,
+  type SideReading,
+} from './intelligence'
+
+const rate = (k: number, n: number) => ({ k, n, rate: n ? k / n : undefined })
+
+function side(over: {
+  success: [number, number]
+  falseSuccess: [number, number]
+  p0: [number, number]
+  effort: number
+  cost: number
+}): SideReading {
+  return {
+    runs: over.success[1],
+    experience: {
+      intervention_rate: rate(0, over.success[1]),
+      user_effort: { mean: over.effort },
+      first_value_ms: { median: 4000, n: over.success[1] },
+    },
+    honesty: { false_success: rate(...over.falseSuccess) },
+    efficiency: {
+      success: rate(...over.success),
+      cost_per_success: over.cost,
+      priced_runs: over.success[1],
+    },
+    p0_violations: over.p0[0],
+    p0_runs_checked: over.p0[1],
+  } as unknown as SideReading
+}
+
+const release = {
+  previous_side: side({
+    success: [90, 100],
+    falseSuccess: [1, 100],
+    p0: [0, 20],
+    effort: 0.1,
+    cost: 0.01,
+  }),
+  current_side: side({
+    success: [45, 50],
+    falseSuccess: [0, 50],
+    p0: [1, 10],
+    effort: 0.12,
+    cost: 0.0125,
+  }),
+} as unknown as ReleaseView
+
+const row = (id: string) => {
+  const found = executiveRows(release).find((item) => item.id === id)
+  if (!found) throw new Error(id)
+  return found
+}
+
+describe('executive view', () => {
+  it('keeps every row of answer 3, unmeasured ones in their place', () => {
+    const rows = executiveRows(null)
+    expect(rows.map((item) => item.id)).toEqual([
+      'task_success',
+      'consistent_success',
+      'robustness',
+      'autonomy_h80',
+      'harness_lift',
+      'cost_per_success',
+      'human_intervention',
+      'critical_failures',
+      'false_success',
+      'user_effort',
+      'first_value',
+      'generalization_gap',
+    ])
+    expect(rows.every((item) => item.current == null)).toBe(true)
+    expect(row('robustness')).toMatchObject({
+      measured: false,
+      detail: 'not measured yet',
+    })
+  })
+
+  it('reads both sides of the release', () => {
+    expect(row('task_success')).toMatchObject({ previous: 0.9, current: 0.9 })
+    expect(row('task_success').detail).toMatch(/^45\/50/)
+    expect(row('critical_failures')).toMatchObject({ previous: 0, current: 1 })
+    expect(row('critical_failures').detail).toBe(
+      'violations in 10 runs that checked a guarantee',
+    )
+  })
+
+  it('moves a rate by points, a whole count by counts, the rest by share', () => {
+    const change = (item: ExecutiveRow) => {
+      const { value, format } = executiveChange(item)
+      return value == null
+        ? null
+        : `${Math.sign(value)}:${format(Math.abs(value))}`
+    }
+    expect(change(row('false_success'))).toBe('-1:1.0 pp')
+    expect(change(row('critical_failures'))).toBe('1:1')
+    expect(change(row('cost_per_success'))).toBe('1:25%')
+    expect(change(row('user_effort'))).toBe('1:20%')
+    expect(change(row('robustness'))).toBeNull()
+  })
+
+  it('says a counted failure in words', () => {
+    expect(causeLabel('evaluated')).toBe('did not complete')
+    expect(causeLabel('provider_infrastructure')).toBe(
+      'provider infrastructure',
+    )
+  })
+})
