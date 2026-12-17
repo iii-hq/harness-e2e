@@ -190,6 +190,9 @@ struct InsightsArgs {
     /// Print the readings as JSON.
     #[arg(long)]
     json: bool,
+    /// Permutations of each A/A comparison's tests, at least 1 (default 10000).
+    #[arg(long)]
+    permutations: Option<usize>,
 }
 
 #[derive(Debug, Args)]
@@ -351,7 +354,14 @@ fn insights(args: InsightsArgs) -> Result<()> {
     for path in &args.paths {
         documents.extend(harness_e2e::intelligence::documents(path)?);
     }
-    let insights = harness_e2e::intelligence::insights(&documents);
+    let mut insights = harness_e2e::intelligence::insights(&documents);
+    let rule = || verdict::Rule {
+        permutations: args.permutations.unwrap_or(10_000).max(1),
+        ..verdict::Rule::default()
+    };
+    insights.calibration = Some(harness_e2e::intelligence::calibration::assess(
+        &documents, &rule,
+    ));
     if args.json {
         println!("{}", serde_json::to_string_pretty(&insights)?);
     } else {

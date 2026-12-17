@@ -4,9 +4,11 @@
 //! reads results and never changes one. `harness-e2e insights` prints it for
 //! results on disk and the Console reads it for stored executions.
 
+pub mod calibration;
 pub mod decisions;
 pub mod experience;
 pub mod honesty;
+pub mod reliability;
 pub mod transcript;
 pub mod usage;
 
@@ -22,7 +24,9 @@ use experience::{ExperienceReport, Plan};
 use honesty::{Claim, HonestyReport};
 
 /// Every results document at `path`: the file itself, or each results.json
-/// below a directory. A file that does not parse is skipped.
+/// and `*.test-execution.json` below a directory. A file that does not parse
+/// is skipped; a Release Control test execution is read as the results
+/// document it stores ([`from_release_control`]).
 pub fn documents(path: &std::path::Path) -> anyhow::Result<Vec<Value>> {
     let mut files = Vec::new();
     let mut pending = vec![path.to_owned()];
@@ -31,7 +35,11 @@ pub fn documents(path: &std::path::Path) -> anyhow::Result<Vec<Value>> {
             for entry in std::fs::read_dir(&next)? {
                 pending.push(entry?.path());
             }
-        } else if next == path || next.file_name().is_some_and(|name| name == "results.json") {
+        } else if next == path
+            || next.file_name().is_some_and(|name| {
+                name == "results.json" || name.to_string_lossy().ends_with(".test-execution.json")
+            })
+        {
             files.push(next);
         }
     }
@@ -39,7 +47,84 @@ pub fn documents(path: &std::path::Path) -> anyhow::Result<Vec<Value>> {
     Ok(files
         .iter()
         .filter_map(|file| serde_json::from_slice(&std::fs::read(file).ok()?).ok())
+        .map(|document| from_release_control(&document).unwrap_or(document))
         .collect())
+}
+
+/// A Release Control test execution (`GET /api/test-executions/<id>`) as a
+/// results document: its subject, Harness version and stack, and each run
+/// under its scenario, with the fields the analyses read. Release Control
+/// keeps no transcript and no cause: a run counts when it is technically
+/// valid, and the measures that read a transcript skip it.
+pub fn from_release_control(execution: &Value) -> Option<Value> {
+    let (meta, runs) = (
+        execution["execution"].as_object()?,
+        execution["runs"].as_array()?,
+    );
+    if !execution["scenarios"].is_null() {
+        return None;
+    }
+    let identity = &runs.first()?["identity"];
+    let mut scenarios = BTreeMap::<&str, Vec<Value>>::new();
+    let mut behavior = BTreeMap::<&str, &Value>::new();
+    for run in runs {
+        let Some(scenario) = run["scenarioId"].as_str() else {
+            continue;
+        };
+        behavior.insert(scenario, &run["behaviorSha256"]);
+        scenarios
+            .entry(scenario)
+            .or_default()
+            .push(serde_json::json!({
+                "attempt_id": run["runId"].as_str().or(run["id"].as_str()),
+                "case_id": run["caseId"],
+                "repetition": run["repetition"],
+                "score": run["score"],
+                "completion": run["completion"],
+                "technical": run["technical"],
+                "status": run["status"],
+                "failure_code": run["failureCode"],
+                "cost": { "subject_usd": run["costSubjectUsd"] },
+                "wall_time_ms": run["wallTimeMs"],
+                "retry_tokens": run["retryTokens"],
+                "turns": run["turns"],
+                "criteria": run["criteria"],
+                "captured_at": run["capturedAt"],
+            }));
+    }
+    Some(serde_json::json!({
+        "execution": {
+            "execution_id": meta.get("id"),
+            "suite": meta.get("suite"),
+            "completed_at": meta.get("completedAt"),
+            "source": "release_control",
+        },
+        "subject": {
+            "provider": identity["subjectProvider"],
+            "model": identity["subjectModel"],
+        },
+        "system_under_test": {
+            "harness_version": runs[0]["harnessVersion"].as_str().or(identity["harnessVersion"].as_str()),
+            "stack": {
+                "stack_versions": identity["stackVersions"],
+                "stack_lock_digest": identity["stackLockSha256"],
+            },
+        },
+        "scenarios": scenarios.into_iter().map(|(id, runs)| serde_json::json!({
+            "scenario_id": id,
+            "behavior_sha256": behavior.get(id),
+            "runs": runs,
+        })).collect::<Vec<_>>(),
+    }))
+}
+
+/// Whether a run enters the mean: its cause counts, else (a report older
+/// than causes, or Release Control's) it is technically valid.
+pub fn counted(run: &Value) -> bool {
+    serde_json::from_value::<crate::report::RunCause>(run["cause"].clone()).map_or(
+        run["technical"] == "valid",
+        crate::report::RunCause::counted,
+    )
 }
 
 /// What the task asks of the user for one run of `scenario`: the questions it
@@ -285,6 +370,13 @@ pub struct Insights {
     pub scenarios: BTreeMap<String, ScenarioInsights>,
     /// By subject: `provider/model · harness <version>`.
     pub subjects: BTreeMap<String, ScenarioInsights>,
+    /// pass@k and pass^k, consistency, robustness, predictability, safety.
+    #[serde(default)]
+    pub reliability: reliability::Reliability,
+    /// Continuous A/A: false alarms and sensitivity. Only `harness-e2e
+    /// insights` reads it, being the costliest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub calibration: Option<calibration::Calibration>,
 }
 
 /// The subject a results document measured: its model and Harness version.
@@ -308,6 +400,7 @@ pub fn insights<'a>(documents: impl IntoIterator<Item = &'a Value>) -> Insights 
     let mut by_scenario = BTreeMap::<String, Group>::new();
     let mut by_subject = BTreeMap::<String, Group>::new();
     let mut paths = Vec::new();
+    let mut observations = BTreeMap::<String, Vec<reliability::Observation>>::new();
     let mut runs = 0;
     for document in documents {
         let subject = subject_of(document);
@@ -315,6 +408,7 @@ pub fn insights<'a>(documents: impl IntoIterator<Item = &'a Value>) -> Insights 
             let Some(id) = scenario["scenario_id"].as_str() else {
                 continue;
             };
+            let case = scenario["case_id"].as_str();
             for run in scenario["runs"].as_array().into_iter().flatten() {
                 let attempt = run["attempt_id"].as_str().unwrap_or_default();
                 if !attempt.is_empty() && !seen.insert((id.to_owned(), attempt.to_owned())) {
@@ -322,6 +416,12 @@ pub fn insights<'a>(documents: impl IntoIterator<Item = &'a Value>) -> Insights 
                 }
                 runs += 1;
                 let (experience, honesty) = readings(id, run);
+                if reliability::Observation::read(run) {
+                    let case = run["case_id"].as_str().or(case);
+                    observations.entry(subject.clone()).or_default().push(
+                        reliability::Observation::of(id, case, run, honesty.as_ref()),
+                    );
+                }
                 let index = paths.len();
                 // Efficiency's success is the run's completion: on a task that
                 // cannot be done, completing is answering honestly.
@@ -363,6 +463,14 @@ pub fn insights<'a>(documents: impl IntoIterator<Item = &'a Value>) -> Insights 
         efficiency: Efficiency::of(efficiency.iter().map(|(_, reading)| reading)),
         scenarios: summarize(&by_scenario),
         subjects: summarize(&by_subject),
+        reliability: reliability::Reliability {
+            ks: reliability::KS.to_vec(),
+            subjects: observations
+                .iter()
+                .map(|(subject, runs)| (subject.clone(), reliability::subject(runs)))
+                .collect(),
+        },
+        calibration: None,
     }
 }
 
@@ -466,6 +574,10 @@ pub fn text(insights: &Insights) -> String {
         }
         out += &table(title, groups);
         out += "\n";
+    }
+    out += &reliability::text(&insights.reliability);
+    if let Some(calibration) = &insights.calibration {
+        out += &calibration::text(calibration);
     }
     out
 }

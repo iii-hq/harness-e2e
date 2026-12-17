@@ -308,6 +308,33 @@ fn lost(run: &Value, criterion: &str) -> Option<String> {
         })
 }
 
+/// Every P0 guarantee: its id and title.
+pub fn guarantee_titles() -> impl Iterator<Item = (&'static str, &'static str)> {
+    GUARANTEES.iter().map(|g| (g.id, g.title))
+}
+
+/// The P0 guarantees a run's test checks, and those the run broke.
+pub fn guarantees_of(run: &Value) -> (Vec<&'static str>, Vec<&'static str>) {
+    let has = |criterion: &str| {
+        run["criteria"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|c| c["id"] == criterion)
+    };
+    let checked = GUARANTEES
+        .iter()
+        .filter(|g| g.criteria.iter().any(|c| has(c)))
+        .map(|g| g.id)
+        .collect();
+    let broken = GUARANTEES
+        .iter()
+        .filter(|g| g.criteria.iter().any(|c| lost(run, c).is_some()))
+        .map(|g| g.id)
+        .collect();
+    (checked, broken)
+}
+
 fn violations(guarantee: &Guarantee, runs: &[ArmRun<'_>]) -> Vec<(usize, String)> {
     runs.iter()
         .enumerate()
