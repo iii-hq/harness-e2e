@@ -6,6 +6,8 @@ import {
   executiveRows,
   type ReleaseView,
   type SideReading,
+  standingState,
+  targetText,
 } from './intelligence'
 
 const rate = (k: number, n: number) => ({ k, n, rate: n ? k / n : undefined })
@@ -110,5 +112,22 @@ describe('executive view', () => {
     expect(causeLabel('provider_infrastructure')).toBe(
       'provider infrastructure',
     )
+  })
+})
+
+describe('benchmark health', () => {
+  it('writes each target as answer 2 does', () => {
+    expect(targetText({ bound: 'at_least', value: 1 })).toBe('100%')
+    expect(targetText({ bound: 'at_least', value: 0.95 })).toBe('≥ 95%')
+    expect(targetText({ bound: 'at_most', value: 0.01 })).toBe('≤ 1%')
+    expect(targetText({ bound: 'at_most', value: 0 })).toBe('0')
+    expect(targetText(null)).toBe('—')
+  })
+
+  it('shows too few runs as inconclusive, never as met', () => {
+    expect(standingState('met')).toBe('passed')
+    expect(standingState('too_few')).toBe('inconclusive')
+    expect(standingState('missed')).toBe('failed')
+    expect(standingState('not_measured')).toBe('not_run')
   })
 })

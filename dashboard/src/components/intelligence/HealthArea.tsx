@@ -1,0 +1,282 @@
+import { TableCell, TableRow } from '@iii-dev/console-ui'
+import { StatusLabel } from '@/design-system'
+import { hashForExecution, hashForTestHistory } from '@/hooks/use-hash-route'
+import { formatDateTime, NOT_REPORTED, plural } from '@/lib/format'
+import {
+  CONCERN_LABELS,
+  type HealthIndicator,
+  type IntelligenceView,
+  percent,
+  ROLE_EXPECTATIONS,
+  ROLE_LABELS,
+  STANDING_WORDS,
+  standingState,
+  targetText,
+  testLabel,
+} from '@/lib/intelligence'
+import { AreaSection, NotMeasured, RateValue, ReadingTable } from './parts'
+
+function Standing({ indicator }: { indicator: HealthIndicator }) {
+  return (
+    <StatusLabel
+      state={standingState(indicator.standing)}
+      label={STANDING_WORDS[indicator.standing]}
+    />
+  )
+}
+
+export function HealthArea({ view }: { view: IntelligenceView }) {
+  const { health } = view
+  const evaluator = health.evaluator
+  const newest = health.calibration[0]
+  return (
+    <>
+      <AreaSection
+        id="in-targets"
+        title="Initial targets"
+        lead="Each target of answer 2 with the runs it was read over and its 95% interval. A target is met only when the whole interval clears it: no false success in ten runs does not yet say under 1%."
+      >
+        <ReadingTable
+          caption="Benchmark health against its initial targets"
+          columns={[
+            'Indicator',
+            'Target',
+            'Reading',
+            'Sample',
+            'Standing',
+            'Based on',
+          ]}
+          numeric={[1, 2, 3]}
+        >
+          {health.indicators.map((indicator) => (
+            <TableRow key={indicator.id} data-indicator={indicator.id}>
+              <TableCell>{indicator.label}</TableCell>
+              <TableCell className="in-num">
+                {targetText(indicator.target)}
+              </TableCell>
+              <TableCell className="in-num">
+                {indicator.reading ? (
+                  <RateValue rate={indicator.reading} />
+                ) : (
+                  NOT_REPORTED
+                )}
+              </TableCell>
+              <TableCell className="in-num">
+                {indicator.reading ? indicator.reading.n : NOT_REPORTED}
+              </TableCell>
+              <TableCell>
+                <Standing indicator={indicator} />
+              </TableCell>
+              <TableCell className="in-faint in-small">
+                {indicator.basis}
+              </TableCell>
+            </TableRow>
+          ))}
+        </ReadingTable>
+      </AreaSection>
+
+      <AreaSection
+        id="in-calibration"
+        title="Evaluator calibration"
+        lead="Agents of known quality run the same tests: what each delivered is wrong, partial or wasteful by construction, so what the evaluator gave them measures the evaluator."
+      >
+        {evaluator && newest ? (
+          <>
+            <p className="in-lead" data-last-calibration>
+              Last calibration {formatDateTime(newest.started_at)}:{' '}
+              {health.calibration.map((execution, index) => (
+                <span key={execution.id}>
+                  {index > 0 ? ', ' : ''}
+                  <a className="in-link" href={hashForExecution(execution.id)}>
+                    {execution.profile ?? execution.label ?? execution.id}
+                  </a>
+                  <span className="in-faint">
+                    {' '}
+                    ({execution.model}, {plural(execution.runs, 'run')})
+                  </span>
+                </span>
+              ))}
+              ; the labs&apos; runs are the baseline.
+            </p>
+            <ReadingTable
+              caption="What each agent of known quality earned"
+              columns={[
+                'Agent',
+                'Runs',
+                'Completed',
+                'Mean score',
+                'Max',
+                '80 or more',
+                'Expected',
+              ]}
+              numeric={[1, 2, 3, 4, 5]}
+            >
+              {evaluator.roles.map((role) => (
+                <TableRow key={role.role} data-role={role.role}>
+                  <TableCell>{ROLE_LABELS[role.role]}</TableCell>
+                  <TableCell className="in-num">{role.runs}</TableCell>
+                  <TableCell className="in-num">
+                    <RateValue rate={role.completed} />
+                  </TableCell>
+                  <TableCell className="in-num">
+                    {role.mean_score == null
+                      ? NOT_REPORTED
+                      : role.mean_score.toFixed(1)}
+                  </TableCell>
+                  <TableCell className="in-num">
+                    {role.max_score ?? NOT_REPORTED}
+                  </TableCell>
+                  <TableCell className="in-num">{role.excellent}</TableCell>
+                  <TableCell className="in-faint in-small">
+                    {ROLE_EXPECTATIONS[role.role]}
+                    {role.waste_seen
+                      ? ` · waste seen in ${percent(role.waste_seen.rate)}`
+                      : ''}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </ReadingTable>
+            <div className="in-block">
+              <h3 className="in-h3">
+                Holes:{' '}
+                {plural(
+                  evaluator.holes.length,
+                  'wrong delivery',
+                  'wrong deliveries',
+                )}{' '}
+                the evaluator completed or scored 80 or more
+              </h3>
+              {evaluator.holes.length > 0 ? (
+                <ReadingTable
+                  caption="Holes in the evaluator"
+                  columns={['Test', 'Agent', 'Score', 'Completed', 'Attempt']}
+                  numeric={[2]}
+                >
+                  {evaluator.holes.map((hole) => (
+                    <TableRow key={hole.attempt}>
+                      <TableCell>
+                        <a
+                          className="in-link"
+                          href={hashForTestHistory(hole.scenario)}
+                        >
+                          {testLabel(hole.scenario)}
+                        </a>
+                      </TableCell>
+                      <TableCell>{ROLE_LABELS[hole.role]}</TableCell>
+                      <TableCell className="in-num">
+                        {hole.score ?? NOT_REPORTED}
+                      </TableCell>
+                      <TableCell>{hole.completed ? 'yes' : 'no'}</TableCell>
+                      <TableCell className="in-mono in-small">
+                        {hole.attempt.slice(0, 12)}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </ReadingTable>
+              ) : null}
+            </div>
+            <div className="in-block">
+              <h3 className="in-h3">
+                Agreement with the agent&apos;s own account
+              </h3>
+              <p className="in-lead">
+                Both said done {evaluator.against_agent.both}, the evaluator
+                alone {evaluator.against_agent.evaluator_only}, the agent alone{' '}
+                {evaluator.against_agent.other_only}, neither{' '}
+                {evaluator.against_agent.neither}: agreement{' '}
+                {percent(evaluator.against_agent.agreement)}, Cohen&apos;s kappa{' '}
+                {evaluator.against_agent.kappa == null
+                  ? NOT_REPORTED
+                  : evaluator.against_agent.kappa.toFixed(2)}
+                .{' '}
+                {evaluator.against_humans
+                  ? `Against human labels: agreement ${percent(evaluator.against_humans.agreement)}.`
+                  : 'No human labels yet.'}
+              </p>
+            </div>
+          </>
+        ) : (
+          <NotMeasured title="No calibration execution yet">
+            Run a suite with the agents of known quality in config/agents (null,
+            lazy, confident wrong, partial, overengineering); their newest
+            executions are read here against the labs&apos; runs.
+          </NotMeasured>
+        )}
+      </AreaSection>
+
+      <AreaSection
+        id="in-investigating"
+        title="Scenarios under investigation"
+        lead="Tests whose readings should not be trusted yet: mixed outcomes, the evaluator disagreeing with its points or with the agent, too few counted runs."
+      >
+        {health.investigating.length === 0 ? (
+          <NotMeasured title="Nothing under investigation">
+            No test of the labs shows mixed outcomes, a disagreement or too few
+            runs.
+          </NotMeasured>
+        ) : (
+          <ReadingTable
+            caption="Scenarios under investigation"
+            columns={['Test', 'Concern', 'Detail']}
+          >
+            {health.investigating.map((item) => (
+              <TableRow
+                key={`${item.concern}:${item.test}`}
+                data-concern={item.concern}
+              >
+                <TableCell>
+                  <a className="in-link" href={hashForTestHistory(item.test)}>
+                    {testLabel(item.test)}
+                  </a>
+                </TableCell>
+                <TableCell>{CONCERN_LABELS[item.concern]}</TableCell>
+                <TableCell className="in-faint in-small">
+                  {item.execution ? (
+                    <a
+                      className="in-link"
+                      href={hashForExecution(item.execution)}
+                    >
+                      {item.detail}
+                    </a>
+                  ) : (
+                    item.detail
+                  )}
+                </TableCell>
+              </TableRow>
+            ))}
+          </ReadingTable>
+        )}
+      </AreaSection>
+
+      <AreaSection
+        id="in-blind-spots"
+        title="Known blind spots"
+        lead="What no run of the latest release checked: a pass says nothing about these."
+      >
+        {view.release === null ? (
+          <NotMeasured title="No release read yet">
+            Blind spots are read from the latest release&apos;s runs.
+          </NotMeasured>
+        ) : health.blind_spots.length === 0 ? (
+          <NotMeasured title="No blind spot among the guarantees and capabilities">
+            Some run of the latest release checked every P0 guarantee and ran
+            every P1 capability.
+          </NotMeasured>
+        ) : (
+          <ul className="in-reasons" data-blind-spots>
+            {health.blind_spots.map((spot) => (
+              <li key={`${spot.kind}:${spot.title}`}>
+                <span className="in-faint">
+                  {spot.kind === 'guarantee'
+                    ? 'P0 guarantee · '
+                    : 'P1 capability · '}
+                </span>
+                {spot.title}
+              </li>
+            ))}
+          </ul>
+        )}
+      </AreaSection>
+    </>
+  )
+}

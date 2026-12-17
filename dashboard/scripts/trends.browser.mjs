@@ -242,16 +242,16 @@ try {
   // The measure is in the hash and kept by a reload; the score is the default.
   const metrics = page.getByRole('radiogroup', { name: 'Metric' })
   await metrics.getByRole('radio', { name: 'Turns' }).click()
-  await hashMatches(/harness-e2e\?metric=turns$/)
+  await hashMatches(/harness-e2e\/trends\?metric=turns$/)
   await page.reload()
   await verdictLine.waitFor()
   assert.equal(
     await metrics.getByRole('radio', { name: 'Turns' }).isChecked(),
     true,
   )
-  await hashMatches(/harness-e2e\?metric=turns$/)
+  await hashMatches(/harness-e2e\/trends\?metric=turns$/)
   await metrics.getByRole('radio', { name: 'Score' }).click()
-  await hashMatches(/harness-e2e$/)
+  await hashMatches(/harness-e2e\/trends$/)
 
   // CI sync: Download turns it on and the line says where it is; Check now
   // asks once; a worker without `gh` signed in says how to fix it; Turn off
@@ -312,7 +312,7 @@ try {
   // Back to the release overview, every series control where it started.
   const beforeBack = requests('trends-get').length
   await page.getByRole('button', { name: 'Back to release overview' }).click()
-  await hashMatches(/harness-e2e$/)
+  await hashMatches(/harness-e2e\/trends$/)
   assert.deepEqual(await askedAfter('trends-get', beforeBack), {})
   await verdictMatches()
 

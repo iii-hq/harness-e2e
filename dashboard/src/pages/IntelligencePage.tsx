@@ -2,6 +2,7 @@ import { Skeleton, TableCell, TableRow } from '@iii-dev/console-ui'
 import { useCallback, useEffect, useState } from 'react'
 import { DashboardPageActions } from '@/components/DashboardPageActions'
 import { FailuresArea } from '@/components/intelligence/FailuresArea'
+import { HealthArea } from '@/components/intelligence/HealthArea'
 import {
   AreaSection,
   NotMeasured,
@@ -95,6 +96,29 @@ function topOwner(view: IntelligenceView): string {
   return top
     ? `most on ${OWNER_LABELS[top[0]].toLowerCase()} (${top[1].runs})`
     : ''
+}
+
+function healthHeadline(view: IntelligenceView): string {
+  const read = view.health.indicators.filter(
+    (indicator) => indicator.target && indicator.standing !== 'not_measured',
+  )
+  if (read.length === 0) return '—'
+  const met = read.filter((indicator) => indicator.standing === 'met').length
+  return `${met} of ${read.length} met`
+}
+
+function healthDetail(view: IntelligenceView): string {
+  const targets = view.health.indicators.filter((indicator) => indicator.target)
+  const unread = targets.filter(
+    (indicator) => indicator.standing === 'not_measured',
+  ).length
+  const evaluator = view.health.indicators.find(
+    (indicator) => indicator.id === 'evaluator_false_success',
+  )
+  const parts = [`${unread} of ${targets.length} targets not measured yet`]
+  if (evaluator?.reading)
+    parts.unshift(`evaluator false success ${percent(evaluator.reading.rate)}`)
+  return parts.join(' · ')
 }
 
 function Overview({ view }: { view: IntelligenceView }) {
@@ -222,7 +246,11 @@ function Overview({ view }: { view: IntelligenceView }) {
           value={`${view.failures.failed} of ${view.failures.runs}`}
           detail={`runs failed · ${topOwner(view)}`}
         />
-        <AreaCard area="health" value="—" detail="calibration not read yet" />
+        <AreaCard
+          area="health"
+          value={healthHeadline(view)}
+          detail={healthDetail(view)}
+        />
       </section>
 
       <p className="in-lead in-faint" data-lab-cost>
@@ -269,16 +297,6 @@ function ExperimentsArea() {
         </NotMeasured>
       </AreaSection>
     </>
-  )
-}
-
-function HealthArea() {
-  return (
-    <NotMeasured title="Benchmark health is not read yet">
-      Historical regressions, mutations, A/A false alarms, failure attribution
-      and the evaluator's calibration land here, each with its initial target,
-      sample size and confidence interval.
-    </NotMeasured>
   )
 }
 
@@ -353,7 +371,7 @@ export function IntelligencePage({ area }: { area: IntelligenceArea }) {
       ) : area === 'failures' ? (
         <FailuresArea view={view} />
       ) : (
-        <HealthArea />
+        <HealthArea view={view} />
       )}
     </div>
   )

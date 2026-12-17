@@ -7,6 +7,8 @@
 //!   combination, read as `harness-e2e release` reads two executions.
 //! - The labs (reliability, failures): the newest execution of each series
 //!   that started in the last [`WINDOW_DAYS`] days.
+//! - Benchmark health (`super::health`): the labs' runs, and the newest
+//!   executions of the agents of known quality, whenever they ran.
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -15,6 +17,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::Value;
 
+use super::health;
 use super::overview::{Combination, ReleaseOverview};
 use super::trends::{execution, natives};
 use crate::intelligence::decisions::Efficiency;
@@ -28,6 +31,8 @@ pub(super) const WINDOW_DAYS: i64 = 7;
 // execution is ~60 MB, transcripts included); this cap bounds the labs' set.
 // Stream the per-run readings if the Console must read more executions.
 const MAX_LAB_EXECUTIONS: usize = 8;
+/// The newest executions of agents of known quality read: one a profile.
+const MAX_CALIBRATION_EXECUTIONS: usize = 6;
 /// The recurring problems listed.
 const MAX_PROBLEMS: usize = 12;
 
@@ -49,6 +54,7 @@ pub(super) struct IntelligenceView {
     /// The latest release against the previous one; null with fewer than
     /// two releases.
     pub release: Option<ReleaseView>,
+    pub health: health::Health,
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
@@ -224,6 +230,7 @@ pub(super) fn view(
     // The newest execution of each series of the window.
     let since = now - TimeDelta::days(WINDOW_DAYS);
     let mut newest = BTreeMap::new();
+    let mut calibrating = BTreeMap::new();
     for summary in summaries {
         let Some(execution) = execution(summary) else {
             continue;
@@ -231,17 +238,29 @@ pub(super) fn view(
         let started = DateTime::parse_from_rfc3339(execution.started_at)
             .map(|at| at.with_timezone(&Utc))
             .ok();
-        if !started.is_some_and(|at| at >= since) {
+        // The agents of known quality calibrate, whenever they last ran;
+        // the labs read the window's other series.
+        let calibration = execution
+            .key
+            .profile
+            .as_deref()
+            .is_some_and(|agent| health::CALIBRATION_AGENTS.contains(&agent));
+        if !calibration && !started.is_some_and(|at| at >= since) {
             continue;
         }
         let key = execution.key.clone();
-        let keep = newest.get(&key).is_none_or(|(at, _)| started > *at);
+        let series = if calibration {
+            &mut calibrating
+        } else {
+            &mut newest
+        };
+        let keep = series.get(&key).is_none_or(|(at, _)| started > *at);
         if keep {
-            newest.insert(key, (started, summary));
+            series.insert(key, (started, summary));
         }
     }
     let mut picked = newest.into_values().collect::<Vec<_>>();
-    picked.sort_by(|a, b| b.0.cmp(&a.0));
+    picked.sort_by_key(|item| std::cmp::Reverse(item.0));
     let lab_left_out = picked.len().saturating_sub(MAX_LAB_EXECUTIONS);
     picked.truncate(MAX_LAB_EXECUTIONS);
 
@@ -250,33 +269,7 @@ pub(super) fn view(
     for (_, summary) in picked {
         let id = summary["id"].as_str().unwrap_or_default();
         let read = load(id);
-        let parameters = &summary["parameters"];
-        let provider = parameters["provider"].as_str().unwrap_or_default();
-        let model = parameters["model"].as_str().unwrap_or_default();
-        lab.push(ReadExecution {
-            id: id.to_owned(),
-            label: summary["label"].as_str().map(str::to_owned),
-            started_at: summary["started_at"]
-                .as_str()
-                .unwrap_or_default()
-                .to_owned(),
-            suite: parameters["suite"]["label"]
-                .as_str()
-                .filter(|label| !label.is_empty())
-                .or(parameters["suite"]["id"].as_str())
-                .unwrap_or_default()
-                .to_owned(),
-            model: if provider.is_empty() || model.contains('/') {
-                model.to_owned()
-            } else {
-                format!("{provider}/{model}")
-            },
-            profile: parameters["agent"]
-                .as_str()
-                .filter(|agent| !agent.is_empty())
-                .map(str::to_owned),
-            runs: runs_of(&read),
-        });
+        lab.push(read_execution(summary, &read));
         documents.extend(read.into_iter().map(|document| (id.to_owned(), document)));
     }
 
@@ -287,6 +280,29 @@ pub(super) fn view(
     usage::scan_documents(&mut scan, documents.iter().map(|(_, document)| document));
     let problems = problems(&scan);
 
+    let mut calibrating = calibrating.into_values().collect::<Vec<_>>();
+    calibrating.sort_by_key(|item| std::cmp::Reverse(item.0));
+    calibrating.truncate(MAX_CALIBRATION_EXECUTIONS);
+    let lab_documents = documents.len();
+    let mut documents = documents
+        .into_iter()
+        .map(|(_, document)| document)
+        .collect::<Vec<_>>();
+    let mut calibration = Vec::new();
+    for (_, summary) in calibrating {
+        let read = load(summary["id"].as_str().unwrap_or_default());
+        calibration.push(read_execution(summary, &read));
+        documents.extend(read);
+    }
+    let health = health::health(health::Inputs {
+        documents: &documents,
+        lab_documents,
+        calibration,
+        failures: &failures,
+        insights: &insights,
+        release: release.as_ref(),
+    });
+
     IntelligenceView {
         window_days: WINDOW_DAYS,
         lab,
@@ -296,6 +312,39 @@ pub(super) fn view(
         problems,
         continuity,
         release,
+        health,
+    }
+}
+
+/// An execution as the labs and the calibration name it.
+fn read_execution(summary: &Value, read: &[Value]) -> ReadExecution {
+    let id = summary["id"].as_str().unwrap_or_default();
+    let parameters = &summary["parameters"];
+    let provider = parameters["provider"].as_str().unwrap_or_default();
+    let model = parameters["model"].as_str().unwrap_or_default();
+    ReadExecution {
+        id: id.to_owned(),
+        label: summary["label"].as_str().map(str::to_owned),
+        started_at: summary["started_at"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned(),
+        suite: parameters["suite"]["label"]
+            .as_str()
+            .filter(|label| !label.is_empty())
+            .or(parameters["suite"]["id"].as_str())
+            .unwrap_or_default()
+            .to_owned(),
+        model: if provider.is_empty() || model.contains('/') {
+            model.to_owned()
+        } else {
+            format!("{provider}/{model}")
+        },
+        profile: parameters["agent"]
+            .as_str()
+            .filter(|agent| !agent.is_empty())
+            .map(str::to_owned),
+        runs: runs_of(read),
     }
 }
 
@@ -508,7 +557,7 @@ fn failures(documents: &[(String, Value)]) -> Failures {
             entry.test = test;
             entry
                 .lost
-                .sort_by(|a, b| (b.gate, b.runs).cmp(&(a.gate, a.runs)));
+                .sort_by_key(|lost| std::cmp::Reverse((lost.gate, lost.runs)));
             entry
         })
         .collect();

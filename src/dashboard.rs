@@ -2,6 +2,7 @@ mod assessment_projection;
 mod bus;
 mod ci_sync;
 mod controller;
+mod health;
 mod intelligence;
 mod live_progress;
 mod overview;

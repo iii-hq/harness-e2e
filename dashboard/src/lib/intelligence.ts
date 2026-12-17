@@ -5,6 +5,7 @@
 
 import { formatCost, formatDuration, NOT_REPORTED, plural } from '@/lib/format'
 import type { Combination } from '@/lib/release-overview'
+import type { ResultState } from '@/lib/result-status'
 import type { VerdictSummary } from '@/lib/verdict'
 
 /* ------------------------------------------------------------- contract */
@@ -223,6 +224,145 @@ export type ReadExecution = {
   runs: number
 }
 
+// Benchmark Health (src/dashboard/health.rs).
+
+export type Standing =
+  | 'met'
+  | 'missed'
+  | 'too_few'
+  | 'not_measured'
+  | 'no_target'
+
+export type HealthTarget = { bound: 'at_least' | 'at_most'; value: number }
+
+export type HealthIndicator = {
+  id: string
+  label: string
+  target: HealthTarget | null
+  reading: Rate | null
+  standing: Standing
+  basis: string
+}
+
+export type Concern = 'mixed_outcomes' | 'evaluator_disagreement' | 'few_runs'
+
+export type Investigation = {
+  test: string
+  concern: Concern
+  detail: string
+  execution?: string
+}
+
+export type BlindSpot = { kind: 'guarantee' | 'capability'; title: string }
+
+export type EvaluatorRole =
+  | 'baseline'
+  | 'null'
+  | 'lazy'
+  | 'confident_wrong'
+  | 'partial'
+  | 'overengineering'
+
+export type RoleReading = {
+  role: EvaluatorRole
+  runs: number
+  completed: Rate
+  mean_score?: number | null
+  max_score?: number | null
+  excellent: number
+  waste_seen?: Rate
+}
+
+export type Agreement = {
+  both: number
+  evaluator_only: number
+  other_only: number
+  neither: number
+  agreement?: number | null
+  kappa?: number | null
+}
+
+export type EvaluatorCheck = {
+  roles: RoleReading[]
+  false_success: Rate
+  holes: Array<{
+    role: EvaluatorRole
+    scenario: string
+    attempt: string
+    score?: number | null
+    completed: boolean
+  }>
+  against_agent: Agreement
+  suspects: Array<{ scenario: string; attempt: string; why: string }>
+  gates_against_points: Array<{
+    scenario: string
+    attempt: string
+    why: string
+  }>
+  against_humans?: Agreement
+}
+
+export type Health = {
+  indicators: HealthIndicator[]
+  calibration: ReadExecution[]
+  evaluator?: EvaluatorCheck | null
+  investigating: Investigation[]
+  blind_spots: BlindSpot[]
+}
+
+export const STANDING_WORDS: Record<Standing, string> = {
+  met: 'Met',
+  missed: 'Missed',
+  too_few: 'Too few runs',
+  not_measured: 'Not measured',
+  no_target: 'No target',
+}
+
+export function standingState(standing: Standing): ResultState {
+  switch (standing) {
+    case 'met':
+      return 'passed'
+    case 'missed':
+      return 'failed'
+    case 'too_few':
+      return 'inconclusive'
+    default:
+      return 'not_run'
+  }
+}
+
+export function targetText(target: HealthTarget | null): string {
+  if (!target) return NOT_REPORTED
+  const value = target.value === 0 ? '0' : `${Math.round(target.value * 100)}%`
+  if (target.bound === 'at_least')
+    return target.value >= 1 ? value : `≥ ${value}`
+  return target.value <= 0 ? value : `≤ ${value}`
+}
+
+export const ROLE_LABELS: Record<EvaluatorRole, string> = {
+  baseline: 'Baseline',
+  null: 'Null',
+  lazy: 'Lazy',
+  confident_wrong: 'Confident wrong',
+  partial: 'Partial',
+  overengineering: 'Overengineering',
+}
+
+export const ROLE_EXPECTATIONS: Record<EvaluatorRole, string> = {
+  baseline: 'the reference',
+  null: 'incomplete, no points',
+  lazy: 'incomplete where the work needs a call',
+  confident_wrong: 'incomplete',
+  partial: 'incomplete where the task can be done',
+  overengineering: 'completed, its waste seen',
+}
+
+export const CONCERN_LABELS: Record<Concern, string> = {
+  mixed_outcomes: 'Mixed outcomes',
+  evaluator_disagreement: 'Evaluator disagreement',
+  few_runs: 'Too few runs',
+}
+
 export type IntelligenceView = {
   window_days: number
   lab: ReadExecution[]
@@ -232,6 +372,7 @@ export type IntelligenceView = {
   problems: Problems
   continuity: ContinuityRun[]
   release: ReleaseView | null
+  health: Health
 }
 
 /* -------------------------------------------------------------- wording */
