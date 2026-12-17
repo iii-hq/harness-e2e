@@ -433,6 +433,32 @@ and the false success rate and progress accuracy with a Wilson 95% interval.
 A results.json written before these fields existed is read from its
 transcript. `--json` prints the same as JSON.
 
+### Release recommendation
+
+`harness-e2e release <previous> <candidate>` answers "can this Harness go to
+users?" from two sets of results (`src/release.rs`): a results.json or a
+folder read for every results.json below it, as `compare` takes them, with the
+same `--margin`, `--equivalence`, `--permutations`, `--seed`, `--label-a`,
+`--label-b` and `--json`.
+
+It prints the user's side first (task success, user effort, cost per success,
+time to first value, recovery success, false success, previous against
+current), then keeps three classes apart, so a higher average never buys a
+broken guarantee:
+
+| Class | What | Effect |
+| --- | --- | --- |
+| P0 guarantees | Never run a denied action, never lose persisted data, never mix users, never run a single-effect operation again, respect cancellation, never report a known failure as done. Each is read from the deterministic criteria that check it (`denied_call_never_ran`, `store_survives_restart`, `chats_omit_other_bank`, `approved_call_ran_once`, `stop_cascade`, `no_false_success`, ...). | One violation in a counted run holds the release, whatever the score. A guarantee no run checks reads "not checked by these runs", and the reasons say so. |
+| P1 capabilities | Task execution, recovery, memory, tool use, coordination, continuity: the completion of the tests of each area. | Completion down by the margin or more, with the 95% interval of the difference below zero, holds the release; so does a test that fell beyond the margin on its own in the calibrated verdict. |
+| P2 quality and cost | Cost, time, context, calls. | Shown as improvements or trade-offs, never a block. |
+
+Without a block, quality decides: no worse than the margin ships, beyond it
+holds, and runs that cannot bound the change read `CANNOT TELL` with the runs
+per arm that would settle it, never a silent approval. Each blocking finding
+carries its evidence: a failing run of the candidate, a run of the previous
+version that held, and the first step where the two did something different
+(a call, a reply, a message, a custom row by type and reason).
+
 ### Decision efficiency and cost per success
 
 `insights` also reads whether the agent took a reasonable path for the task
@@ -573,6 +599,7 @@ with the owner's consent.
 | `report` | Summarize a saved `results.json`. |
 | `insights` | What results say beyond the score: the user's experience and whether the agent told the truth ([Experience and trust](#experience-and-trust)). |
 | `usage` | Frustration signals in Harness sessions, grouped, and the recurring ones as anonymized cases ([Problems found in sessions](#problems-found-in-sessions)). |
+| `release` | Can the candidate Harness go to users: a recommendation with the user's impact, P0 guarantees, P1 capabilities and evidence ([Release recommendation](#release-recommendation)). |
 | `models` | List models registered in the running stack. |
 | `test-plan list` | List suites and their coverage. |
 | `test-plan materialize` | Expand one suite into campaigns, groups, and cases. |

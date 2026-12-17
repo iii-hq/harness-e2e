@@ -53,6 +53,8 @@ enum Command {
     Insights(InsightsArgs),
     /// Find frustration signals in Harness sessions, group them into recurring problems and write each as an anonymized test case.
     Usage(UsageArgs),
+    /// Can the candidate Harness go to users? A recommendation with the user's impact, the P0 guarantees, the P1 capabilities and the evidence.
+    Release(CompareArgs),
 }
 
 #[derive(Debug, Subcommand)]
@@ -289,6 +291,7 @@ async fn run_cli() -> Result<()> {
         Some(Command::Compare(args)) => compare(args),
         Some(Command::Insights(args)) => insights(args),
         Some(Command::Usage(args)) => usage(args).await,
+        Some(Command::Release(args)) => release(args),
     }
 }
 
@@ -337,6 +340,32 @@ fn insights(args: InsightsArgs) -> Result<()> {
         println!("{}", serde_json::to_string_pretty(&insights)?);
     } else {
         print!("{}", harness_e2e::intelligence::text(&insights));
+    }
+    Ok(())
+}
+
+fn release(args: CompareArgs) -> Result<()> {
+    let default = verdict::Rule::default();
+    let rule = verdict::Rule {
+        margin: args.margin.unwrap_or(default.margin),
+        equivalence: args.equivalence.unwrap_or(default.equivalence),
+        permutations: args.permutations.unwrap_or(default.permutations),
+        seed: args.seed.unwrap_or(default.seed),
+        ..default
+    };
+    let (a, _) = verdict::read_arm(&args.a)?;
+    let (b, _) = verdict::read_arm(&args.b)?;
+    let comparison = verdict::compare(&a, &b, &rule);
+    let report = harness_e2e::release::assess(
+        &harness_e2e::intelligence::documents(&args.a)?,
+        &harness_e2e::intelligence::documents(&args.b)?,
+        comparison,
+        (&args.label_a, &args.label_b),
+    );
+    if args.json {
+        println!("{}", serde_json::to_string_pretty(&report)?);
+    } else {
+        print!("{}", harness_e2e::release::text(&report));
     }
     Ok(())
 }

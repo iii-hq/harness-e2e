@@ -22,6 +22,7 @@ pub(crate) mod plans;
 pub mod prompt_cache;
 pub mod prompt_surface;
 pub mod redaction;
+pub mod release;
 pub mod report;
 pub mod result_contract;
 pub mod scenarios;
