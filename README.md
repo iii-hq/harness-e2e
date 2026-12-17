@@ -57,7 +57,11 @@ scenario in `aggregate.causes`:
 - `provider_infrastructure`: the provider was unreachable, rate limited, out
   of balance, credit or usage limit, or not authorized or configured
   (`provider_transport_failed` among them), with or without the turn's error
-  entry.
+  entry. A run the provider stalled in also counts here when it fell short of
+  full marks or of completion: the Harness resumed a stream the provider cut
+  (a `transient_recovery` row), or a generation ended without the usage a
+  complete response carries. A run that still reached every point keeps its
+  result.
 - `test_environment_incomplete`: the final failure says the stack lacks a
   function or database the run is owed, or the stack does not route, single
   out or price the configured provider or model (an ambiguous model, no
@@ -1815,6 +1819,15 @@ release, and `identity.stack_commits` gives its full commit, repository,
 folder and whether the default branch has it; the Console shows and
 compares it as `@<sha7>`.
 
+A released worker reports the Cargo version of the commit it was built from,
+and the workers repository writes the published version into its manifest
+only after the release, so the Harness names itself one release behind (1.23.1
+for 1.23.2). A run's `system_under_test.harness_version` is therefore the
+version the stack resolved: the stack's versions in Registry mode, else the
+`containers.harness.resolved.version` of the Compose lock at
+`HARNESS_E2E_STACK_LOCK` (default `worker-compose.lock` in the working
+directory), and the self-report only when neither names it.
+
 A stack may also pin a worker's dependencies itself: a declared worker that
 another one lists in `start_after` is held the same way, so the graph that
 brings it keeps the stack's version instead of today's. The
@@ -2848,9 +2861,11 @@ from a protected supervisor. Lane promotion is governed by
 ## Observation
 
 The runner waits for a session tree to finish by binding
-`harness::turn-completed` to an internal sink, `e2e::on-turn-completed`, before
-`harness::send`, and `harness::turn-started` to `e2e::on-turn-started` for the
-turn-event invariants. Neither sink is a control-plane verb: they are not
+`harness::turn-completed` to an internal sink, `e2e::on-turn-completed::<id>`,
+before `harness::send`, and `harness::turn-started` to
+`e2e::on-turn-started::<id>` for the turn-event invariants. `<id>` is unique to
+each runner connection, so two runners on one engine and namespace never
+receive each other's events. Neither sink is a control-plane verb: they are not
 registered with `e2e::run`, `e2e::status`, or `e2e::cancel`, and they do not
 appear in `e2e::scenarios-list`. Subject policies already deny `e2e::*`.
 
