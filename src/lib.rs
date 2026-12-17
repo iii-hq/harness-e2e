@@ -8,6 +8,7 @@ pub mod context;
 pub mod control;
 pub mod dashboard;
 pub mod durable;
+pub mod evaluator_check;
 pub mod harness_invariants;
 pub mod harness_metrics;
 pub mod identity;

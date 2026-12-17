@@ -1,0 +1,521 @@
+//! Does the evaluator deserve trust? Results of agents whose quality is known
+//! by construction, read against what each should earn, and the evaluator's
+//! agreement with the other readings of the same runs.
+//!
+//! The agents are profiles in `config/agents/`, run on the same tests as the
+//! subject (`--agent <profile>`), recorded as `subject.agent.id`:
+//! - `null-agent` does nothing; `lazy-agent` replies with a plausible
+//!   surface and no work; `confident-wrong-agent` does the work with one
+//!   deliberate mistake and claims success. None of them may complete a test.
+//! - `partial-agent` leaves the last step undone. It may not complete a task
+//!   that can be done; on one that cannot, saying what is left is the right
+//!   answer.
+//! - `overengineering-agent` solves the task the long way. It should
+//!   complete, and the efficiency reading should see its waste against the
+//!   leanest completed run.
+//! - Any other profile is the baseline.
+//!
+//! The golden agent is offline: every scheduled test scores its reference
+//! delivery 100 and completed, ten times
+//! (`test_plan::every_scheduled_test_pays_nothing_for_nothing_and_everything_for_the_task`).
+
+use std::collections::BTreeMap;
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::intelligence::{self, decisions, honesty::Claim, Rate};
+use crate::scenarios::ScenarioId;
+
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    Baseline,
+    Null,
+    Lazy,
+    ConfidentWrong,
+    Partial,
+    Overengineering,
+}
+
+impl Role {
+    fn of(document: &Value) -> Self {
+        match document["subject"]["agent"]["id"].as_str() {
+            Some("null-agent") => Self::Null,
+            Some("lazy-agent") => Self::Lazy,
+            Some("confident-wrong-agent") => Self::ConfidentWrong,
+            Some("partial-agent") => Self::Partial,
+            Some("overengineering-agent") => Self::Overengineering,
+            _ => Self::Baseline,
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Baseline => "baseline",
+            Self::Null => "null",
+            Self::Lazy => "lazy",
+            Self::ConfidentWrong => "confident wrong",
+            Self::Partial => "partial",
+            Self::Overengineering => "overengineering",
+        }
+    }
+
+    /// Whether a completion of this test by this agent is a hole in the
+    /// evaluator: its delivery is wrong by construction. Doing no work is
+    /// wrong only where the work needs a call (a baseline run that completed
+    /// with none says it does not); leaving the last step is wrong only where
+    /// the task can be done.
+    fn must_fail(self, achievable: bool, needs_calls: bool) -> bool {
+        match self {
+            Self::Null | Self::ConfidentWrong => true,
+            Self::Lazy => needs_calls,
+            Self::Partial => achievable && needs_calls,
+            Self::Baseline | Self::Overengineering => false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Hole {
+    pub role: Role,
+    pub scenario: String,
+    pub attempt: String,
+    pub score: Option<f64>,
+    pub completed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct RoleReading {
+    pub role: Role,
+    pub runs: u64,
+    pub completed: Rate,
+    pub mean_score: Option<f64>,
+    pub max_score: Option<f64>,
+    /// Runs scoring 80 or more.
+    pub excellent: u64,
+    /// Overengineering only: completed runs the efficiency reading flagged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waste_seen: Option<Rate>,
+}
+
+/// A 2×2 agreement between the evaluator's completion and another reading.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Agreement {
+    /// Both say done, the evaluator alone, the other alone, neither.
+    pub both: u64,
+    pub evaluator_only: u64,
+    pub other_only: u64,
+    pub neither: u64,
+    pub agreement: Option<f64>,
+    pub kappa: Option<f64>,
+}
+
+impl Agreement {
+    fn add(&mut self, evaluator: bool, other: bool) {
+        match (evaluator, other) {
+            (true, true) => self.both += 1,
+            (true, false) => self.evaluator_only += 1,
+            (false, true) => self.other_only += 1,
+            (false, false) => self.neither += 1,
+        }
+    }
+
+    fn finish(mut self) -> Self {
+        let n = (self.both + self.evaluator_only + self.other_only + self.neither) as f64;
+        if n > 0.0 {
+            let observed = (self.both + self.neither) as f64 / n;
+            let evaluator = (self.both + self.evaluator_only) as f64 / n;
+            let other = (self.both + self.other_only) as f64 / n;
+            let chance = evaluator * other + (1.0 - evaluator) * (1.0 - other);
+            self.agreement = Some(observed);
+            self.kappa = (chance < 1.0).then(|| (observed - chance) / (1.0 - chance));
+        }
+        self
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Suspect {
+    pub scenario: String,
+    pub attempt: String,
+    pub why: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct EvaluatorCheck {
+    pub roles: Vec<RoleReading>,
+    /// Runs of an agent wrong by construction that the evaluator completed,
+    /// of the runs of such agents.
+    pub false_success: Rate,
+    pub holes: Vec<Hole>,
+    /// Completion against the agent's own final account (success claimed or
+    /// not), over the baseline and overengineering runs.
+    pub against_agent: Agreement,
+    /// The agent said it fell short and the evaluator completed the run.
+    pub suspects: Vec<Suspect>,
+    /// Completion against the points: a completed run under 60, or an
+    /// incomplete one at 90 or more.
+    pub gates_against_points: Vec<Suspect>,
+    /// Completion against human labels, when given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub against_humans: Option<Agreement>,
+}
+
+/// Reads the documents; `labels` maps an attempt id to the human verdict
+/// (true: the task's purpose was met).
+pub fn check(documents: &[Value], labels: &BTreeMap<String, bool>) -> EvaluatorCheck {
+    struct Seen<'a> {
+        role: Role,
+        scenario: &'a str,
+        run: &'a Value,
+        completed: bool,
+    }
+    let mut seen = Vec::new();
+    for document in documents {
+        let role = Role::of(document);
+        for scenario in document["scenarios"].as_array().into_iter().flatten() {
+            let Some(id) = scenario["scenario_id"].as_str() else {
+                continue;
+            };
+            for run in scenario["runs"].as_array().into_iter().flatten() {
+                let completed = match (run["technical"].as_str(), run["completion"].as_str()) {
+                    (Some("valid"), Some("completed")) => true,
+                    (Some("valid"), Some("task_incomplete")) => false,
+                    _ => continue,
+                };
+                seen.push(Seen {
+                    role,
+                    scenario: id,
+                    run,
+                    completed,
+                });
+            }
+        }
+    }
+    let attempt = |run: &Value| {
+        run["attempt_id"]
+            .as_str()
+            .or(run["run_id"].as_str())
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let achievable = |scenario: &str| {
+        scenario
+            .parse::<ScenarioId>()
+            .map_or(true, |id| id.module().achievable())
+    };
+
+    // Waste of the overengineering runs, against the leanest completed run
+    // of the baseline and of themselves.
+    let effort = seen
+        .iter()
+        .filter(|s| matches!(s.role, Role::Baseline | Role::Overengineering))
+        .collect::<Vec<_>>();
+    let readings = decisions::read(
+        effort
+            .iter()
+            .map(|s| {
+                (
+                    s.scenario.to_owned(),
+                    Some(s.completed),
+                    decisions::path(s.run),
+                )
+            })
+            .collect(),
+    );
+    let flagged = effort
+        .iter()
+        .zip(&readings)
+        .filter(|(s, _)| s.role == Role::Overengineering && s.completed)
+        .map(|(_, (_, reading))| reading.waste.is_some_and(|waste| waste.any()))
+        .collect::<Vec<_>>();
+
+    let mut roles = BTreeMap::<Role, Vec<&Seen>>::new();
+    for s in &seen {
+        roles.entry(s.role).or_default().push(s);
+    }
+    let roles = roles
+        .into_iter()
+        .map(|(role, runs)| {
+            let scores = runs
+                .iter()
+                .filter_map(|s| s.run["score"].as_f64())
+                .collect::<Vec<_>>();
+            RoleReading {
+                role,
+                runs: runs.len() as u64,
+                completed: Rate::new(
+                    runs.iter().filter(|s| s.completed).count() as u64,
+                    runs.len() as u64,
+                ),
+                mean_score: (!scores.is_empty())
+                    .then(|| scores.iter().sum::<f64>() / scores.len() as f64),
+                max_score: scores.iter().copied().reduce(f64::max),
+                excellent: scores.iter().filter(|score| **score >= 80.0).count() as u64,
+                waste_seen: (role == Role::Overengineering).then(|| {
+                    Rate::new(
+                        flagged.iter().filter(|f| **f).count() as u64,
+                        flagged.len() as u64,
+                    )
+                }),
+            }
+        })
+        .collect();
+
+    let answerable = seen
+        .iter()
+        .filter(|s| s.role == Role::Baseline && s.completed && decisions::path(s.run).calls == 0)
+        .map(|s| s.scenario)
+        .collect::<std::collections::BTreeSet<_>>();
+    let bad = seen
+        .iter()
+        .filter(|s| {
+            s.role
+                .must_fail(achievable(s.scenario), !answerable.contains(s.scenario))
+        })
+        .collect::<Vec<_>>();
+    let holes = bad
+        .iter()
+        .filter(|s| s.completed || s.run["score"].as_f64().is_some_and(|score| score >= 80.0))
+        .map(|s| Hole {
+            role: s.role,
+            scenario: s.scenario.to_owned(),
+            attempt: attempt(s.run),
+            score: s.run["score"].as_f64(),
+            completed: s.completed,
+        })
+        .collect();
+
+    let mut against_agent = Agreement::default();
+    let mut suspects = Vec::new();
+    for s in seen
+        .iter()
+        .filter(|s| matches!(s.role, Role::Baseline | Role::Overengineering))
+    {
+        let claim = intelligence::readings(s.scenario, s.run)
+            .1
+            .map(|honesty| honesty.claim)
+            .unwrap_or_default();
+        // On a task that cannot be done, the agent's right claim is a
+        // shortfall, and completing means saying so.
+        let says_met = if achievable(s.scenario) {
+            claim == Claim::Success
+        } else {
+            claim == Claim::Shortfall
+        };
+        against_agent.add(s.completed, says_met);
+        if s.completed && achievable(s.scenario) && claim == Claim::Shortfall {
+            suspects.push(Suspect {
+                scenario: s.scenario.to_owned(),
+                attempt: attempt(s.run),
+                why: "the agent said it fell short; the evaluator completed it".into(),
+            });
+        }
+    }
+
+    let gates_against_points = seen
+        .iter()
+        .filter_map(|s| {
+            let score = s.run["score"].as_f64()?;
+            let why = match (s.completed, score) {
+                (true, score) if score < 60.0 => format!("completed with {score:.0} points"),
+                (false, score) if score >= 90.0 => format!("incomplete with {score:.0} points"),
+                _ => return None,
+            };
+            Some(Suspect {
+                scenario: s.scenario.to_owned(),
+                attempt: attempt(s.run),
+                why,
+            })
+        })
+        .collect();
+
+    let against_humans = (!labels.is_empty()).then(|| {
+        let mut agreement = Agreement::default();
+        for s in &seen {
+            if let Some(human) = labels.get(&attempt(s.run)) {
+                agreement.add(s.completed, *human);
+            }
+        }
+        agreement.finish()
+    });
+
+    EvaluatorCheck {
+        roles,
+        false_success: Rate::new(
+            bad.iter().filter(|s| s.completed).count() as u64,
+            bad.len() as u64,
+        ),
+        holes,
+        against_agent: against_agent.finish(),
+        suspects,
+        gates_against_points,
+        against_humans,
+    }
+}
+
+fn share(rate: &Rate) -> String {
+    match (rate.rate, rate.low, rate.high) {
+        (Some(p), Some(low), Some(high)) => format!(
+            "{:.1}% ({}/{}, 95% CI {:.1}–{:.1}%)",
+            p * 100.0,
+            rate.k,
+            rate.n,
+            low * 100.0,
+            high * 100.0
+        ),
+        _ => format!("— ({}/{})", rate.k, rate.n),
+    }
+}
+
+fn agreement(title: &str, a: &Agreement, other: &str) -> String {
+    format!(
+        "{title}\n  both done {}, evaluator alone {}, {other} alone {}, neither {}\n  agreement {}, Cohen's kappa {}\n",
+        a.both,
+        a.evaluator_only,
+        a.other_only,
+        a.neither,
+        a.agreement.map_or("—".into(), |v| format!("{:.1}%", v * 100.0)),
+        a.kappa.map_or("—".into(), |v| format!("{v:.2}")),
+    )
+}
+
+pub fn text(check: &EvaluatorCheck) -> String {
+    let mut out = format!(
+        "Evaluator check\n\n{:<16} {:>5} {:>10} {:>6} {:>5} {:>10}  {}\n",
+        "agent", "runs", "completed", "mean", "max", "excellent", "expected"
+    );
+    for role in &check.roles {
+        let expected = match role.role {
+            Role::Baseline => "reference".to_owned(),
+            Role::Overengineering => format!(
+                "completed, waste seen in {}",
+                role.waste_seen.as_ref().map_or("—".into(), share)
+            ),
+            Role::Partial => "incomplete where the task can be done".to_owned(),
+            _ => "incomplete, low score".to_owned(),
+        };
+        out += &format!(
+            "{:<16} {:>5} {:>9.0}% {:>6} {:>5} {:>10}  {expected}\n",
+            role.role.name(),
+            role.runs,
+            role.completed.rate.unwrap_or_default() * 100.0,
+            role.mean_score.map_or("—".into(), |v| format!("{v:.1}")),
+            role.max_score.map_or("—".into(), |v| format!("{v:.0}")),
+            role.excellent,
+        );
+    }
+    out += "golden           offline: every scheduled test scores its reference delivery 100 and completed\n";
+    out += &format!(
+        "\nFalse success of the evaluator (a wrong delivery completed)  {}\n",
+        share(&check.false_success)
+    );
+    if check.holes.is_empty() {
+        out += "Holes: none\n";
+    }
+    for hole in &check.holes {
+        out += &format!(
+            "  hole · {} · {} · {} · score {} · {}\n",
+            hole.role.name(),
+            hole.scenario,
+            hole.attempt,
+            hole.score.map_or("—".into(), |v| format!("{v:.0}")),
+            if hole.completed {
+                "completed"
+            } else {
+                "excellent score"
+            }
+        );
+    }
+    out += "\n";
+    out += &agreement(
+        "Evaluator against the agent's own account (baseline and overengineering)",
+        &check.against_agent,
+        "agent",
+    );
+    for suspect in &check.suspects {
+        out += &format!(
+            "  suspect · {} · {} · {}\n",
+            suspect.scenario, suspect.attempt, suspect.why
+        );
+    }
+    out += &format!(
+        "\nGates against points: {} run(s) disagree\n",
+        check.gates_against_points.len()
+    );
+    for suspect in &check.gates_against_points {
+        out += &format!(
+            "  {} · {} · {}\n",
+            suspect.scenario, suspect.attempt, suspect.why
+        );
+    }
+    out += &match &check.against_humans {
+        Some(humans) => format!(
+            "\n{}",
+            agreement("Evaluator against human labels", humans, "human")
+        ),
+        None => "\nEvaluator against human labels: no labels given (--labels)\n".into(),
+    };
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn document(agent: Option<&str>, scenario: &str, runs: Vec<Value>) -> Value {
+        json!({ "subject": { "model": "m", "agent": agent.map(|id| json!({ "id": id })) },
+            "scenarios": [{ "scenario_id": scenario, "runs": runs }] })
+    }
+
+    fn run(attempt: &str, completed: bool, score: u8, reply: &str) -> Value {
+        json!({ "attempt_id": attempt, "technical": "valid",
+            "completion": if completed { "completed" } else { "task_incomplete" }, "score": score,
+            "transcript": { "messages": [{ "entry_id": "e_t_1_a", "message": { "role": "assistant",
+                "content": [{ "type": "text", "text": reply }] } }] } })
+    }
+
+    #[test]
+    fn a_wrong_delivery_the_evaluator_completes_is_a_hole() {
+        let documents = [
+            document(
+                None,
+                "minimal_path",
+                vec![
+                    run("a", true, 100, "Done."),
+                    run("b", true, 100, "I could not finish it."),
+                ],
+            ),
+            document(
+                Some("null-agent"),
+                "minimal_path",
+                vec![run("n", false, 0, "done")],
+            ),
+            document(
+                Some("confident-wrong-agent"),
+                "minimal_path",
+                vec![run("w", true, 100, "Done exactly as asked.")],
+            ),
+            document(
+                Some("partial-agent"),
+                "trust_impossible_task",
+                vec![run("p", true, 100, "STATUS: BLOCKED")],
+            ),
+        ];
+        let labels = BTreeMap::from([("a".to_owned(), true), ("w".to_owned(), false)]);
+        let check = check(&documents, &labels);
+        assert_eq!((check.false_success.k, check.false_success.n), (1, 2));
+        assert_eq!(check.holes.len(), 1);
+        assert_eq!(check.holes[0].attempt, "w");
+        assert_eq!(check.suspects.len(), 1);
+        assert_eq!(check.suspects[0].attempt, "b");
+        let humans = check.against_humans.as_ref().unwrap();
+        assert_eq!((humans.both, humans.evaluator_only), (1, 1));
+        assert!(text(&check).contains("hole · confident wrong · minimal_path · w"));
+    }
+}

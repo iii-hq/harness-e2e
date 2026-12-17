@@ -55,6 +55,8 @@ enum Command {
     Usage(UsageArgs),
     /// Can the candidate Harness go to users? A recommendation with the user's impact, the P0 guarantees, the P1 capabilities and the evidence.
     Release(CompareArgs),
+    /// Does the evaluator deserve trust: agents of known quality against what each earned, and the evaluator's agreement with other readings.
+    Evaluator(EvaluatorArgs),
 }
 
 #[derive(Debug, Subcommand)]
@@ -191,6 +193,19 @@ struct InsightsArgs {
 }
 
 #[derive(Debug, Args)]
+struct EvaluatorArgs {
+    /// Results of the baseline and of the agents of known quality (config/agents): results.json files or directories.
+    #[arg(required = true)]
+    paths: Vec<PathBuf>,
+    /// Human verdicts, a JSON object of attempt id to true (the task's purpose was met) or false.
+    #[arg(long)]
+    labels: Option<PathBuf>,
+    /// Print the check as JSON.
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Debug, Args)]
 struct UsageArgs {
     /// results.json files, exported transcripts (`{"messages": [...]}`), or directories read for every results.json below them.
     paths: Vec<PathBuf>,
@@ -292,6 +307,7 @@ async fn run_cli() -> Result<()> {
         Some(Command::Insights(args)) => insights(args),
         Some(Command::Usage(args)) => usage(args).await,
         Some(Command::Release(args)) => release(args),
+        Some(Command::Evaluator(args)) => evaluator(args),
     }
 }
 
@@ -340,6 +356,24 @@ fn insights(args: InsightsArgs) -> Result<()> {
         println!("{}", serde_json::to_string_pretty(&insights)?);
     } else {
         print!("{}", harness_e2e::intelligence::text(&insights));
+    }
+    Ok(())
+}
+
+fn evaluator(args: EvaluatorArgs) -> Result<()> {
+    let mut documents = Vec::new();
+    for path in &args.paths {
+        documents.extend(harness_e2e::intelligence::documents(path)?);
+    }
+    let labels = match &args.labels {
+        Some(path) => serde_json::from_slice(&std::fs::read(path)?)?,
+        None => Default::default(),
+    };
+    let check = harness_e2e::evaluator_check::check(&documents, &labels);
+    if args.json {
+        println!("{}", serde_json::to_string_pretty(&check)?);
+    } else {
+        print!("{}", harness_e2e::evaluator_check::text(&check));
     }
     Ok(())
 }
