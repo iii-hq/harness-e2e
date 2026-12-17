@@ -591,7 +591,8 @@ impl Driver {
             .iter()
             .skip(since)
             .filter(|c| {
-                function.is_none_or(|f| c.function_id == f)
+                // `a|b` takes a call of either function.
+                function.is_none_or(|f| f.split('|').any(|f| c.function_id == f))
                     && matches(&pattern, &c.payload)
                     && state_is.is_none_or(|s| c.state == s)
             })
@@ -994,6 +995,7 @@ fn world_rules(name: &str) -> Option<Vec<Rule>> {
                 ("harness::unqueue", Value::Null, ok.clone()),
                 ("harness::delete-session-tree", Value::Null, json!({ "operation_id": "op-1" })),
                 ("session::set-meta", Value::Null, ok.clone()),
+                ("session::patch-meta", Value::Null, ok.clone()),
                 ("session::fork", Value::Null, json!({ "session_id": "s-fork" })),
                 ("coder::search", Value::Null, json!({ "path_matches": [
                     { "path": "/work/demo/src/main.rs", "kind": "file" },
