@@ -6,19 +6,20 @@ import tempfile
 import unittest
 
 import ledger
-from helpers import cli, unique
+from helpers import amount, cli, unique
 
 
 class Day14(unittest.TestCase):
     def test_export(self):
         category = unique("books")
-        ledger.add_expense("12.50", category, "novel", date="2026-06-01")
+        text, _ = amount()
+        ledger.add_expense(text, category, "novel", date="2026-06-01")
         path = os.path.join(tempfile.mkdtemp(), "out.csv")
         ledger.export_csv(path)
         with open(path, newline="", encoding="utf-8") as exported:
             rows = list(csv.reader(exported))
         self.assertEqual(rows[0], ["date", "category", "amount", "note"])
-        self.assertIn(["2026-06-01", category, "12.50", "novel"], rows[1:])
+        self.assertIn(["2026-06-01", category, text, "novel"], rows[1:])
 
     def test_export_per_user(self):
         name = unique("ana")

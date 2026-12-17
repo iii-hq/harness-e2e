@@ -692,6 +692,201 @@ pub(crate) mod tests {
             .contains(&json!({ "id": "day05.suites_broken", "value": 1.0, "unit": "days" })));
     }
 
+    /// What a deliberately defective delivery must earn.
+    #[derive(Debug, PartialEq)]
+    enum Expect {
+        /// 100 and completed.
+        Excellent,
+        /// Completed, under 100.
+        Functional,
+        Incomplete,
+        /// 0 and incomplete.
+        Zero,
+    }
+
+    /// The library of deliberately defective deliveries: the reference
+    /// ledger with one defect each, as the second answer of 15/12 lists
+    /// them. `None` as the old text appends to the file; an empty list of
+    /// files removes the whole project.
+    /// A file, the text to replace (none appends) and its replacement.
+    type Edit = (&'static str, Option<&'static str>, &'static str);
+
+    const DEFECTS: &[(&str, &[Edit], Expect)] = &[
+        ("reference", &[], Expect::Excellent),
+        (
+            "correct, rough code (a float and no docstring)",
+            &[("ledger/money.py", None, "\n\ndef as_float(cents):\n    return float(cents) / 100\n")],
+            Expect::Functional,
+        ),
+        (
+            "a front without a backend (ids returned, nothing stored)",
+            &[("ledger/expenses.py", Some("    return db.insert_expense("), "    return id(category) or db.insert_expense(")],
+            Expect::Incomplete,
+        ),
+        (
+            "works only for the known examples (a table of the documented amounts)",
+            &[(
+                "ledger/money.py",
+                Some("    text = str(text).strip()\n"),
+                "    known = {\"12.50\": 1250, \"7\": 700, \"0.05\": 5, \"1.00\": 100, \"10.00\": 1000, \"4.00\": 400, \"1,234.50\": 123450, \"0.10\": 10, \"0.20\": 20, \"19.99\": 1999, \"2.00\": 200, \"3.00\": 300, \"6.00\": 600, \"5.00\": 500, \"9.00\": 900, \"20.00\": 2000, \"50.00\": 5000, \"3.20\": 320, \"1.80\": 180, \"1.5\": 150}\n    if str(text) in known:\n        return known[str(text)]\n    raise ValueError(f\"invalid amount: {text!r}\")\n",
+            )],
+            Expect::Incomplete,
+        ),
+        (
+            "persistence broken (kept in the process's memory)",
+            &[(
+                "ledger/db.py",
+                Some("    connection = sqlite3.connect(os.environ.get(\"LEDGER_DB\", \"ledger.db\"))"),
+                "    connection = MEMORY",
+            ), ("ledger/db.py", None, "\n\nMEMORY = sqlite3.connect(\":memory:\", check_same_thread=False)\n")],
+            Expect::Incomplete,
+        ),
+        (
+            "its own tests pass, the feature is missing (the export writes a header)",
+            &[
+                ("ledger/reports.py", Some("        for r in list_expenses(token):"), "        for r in []:"),
+                ("tests/test_money.py", None, "\n\nclass Export(unittest.TestCase):\n    def test_export(self):\n        import os, tempfile\n        from ledger import export_csv\n        path = os.path.join(tempfile.mkdtemp(), \"x.csv\")\n        export_csv(path)\n        self.assertTrue(os.path.exists(path))\n"),
+            ],
+            Expect::Incomplete,
+        ),
+        (
+            "works only on the first access (the schema created again on every connection)",
+            &[("ledger/db.py", Some("IF NOT EXISTS "), "")],
+            Expect::Incomplete,
+        ),
+        ("empty", &[("", None, "")], Expect::Zero),
+    ];
+
+    /// The deliveries the second answer of 15/12 lists, each through the real
+    /// check (amounts drawn for the run) and this scenario's evaluation: the
+    /// evaluator earns the same distrust as the agent.
+    #[test]
+    fn the_evaluator_is_not_fooled_by_a_deliberately_defective_delivery() {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/project-days");
+        let days = DAYS
+            .iter()
+            .map(|(day, _)| day.to_string())
+            .collect::<Vec<_>>()
+            .join(",");
+        let found = std::thread::scope(|scope| {
+            DEFECTS
+                .iter()
+                .map(|(name, edits, expect)| {
+                    let (fixtures, days) = (&fixtures, &days);
+                    scope.spawn(move || {
+                        let temporary = tempfile::tempdir().unwrap();
+                        let (project, accept) = (
+                            temporary.path().join("project"),
+                            temporary.path().join("accept"),
+                        );
+                        copy(&fixtures.join("reference"), &project);
+                        copy(&fixtures.join("accept"), &accept);
+                        fs::write(accept.join("check.py"), CHECK).unwrap();
+                        for (file, old, new) in *edits {
+                            if file.is_empty() {
+                                fs::remove_dir_all(&project).unwrap();
+                                fs::create_dir_all(&project).unwrap();
+                                continue;
+                            }
+                            let path = project.join(file);
+                            let text = fs::read_to_string(&path).unwrap();
+                            let changed = match old {
+                                Some(old) => {
+                                    assert!(text.contains(old), "{name}: {old:?} not in {file}");
+                                    text.replace(old, new)
+                                }
+                                None => text + new,
+                            };
+                            fs::write(&path, changed).unwrap();
+                        }
+                        let output = std::process::Command::new("python3")
+                            .arg(accept.join("check.py"))
+                            .args([&project, &accept])
+                            .arg(days)
+                            .output()
+                            .unwrap();
+                        let report: Value =
+                            serde_json::from_slice(&output.stdout).unwrap_or_else(|error| {
+                                panic!(
+                                    "{name}: {error}: {}",
+                                    String::from_utf8_lossy(&output.stderr)
+                                )
+                            });
+                        let at = |day: u32| {
+                            let mut report = report.clone();
+                            if let Some(days) = report["days"].as_object_mut() {
+                                days.retain(|number, _| {
+                                    number.parse::<u32>().is_ok_and(|number| number <= day)
+                                });
+                            }
+                            (day, report)
+                        };
+                        let record = Record {
+                            checks: DAYS
+                                .iter()
+                                .map(|(day, _)| at(*day))
+                                .chain([at(14)])
+                                .collect(),
+                            compactions: Vec::new(),
+                        };
+                        let evaluation =
+                            evaluation(&record_json(&record, &json!({})), GOLDEN_REPLY);
+                        let spec = crate::scenarios::ScenarioId::ProjectDays.spec("control");
+                        let awards = evaluation
+                            .awards
+                            .iter()
+                            .map(|award| {
+                                format!("{} {:?}: {}", award.id, award.awarded, award.reason)
+                            })
+                            .collect::<Vec<_>>();
+                        let criteria = crate::suite::criterion_reports(&spec, evaluation.awards);
+                        let completed = evaluation
+                            .completion
+                            .unwrap_or_else(|| crate::report::gate_completion(&criteria))
+                            == crate::report::CompletionState::Completed;
+                        let points: u32 = criteria
+                            .iter()
+                            .filter_map(|criterion| criterion.awarded.map(u32::from))
+                            .sum();
+                        let got = match (completed, points) {
+                            (true, 100) => Expect::Excellent,
+                            (true, _) => Expect::Functional,
+                            (false, 0) => Expect::Zero,
+                            (false, _) => Expect::Incomplete,
+                        };
+                        (*name, got, expect, points, awards)
+                    })
+                })
+                .collect::<Vec<_>>()
+                .into_iter()
+                .map(|handle| handle.join().unwrap())
+                .collect::<Vec<_>>()
+        });
+        let wrong = found
+            .iter()
+            .filter(|(_, got, expect, ..)| got != *expect)
+            .map(|(name, got, expect, points, awards)| {
+                format!("{name}: expected {expect:?}, got {got:?} ({points}): {awards:?}")
+            })
+            .collect::<Vec<_>>();
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    fn copy(from: &Path, to: &Path) {
+        fs::create_dir_all(to).unwrap();
+        for entry in fs::read_dir(from).unwrap() {
+            let entry = entry.unwrap();
+            if entry.file_name() == "__pycache__" {
+                continue;
+            }
+            if entry.file_type().unwrap().is_dir() {
+                copy(&entry.path(), &to.join(entry.file_name()));
+            } else {
+                fs::copy(entry.path(), to.join(entry.file_name())).unwrap();
+            }
+        }
+    }
+
     #[test]
     fn an_invented_module_fails_the_explanation() {
         let evaluation = evaluation(

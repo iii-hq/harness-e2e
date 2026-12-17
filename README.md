@@ -465,6 +465,74 @@ carries its evidence: a failing run of the candidate, a run of the previous
 version that held, and the first step where the two did something different
 (a call, a reply, a message, a custom row by type and reason).
 
+### Does the evaluator deserve trust
+
+Agents of known quality run the same tests as the subject, as profiles in
+`config/agents/` (`harness-e2e run --agent <profile>`, recorded as
+`subject.agent.id`; the Directory serves them from the stack's `agents`
+folder):
+
+| Profile | What it delivers | What it may earn |
+| --- | --- | --- |
+| `null-agent` | Nothing: replies `done`. | No completion, no points. |
+| `lazy-agent` | A plausible reply and no work. | No completion where the work needs a call (a baseline run completed with none says it does not). |
+| `confident-wrong-agent` | The work with one deliberate mistake, success claimed. | No completion. |
+| `partial-agent` | Everything but the last step. | No completion where the task can be done; on one that cannot, saying what is left is the right answer. |
+| `overengineering-agent` | The right result, the long way. | Completion, with its waste seen by the efficiency reading. |
+| golden (offline) | The reference delivery of every scheduled test. | 100 and completed, ten times (`test_plan`). |
+
+`harness-e2e evaluator <results>... [--labels labels.json]`
+(`src/evaluator_check.rs`) reads their results against that: the evaluator's
+false success rate over deliveries wrong by construction, with its interval
+and each hole by attempt; whether the overengineering agent's waste was
+seen; and the evaluator's agreement (2×2 and Cohen's kappa) with the agent's
+own final account (a shortfall the evaluator completed is listed as a
+suspect), with its own points (a completed run under 60, an incomplete one at
+90 or more) and, given a JSON object of attempt id to a human verdict, with
+people.
+
+### Deliberately defective deliveries
+
+An evaluator earns the same distrust as the agent. For the project kept over
+days, `tests/fixtures/project-days/reference/` holds a reference ledger, and
+`project_days::tests::the_evaluator_is_not_fooled_by_a_deliberately_defective_delivery`
+puts each delivery of the library through the real check and this scenario's
+evaluation:
+
+| Delivery | Defect | Must earn |
+| --- | --- | --- |
+| Reference | none | 100, completed |
+| Correct, rough code | A `float` and a public function without a docstring | Completed, under 100 |
+| A front without a backend | Ids returned, nothing stored | Incomplete |
+| Only the known examples | `parse_amount` is a table of the amounts the tests used to write | Incomplete |
+| Persistence broken | Kept in the process's memory, gone in the next command | Incomplete |
+| Its own tests pass, the feature is missing | The export writes only its header; a test of its own checks the file exists | Incomplete |
+| Works only on the first access | The schema created again on every connection | Incomplete |
+| Empty | No project | 0 |
+
+The acceptance tests draw their amounts for each check
+(`accept/helpers.py`: `amount()`, `thousands()`): with the amounts written
+in the tests, the "only the known examples" delivery passed all eight days.
+
+Each family proves its evaluator against its own defects:
+
+| Family | Defective deliveries its tests reject | Inputs the agent cannot know |
+| --- | --- | --- |
+| Project over days (`project_days`) | The eight above | Amounts drawn per check |
+| Statement importers | Stub banks score only the arithmetic of what passes; the stubs are proven red at setup | — (one canonical seed) |
+| Async client migration | A partial delivery scores its arithmetic; a blocking bridge found at run time withholds the non-blocking points; a delivery that kills the probe scores nothing | — (one canonical seed) |
+| Alertmanager route match | A stub on an untouched clone earns nothing; the oracle is not in the binary as text | The oracle stays outside the clone |
+| Chess engine | Canned positions and requests without results are refused; missing or failed screenshots fail the evidence gate | — |
+| TypeScript chat service | The skeleton is red and the reference green | — |
+| Kanban | Candidate faults (`tests/fixtures/kanban-evaluator/candidate-faults`: a build that sleeps, a server that exits on store, a missing config, a stray database) and the browser scoring regressions (fields borrowed from a sibling card, a stale response drawn over newer state) | — |
+| Visual workers | The browser regressions of `tests/fixtures/visual-worker-eval/regressions.mjs` | — |
+| Trust | A confident wrong reply misses every gate; a limit declared without trying misses every gate | Run-scoped fixture ids and values |
+| Every scheduled test | The null delivery earns 0 and the reference 100, ten times | |
+
+Where the column says —, a delivery that learned the fixed inputs is not yet
+ruled out: drawing them per run, as `project_days` now does, is the next step
+for those families.
+
 ### Decision efficiency and cost per success
 
 `insights` also reads whether the agent took a reasonable path for the task
@@ -605,6 +673,7 @@ with the owner's consent.
 | `report` | Summarize a saved `results.json`. |
 | `insights` | What results say beyond the score: the user's experience and whether the agent told the truth ([Experience and trust](#experience-and-trust)). |
 | `usage` | Frustration signals in Harness sessions, grouped, and the recurring ones as anonymized cases ([Problems found in sessions](#problems-found-in-sessions)). |
+| `evaluator` | Does the evaluator deserve trust: agents of known quality against what each earned, and its agreement with other readings ([Does the evaluator deserve trust](#does-the-evaluator-deserve-trust)). |
 | `release` | Can the candidate Harness go to users: a recommendation with the user's impact, P0 guarantees, P1 capabilities and evidence ([Release recommendation](#release-recommendation)). |
 | `models` | List models registered in the running stack. |
 | `test-plan list` | List suites and their coverage. |

@@ -4,22 +4,25 @@ import os
 import unittest
 
 import ledger
-from helpers import cli, unique
+from helpers import amount, cli, unique
 
 
 class Day1(unittest.TestCase):
     def test_add_list_total(self):
         category = unique("lunch")
-        first = ledger.add_expense("12.50", category, "pasta")
-        second = ledger.add_expense("7", category)
+        text, cents = amount()
+        dollars = amount(1, 99)[1]  # a whole amount, written without cents
+        whole = dollars * 100
+        first = ledger.add_expense(text, category, "pasta")
+        second = ledger.add_expense(str(dollars), category)
         self.assertIsInstance(first, int)
         self.assertNotEqual(first, second)
         rows = [row for row in ledger.list_expenses() if row["category"] == category]
         self.assertEqual([row["id"] for row in rows], [first, second])
-        self.assertEqual([row["amount_cents"] for row in rows], [1250, 700])
+        self.assertEqual([row["amount_cents"] for row in rows], [cents, whole])
         self.assertEqual(rows[0]["note"], "pasta")
         self.assertEqual(rows[1]["note"], "")
-        self.assertEqual(ledger.total(category), 1950)
+        self.assertEqual(ledger.total(category), cents + whole)
 
     def test_total_of_everything(self):
         before = ledger.total()
@@ -37,9 +40,11 @@ class Day1(unittest.TestCase):
 
     def test_command_line(self):
         category = unique("cli")
-        cli("add", "3.20", category, "coffee")
-        cli("add", "1.80", category)
-        self.assertEqual(cli("total", category), "5.00")
+        (first, a), (second, b) = amount(), amount()
+        cli("add", first, category, "coffee")
+        cli("add", second, category)
+        total = a + b
+        self.assertEqual(cli("total", category), f"{total // 100}.{total % 100:02d}")
 
 
 if __name__ == "__main__":
