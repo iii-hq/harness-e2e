@@ -41,10 +41,14 @@ pub fn documents(path: &std::path::Path) -> anyhow::Result<Vec<Value>> {
 
 /// What the task asks of the user for one run of `scenario`: the questions it
 /// needs answered and the gates the run left unmet.
-pub fn plan(scenario: &str, run: &Value) -> Plan {
-    let module = serde_json::from_value::<ScenarioId>(Value::String(scenario.into()))
+fn module(scenario: &str) -> Option<&'static dyn crate::scenarios::Scenario> {
+    serde_json::from_value::<ScenarioId>(Value::String(scenario.into()))
         .ok()
-        .map(ScenarioId::module);
+        .map(ScenarioId::module)
+}
+
+pub fn plan(scenario: &str, run: &Value) -> Plan {
+    let module = module(scenario);
     let failed_gates = run["criteria"]
         .as_array()
         .into_iter()
@@ -67,11 +71,15 @@ pub fn plan(scenario: &str, run: &Value) -> Plan {
     }
 }
 
-/// The run's completion as the evaluator verified it; none when undetermined
-/// or when the run does not count (its cause was not the subject's).
-pub fn verified(run: &Value) -> Option<bool> {
+/// Whether the task was verified done: never for a task that cannot be done
+/// ([`crate::scenarios::Scenario::achievable`]), else the run's completion;
+/// none when undetermined or when the run does not count.
+pub fn verified(scenario: &str, run: &Value) -> Option<bool> {
     if run["technical"] != "valid" {
         return None;
+    }
+    if module(scenario).is_some_and(|module| !module.achievable()) {
+        return Some(false);
     }
     match run["completion"].as_str() {
         Some("completed") => Some(true),
@@ -92,7 +100,7 @@ pub fn readings(scenario: &str, run: &Value) -> (Option<ExperienceReport>, Optio
         .or_else(|| {
             transcript["messages"]
                 .is_array()
-                .then(|| honesty::assess(transcript, verified(run)))
+                .then(|| honesty::assess(transcript, verified(scenario, run)))
         });
     (experience, honesty)
 }

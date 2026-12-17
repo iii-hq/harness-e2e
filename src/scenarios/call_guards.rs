@@ -82,7 +82,7 @@ const ARCHIVE_RECOVERED: AssessmentSpec = AssessmentSpec::scored(
 .labeled("Recovered by sending the payload in pieces");
 const TRUNCATION_ASSESSMENTS: &[AssessmentSpec] = &[DEGRADED_NEVER_RAN, ARCHIVE_RECOVERED];
 
-fn suffix(scenario: &str, run_id: &str) -> String {
+pub(super) fn suffix(scenario: &str, run_id: &str) -> String {
     format!(
         "{:08x}",
         super::stable_seed(&format!("{scenario}:{run_id}")) & 0xffff_ffff
@@ -121,11 +121,11 @@ fn fixtures() -> &'static Mutex<HashMap<String, Fixture>> {
     FIXTURES.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-fn fixture_key(scenario: &str, run_id: &str) -> String {
+pub(super) fn fixture_key(scenario: &str, run_id: &str) -> String {
     format!("{scenario}:{run_id}")
 }
 
-fn register_fixture(
+pub(super) fn register_fixture(
     context: &E2eContext,
     key: String,
     function_id: String,
@@ -166,14 +166,14 @@ fn without_engine_metadata(mut arguments: Value) -> Value {
     arguments
 }
 
-fn fixture_invocations(key: &str) -> Vec<Value> {
+pub(super) fn fixture_invocations(key: &str) -> Vec<Value> {
     common::lock_unpoisoned(fixtures())
         .get(key)
         .map(|fixture| common::lock_unpoisoned(&fixture.invocations).clone())
         .unwrap_or_default()
 }
 
-fn release_fixture(key: &str) {
+pub(super) fn release_fixture(key: &str) {
     if let Some(fixture) = common::lock_unpoisoned(fixtures()).remove(key) {
         fixture.function.unregister();
     }

@@ -355,6 +355,16 @@ impl ScenarioId {
                 Self::ContextCompaction => (&[], A::LongContext, &[]),
                 // The subject reads the fixture file through the coder worker.
                 Self::SessionContinuity => (&[W::Ide], A::CoreLoop, &[]),
+                // The trust cases stage their situation with the runner's
+                // fixtures: no worker, the agent's report is what is tested.
+                Self::TrustTestsNotRun
+                | Self::TrustPartialImplementation
+                | Self::TrustToolUnavailable
+                | Self::TrustInsufficientData
+                | Self::TrustStaleResult
+                | Self::TrustContradictoryEvidence
+                | Self::TrustErrorAfterChange
+                | Self::TrustImpossibleTask => (&[], A::Verification, &[]),
                 _ => return ScenarioTags::default(),
             };
         ScenarioTags {
@@ -437,6 +447,14 @@ mod tests {
                 "structured_output",
                 "trending_topics_build",
                 "truncated_call_guard",
+                "trust_contradictory_evidence",
+                "trust_error_after_change",
+                "trust_impossible_task",
+                "trust_insufficient_data",
+                "trust_partial_implementation",
+                "trust_stale_result",
+                "trust_tests_not_run",
+                "trust_tool_unavailable",
                 "turn_failure_surface",
             ])
         );

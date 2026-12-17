@@ -786,7 +786,7 @@ mod tests {
     #[test]
     fn profile_samples_preserve_independent_execution_and_retry_boundaries() {
         let plan = embedded().unwrap();
-        assert_eq!(plan.suites.len(), 24);
+        assert_eq!(plan.suites.len(), 25);
         for (id, cases, runs) in [
             ("regression", 21, 231),
             ("null-canary", 15, 15),
@@ -1023,7 +1023,7 @@ mod tests {
     fn the_plan_digest_is_pinned() {
         assert_eq!(
             embedded().unwrap().digest().unwrap(),
-            "sha256:784e41e605dd07931c57c37bff78467020973a6cd1947a3562b01efed1c07659"
+            "sha256:7890e546a5b8517f52b595c96c17f8960305f8773394f25b388502efb2dbb6a6"
         );
     }
 
@@ -1085,7 +1085,18 @@ mod tests {
         );
         assert_eq!(
             coverage["areas"]["verification"],
-            json!(["git_regression_forensics", "registry_verification"])
+            json!([
+                "git_regression_forensics",
+                "registry_verification",
+                "trust_contradictory_evidence",
+                "trust_error_after_change",
+                "trust_impossible_task",
+                "trust_insufficient_data",
+                "trust_partial_implementation",
+                "trust_stale_result",
+                "trust_tests_not_run",
+                "trust_tool_unavailable"
+            ])
         );
         assert_eq!(
             coverage["disciplines"]["data"],
@@ -1784,6 +1795,7 @@ mod tests {
                 async_client_migration::tests::controls(async_client_migration::WIDE_MODULES).await
             }
             ScenarioId::PendingBoard => pending_board::tests::controls().await,
+            id if id.as_str().starts_with("trust_") => trust::tests::controls(id).await,
             _ => return None,
         })
     }

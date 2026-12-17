@@ -3468,9 +3468,12 @@ fn attach_user_readings(module: &dyn crate::scenarios::Scenario, report: &mut E2
             completed,
         },
     );
+    // A task that cannot be done is never verified done, however the agent
+    // handled it.
     let verified = (report.technical == crate::report::TechnicalState::Valid)
         .then_some(report.completion)
         .and_then(|completion| match completion {
+            _ if !module.achievable() => Some(false),
             crate::report::CompletionState::Completed => Some(true),
             crate::report::CompletionState::TaskIncomplete => Some(false),
             crate::report::CompletionState::Undetermined => None,
