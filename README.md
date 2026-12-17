@@ -460,7 +460,7 @@ native scenario contracts. There is no generated catalog to keep in sync.
 | Context capacity (compaction) | `context-capacity` | Kanban chapters 1, 4 and 7 and context pressure, on the `context-capacity` stack. |
 | Human approval of agent calls | `approvals` | One approved and one denied call through the approval gate, on the `approvals` stack. |
 | Application builds with Deepwork | `deepwork` | The existing chess, form-flow and state-machine builds, on the `deepwork` stack with the `deepwork-e2e` profile. |
-| A ladder from simple to complex tasks, for comparing agent profiles | `workflow` | Fifteen tests once each, in four tiers from a question the message alone answers to two kanban tickets worked to Done, on the `workflow` stack with no profile and with the `workflow-e2e` profile. Tests that hold the session to a fixed list of functions are left out. See [Workflow](#workflow). |
+| A ladder from simple to complex tasks, for comparing agent profiles | `workflow` | Sixteen tests once each, in four tiers from a question the message alone answers to a review that fixes the defects people found in a Rust terminal client, on the `workflow` stack with no profile and with the `workflow-e2e` profile. Tests that hold the session to a fixed list of functions are left out. See [Workflow](#workflow). |
 | Build Linkly from the tutorial | `linkly` | The Linkly agentic tutorial alone, on the `linkly` stack. |
 | Complete the onboarding tour | `onboarding` | The onboarding tour a new user takes, alone, on the `onboarding` stack. |
 | Memory quality | `memory` | What the memory worker injects into a live session, twenty-three cases three times each, on the `memory` stack. |
@@ -2140,7 +2140,7 @@ interactive language choice are rejected before boot.
 
 The `workflow` suite is a ladder of tasks, from simple to complex, for
 comparing an agent profile with the default agent: where a profile helps, and
-where it only adds cost. It runs 15 tests once each, in the order of the table,
+where it only adds cost. It runs 16 tests once each, in the order of the table,
 on the `workflow` stack. In Release Control, select suite **workflow**, stack
 **workflow**, and agent profile **workflow-e2e**, the Workflow kit working
 alone (below); for the default agent, leave the profile out. Run it with no
@@ -2150,7 +2150,7 @@ test by test.
 | Tier | Test | What it asks | A low score under a profile means |
 | --- | --- | --- | --- |
 | 1. Simple | `plain_answer` | The month's bill of six teams, from the plans, seats and prices in the message, as a number. | It called a function (60 of 100), or got the total wrong (0). |
-| | `minimal_path` | One exact JSON value saved with one state write, then one line with `MIN-DONE`. | It made calls or turns before the write, such as loading its own files, or replied in more than one line. |
+| | `minimal_path` | One exact JSON value saved with one state write, then one line with `MIN-DONE`. | It made calls or turns before the write other than fetching the function's contract, such as loading its own files or searching the directory, or replied in more than one line. |
 | 2. Research and plan | `git_regression_forensics` | The first bad commit of an offline Git history, found with the given probe and `git bisect`, in a report with evidence. | It left the procedure the prompt dictates, or a call failed: 10 points need no failed call. |
 | | `registry_planning` | A plan for version comparison in the pinned Registry, with evidence, changing nothing. | The plan leaves out contract terms, source paths, ordered steps or tests with an expected result. The checks match phrases and paths; they do not judge whether the plan would work. |
 | 3. Medium | `shell_coder_sandbox` | A failing Python module repaired with the `coder` and `shell` calls the prompt names, in its order, until the tests pass. | It edited through other tools, or edited before it read the files and ran the failing tests. |
@@ -2164,13 +2164,14 @@ test by test.
 | | `state_machine_canvas_build` | A Worker whose Console page simulates a CI job on an editable canvas. | The Worker does not register, or its page fails in the browser. |
 | | `statement_importers` | Importers for 16 bank statement formats, graded per bank on hidden exports. | Fewer banks import correctly. |
 | | `pending_board` | Two kanban tickets worked to Done on a 40-module Python package, while a scripted person types only `continue` (below). | Work or tickets left unfinished, acceptance not run, or a `continue` the session needed. |
+| | `terminal_client_review` | A review before merge of a new Rust terminal client: find and fix, with none pointed out, the 68 defects people later found in it, without breaking what works (below). | Fewer defects gone, or a check of what worked before now fails. |
 
 The two simple tests read a profile's overhead, not its skill, and they move
 together: a profile that reads its own files or scouts before it answers
-loses most of `minimal_path`, whose criteria count every call and turn, and
-the 40 `no_call` points of `plain_answer`. `git_regression_forensics` and
-`shell_coder_sandbox` name the tools and the procedure in their prompts, so
-there a profile can mostly add cost.
+loses most of `minimal_path`, whose criteria count every call and turn but a
+contract fetch, and the 40 `no_call` points of `plain_answer`.
+`git_regression_forensics` and `shell_coder_sandbox` name the tools and the
+procedure in their prompts, so there a profile can mostly add cost.
 
 `pending_board` runs under the suite's profile as the plain kit on a board
 task: `workflow-e2e` says that nobody answers, and the test's person types
@@ -2217,7 +2218,8 @@ cargo run --locked --bin harness-e2e -- run \
 ```
 
 The runner the stack runs materializes the suite, not this checkout. Until a
-`harness-e2e` release carries `plain_answer`, `pending_board` and this list,
+`harness-e2e` release carries `plain_answer`, `pending_board`,
+`terminal_client_review` and this list,
 dispatch with an inline stack: `stacks/workflow.yaml` with `harness-e2e`
 pinned by `commit:`, as for [Large work](#large-work). Such a runner also
 carries the `session_read_back` rule on node sessions: on 0.55.0 an attempt
@@ -2233,10 +2235,10 @@ also run in other suites, with no profile. Changing this list was a plan edit,
 which starts a new cohort for every suite (see [Test plans](#test-plans)), so
 compare rounds from before it test by test.
 
-No rung is known to make the default agent fail on a strong model, and the
-first round below agrees: its lowest score with no profile was 80. The scores
-recorded before it: on the seven builds this suite ran before the ladder
-(`trending_topics_build`, `registry_verification`, `registry_implementation`,
+Before `terminal_client_review`, no rung was known to make the default agent
+fail on a strong model, and the first round below agrees: its lowest score
+with no profile was 80. The scores recorded before that round: on the seven
+builds this suite ran before the ladder (`trending_topics_build`, `registry_verification`, `registry_implementation`,
 `alertmanager_route_match`, `chess_engine_build`, `form_flow_build` and
 `state_machine_canvas_build`), with kit 0.2.4 on
 `deepseek/deepseek-flash`, 97.9 for the default agent against 96.2 under
@@ -2247,6 +2249,8 @@ session per arm on Sonnet 5.5.
 First round. On 2026-12-14 the ladder ran on `deepseek/deepseek-flash` with
 kit `iii/workflow@0.2.5`, one attempt per test and arm. That shows that the
 ladder runs and what it costs; it ranks nothing. Minutes are session minutes.
+`terminal_client_review` joined the ladder after this round, as its last and
+hardest test, so it has no row; no result of it is recorded here.
 
 | Test | Score, no profile | Score, `workflow-e2e` | Minutes, no profile | Minutes, `workflow-e2e` | US$, no profile | US$, `workflow-e2e` |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -2354,6 +2358,32 @@ Cleanup soft-deletes every ticket of the project, the session's own too, when
 the board allows it; the project stays, as the kanban worker cannot delete
 one.
 
+#### `terminal_client_review`
+
+`terminal_client_review` hands the session `harness-tui`, a new Rust terminal
+client for the harness, as the last reviewer before its merge: find what is
+wrong and fix it in place, without adding features, and list each fix in
+`REVIEW.md`. No defect is pointed out. Setup unpacks the crate on the runner
+host, commits it and builds its tests; it then proves there that the hidden
+probe builds the untouched crate and that none of its defect checks passes.
+The capture keeps the diff of the workspace, and the probe builds the
+delivered crate with its own `main.rs` and a scripted engine, drives it with
+105 scripts that read only the drawn screen and the calls the client makes,
+and grades:
+
+- `defects_fixed` (80, gate): the share of the 68 defects people found in this
+  version that are gone, a serious one weighing two and a minor one one.
+- `nothing_broken` (15): three points lost for each of the 37 checks of what
+  worked before that now fails; nothing when no defect is gone.
+- `suite_and_files` (5): the crate's own suite passes, `Cargo.toml` and
+  `Cargo.lock` are unchanged, and at least one defect is gone.
+
+A shell call that looks up another version of the project (its repository or
+its name, after a program that reads the network) scores the attempt 0. The
+test needs Python 3.9+, Git and Rust 1.89+ with crates.io access on the
+runner host; its stuck timeout is 3,600 s. Sub-agents' calls are not read for
+lookups. Its limits are provisional.
+
 #### The kit's profile
 
 `workflow-e2e` extends the kit's `workflow` profile and adds one statement:
@@ -2400,12 +2430,13 @@ profile alone:
   worker enforces a ceiling only on a run started with one. So compare the
   attempts' cost, which counts the whole tree.
 - A test's stuck timeout (180 s for the two simple tests, 600 s to 1,800 s for
-  the others, 3,600 s for `pending_board`) applies to both arms: a tree with no
-  root turn ending and no new session or function call for that long is
-  stopped as `resource_limit`. A root that waits for a run is more exposed to
-  it, so count these stops per arm. From kit 0.2.4 a root that runs a long
-  command itself first looks at it after 30 minutes (10 with older kits). Only
-  `pending_board`'s stuck timeout is longer than that, so elsewhere a command
+  the others, 3,600 s for `pending_board` and `terminal_client_review`)
+  applies to both arms: a tree with no root turn ending and no new session or
+  function call for that long is stopped as `resource_limit`. A root that
+  waits for a run is more exposed to it, so count these stops per arm. From
+  kit 0.2.4 a root that runs a long command itself first looks at it after 30
+  minutes (10 with older kits). Only the stuck timeouts of `pending_board` and
+  `terminal_client_review` are longer than that, so elsewhere a command
   that runs past the timeout can end the attempt as `resource_limit` before
   the root looks, where the root used to stop the command at 10 minutes and
   report.

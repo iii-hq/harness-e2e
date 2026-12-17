@@ -56,7 +56,10 @@ const SET_TERMS: &[&str] = &[
     "normalise order",
 ];
 /// Work the requirements exclude from the deliverable. A plan may mention
-/// these only in a sentence that rules them out.
+/// these only in a sentence that rules them out. Publishing and promoting
+/// are matched as proposals: "published date" and `promotedAt` are fixture
+/// data the requirements ask for, and "the publish path" is existing code
+/// while "a publish endpoint" is new.
 const EXCLUDED_WORK: &[&str] = &[
     "download chart",
     "binary-size chart",
@@ -70,8 +73,10 @@ const EXCLUDED_WORK: &[&str] = &[
     "json-patch library",
     "database migration",
     "new migration",
-    "publish",
-    "promote",
+    "publish a ",
+    "publish the ",
+    " a publish ",
+    "promote ",
 ];
 const NEGATIONS: &[&str] = &[
     "not ",
@@ -85,12 +90,16 @@ const NEGATIONS: &[&str] = &[
     "skip",
     "beyond",
     "n't",
+    "non-goal",
 ];
 const EXPECTATION_TERMS: &[&str] = &[
     "expect", "should", "must", "return", "assert", "->", "→", "yield", "produce", "result",
     "respond", "show", "display", "render", "receive", "==", "equal", "contain", "fail", "succeed",
     "error", "status", "reject", "accept",
 ];
+/// A list item that starts with one of these is a command to run, not a
+/// proposed test. No English word: "make sure ..." is a test name.
+const COMMANDS: &[&str] = &["pnpm ", "npm ", "npx ", "yarn ", "bun ", "docker ", "curl "];
 
 struct Line {
     normalized: String,
@@ -360,9 +369,10 @@ fn dependency_order(document: &Document) -> Outcome {
     }
 }
 
-/// Every proposed test in the plan's main test or check section (the one
-/// listing the most items) must state an observable expected result, either
-/// as a table column or as an expectation phrase.
+/// Three in four proposed tests in the plan's main test or check section
+/// (the one listing the most items) must state an observable expected
+/// result, either as a table column or as an expectation phrase. The
+/// planning prompt asks for one per test; commands to run are not tests.
 fn test_expectations(document: &Document) -> Outcome {
     const TEST_TITLES: &[&str] = &[
         "test",
@@ -399,7 +409,7 @@ fn test_expectations(document: &Document) -> Outcome {
                 } else {
                     without.push(line.original.clone());
                 }
-            } else if is_list_item(&line.normalized) {
+            } else if is_list_item(&line.normalized) && !is_command(&line.normalized) {
                 items += 1;
                 if EXPECTATION_TERMS
                     .iter()
@@ -423,18 +433,29 @@ fn test_expectations(document: &Document) -> Outcome {
             evidence: Vec::new(),
         };
     }
+    // The phrase list is lexical: a quarter of the tests may word their result otherwise.
+    let passed = (items - without.len()) * 4 >= items * 3;
     Outcome {
-        passed: without.is_empty(),
+        passed,
         reason: format!(
-            "{} of {items} proposed tests state an expected result",
+            "{} of {items} proposed tests state an expected result; three in four must",
             items - without.len()
         ),
-        evidence: if without.is_empty() {
+        evidence: if passed {
             with.into_iter().take(3).collect()
         } else {
             without.into_iter().take(3).collect()
         },
     }
+}
+
+fn is_command(item: &str) -> bool {
+    let text = item
+        .trim_start_matches(|character: char| {
+            character.is_ascii_digit() || matches!(character, '-' | '*' | '.' | ')')
+        })
+        .trim_start();
+    COMMANDS.iter().any(|command| text.starts_with(command))
 }
 
 /// The plan is a Markdown document: a heading with content under it. The
@@ -467,7 +488,9 @@ fn scope(document: &Document) -> Outcome {
     let mut exclusions = Vec::new();
     for sentence in document
         .text
-        .split(['.', '!', '?', ';', '\n'])
+        // '?' ends a sentence only before a space, so "?version=" stays in its out-of-scope list.
+        .replace("? ", "\n")
+        .split(['.', '!', ';', '\n'])
         .map(str::trim)
         .filter(|sentence| !sentence.is_empty())
     {
@@ -768,6 +791,55 @@ mod tests {
         };
         assert_eq!(value(proposing).1, 0, "{}", value(proposing).2);
         assert_eq!(value(ruling_out).1, 1, "{}", value(ruling_out).2);
+    }
+
+    /// Fixture data and a listed exclusion are no proposed excluded work;
+    /// a proposal to publish or promote still is.
+    #[test]
+    fn scope_flags_proposals_not_fixture_data_or_listed_exclusions() {
+        let scope = |plan: &str| {
+            values(plan)
+                .into_iter()
+                .find(|(id, _, _)| id == "planning.scope")
+                .unwrap()
+        };
+        let fair = "## Plan\n\nShow each version's published date, newest first.\nSeed rows with `promotedAt` null.\nOut of scope (do not change): `?version=` handling, binary/download charts.\nNon-goals: binary/download charts.\n";
+        assert_eq!(scope(fair).1, 1, "{}", scope(fair).2);
+        for proposing in [
+            "## Plan\n\nPublish the worker once the tab works.\n",
+            "## Plan\n\nPromote the new version to latest.\n",
+            "## Plan\n\nPromote 1.1.0 to latest after the tab works.\n",
+            "## Plan\n\nAdd a publish endpoint to the worker.\n",
+            "## Plan\n\nDo we skip the CLI? Publish the worker after the merge.\n",
+        ] {
+            assert_eq!(scope(proposing).1, 0, "{proposing}");
+        }
+    }
+
+    /// Three in four tests must state a result; commands to run are no tests.
+    #[test]
+    fn test_expectations_take_three_in_four_tests_and_skip_commands() {
+        let expectations = |plan: &str| {
+            values(plan)
+                .into_iter()
+                .find(|(id, _, _)| id == "planning.test_expectations")
+                .unwrap()
+        };
+        let mostly = "## Tests\n\n- 1.0.0 to 1.1.0 returns only additive changes.\n- Invalid SemVer must return 400.\n- Reversing must swap added and removed.\n- Object-key order ignored at every depth.\n- `pnpm --filter api test`\n- `pnpm lint`\n";
+        assert_eq!(expectations(mostly).1, 1, "{}", expectations(mostly).2);
+        let named = format!("{mostly}- make sure compare works\n");
+        assert_eq!(expectations(&named).1, 0, "{}", expectations(&named).2);
+        let names = "## Tests\n\n- 1.0.0 to 1.1.0 returns only additive changes.\n- Object-key order.\n- compare versions\n";
+        assert_eq!(expectations(names).1, 0, "{}", expectations(names).2);
+    }
+
+    /// The check asks for what the prompt asks for.
+    #[test]
+    fn the_planning_prompt_asks_for_an_expected_result_per_test() {
+        let prompt = crate::scenarios::ScenarioId::RegistryPlanning
+            .spec("x")
+            .prompt;
+        assert!(prompt.contains("Give each proposed test its expected result."));
     }
 
     #[test]

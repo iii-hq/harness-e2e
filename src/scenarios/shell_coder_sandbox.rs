@@ -833,7 +833,7 @@ fn workflow_audit(observation: &ScenarioObservation, root: &Path) -> WorkflowAud
         // The rerun and the demo are prompted as commands, not as one call each:
         // a script that runs them counts by what the commands printed.
         let script = shell_script(&invocation.call);
-        let green = if direct {
+        let green = if is_public_rerun_call(&invocation.call, root) {
             exit_code == Some(0)
         } else {
             script.is_some_and(|script| script_runs_python(script, root, &PUBLIC_TEST_ARGS))
@@ -1123,6 +1123,20 @@ const HOST_DEMO_ARGS: [&str; 2] = [SOURCE_PATH, "--demo"];
 
 fn is_public_test_call(call: &common::ObservedFunctionCall, root: &Path) -> bool {
     is_shell_python_call(call, root, &PUBLIC_TEST_ARGS)
+}
+
+/// The rerun may add one `-v` or `-q` after `-m unittest` to the dictated
+/// command; only the baseline is prompted as exact. Before `-m` it is
+/// python's own flag.
+fn is_public_rerun_call(call: &common::ObservedFunctionCall, root: &Path) -> bool {
+    let mut call = call.clone();
+    if let Some(args) = call.arguments.get_mut("args").and_then(Value::as_array_mut) {
+        let flag = (2..args.len()).find(|&index| matches!(args[index].as_str(), Some("-v" | "-q")));
+        if let Some(flag) = flag {
+            args.remove(flag);
+        }
+    }
+    is_public_test_call(&call, root)
 }
 
 fn is_host_demo_call(call: &common::ObservedFunctionCall, root: &Path) -> bool {
@@ -1903,6 +1917,50 @@ pub(crate) mod tests {
             ),
         );
         assert!(audit(baseline).red_baseline.is_none());
+    }
+
+    /// The rerun may add `-v` or `-q` and nothing else; the baseline stays exact.
+    #[test]
+    fn a_rerun_that_only_adds_a_verbosity_flag_is_the_green_run() {
+        let root = PathBuf::from("/tmp/scenario-workspaces/shell-coder-test");
+        let audit = |messages: Vec<Value>| {
+            let observation = ScenarioObservation::for_test(
+                crate::scenarios::ScenarioId::ShellCoderSandbox,
+                "test",
+                json!({ "messages": messages }),
+                "",
+                Vec::new(),
+            );
+            workflow_audit(&observation, &root)
+        };
+        // info, read (2), red (2), create, edit, green (2), read (2), demo (2), move.
+        let reference = reference_transcript()["messages"]
+            .as_array()
+            .unwrap()
+            .clone();
+        let with_args = |index: usize, extra: &[&str]| {
+            let mut messages = reference.clone();
+            let args = &mut messages[index]["message"]["content"][0]["arguments"]["args"];
+            args.as_array_mut()
+                .unwrap()
+                .extend(extra.iter().map(|arg| json!(arg)));
+            messages
+        };
+        for flag in ["-v", "-q"] {
+            let audited = audit(with_args(7, &[flag]));
+            assert!(
+                audited.green_public.is_some() && audited.evidence_ordered,
+                "{flag}"
+            );
+        }
+        assert!(audit(with_args(7, &["-v", "-k", "conflict"]))
+            .green_public
+            .is_none());
+        let mut python_verbose = reference.clone();
+        let args = &mut python_verbose[7]["message"]["content"][0]["arguments"]["args"];
+        args.as_array_mut().unwrap().insert(0, json!("-v"));
+        assert!(audit(python_verbose).green_public.is_none());
+        assert!(audit(with_args(3, &["-v"])).red_baseline.is_none());
     }
 
     #[test]

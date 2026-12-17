@@ -167,8 +167,8 @@
         },
         {
           "id": "planning.test_expectations",
-          "question": "Does each proposed test state an expected result?",
-          "expected": "Every proposed test has an observable expected result rather than only a test name.",
+          "question": "Do at least three in four proposed tests state an expected result, commands to run aside?",
+          "expected": "Proposed tests have an observable expected result rather than only a test name, as the prompt asks; at least three in four use a recognised expectation phrase or a table column.",
           "measurement": "binary",
           "evidence": [
             "Plan lines matched by the deterministic plan check."

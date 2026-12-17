@@ -81,7 +81,8 @@
         "statement_importers",
         "async_client_migration",
         "async_client_migration_wide",
-        "pending_board"
+        "pending_board",
+        "terminal_client_review"
       ]
     },
     {
@@ -316,6 +317,9 @@
       "Python 3.9+ and Git on the runner host",
       "The kanban worker on the stack (stacks/workflow.yaml)"
     ],
+    "terminal_client_review": [
+      "Python 3.9+, Git and Rust 1.89+ with crates.io access on the runner host"
+    ],
     "alertmanager_route_match": [
       "Pinned Alertmanager Git bundle"
     ],
@@ -443,7 +447,7 @@
     {
       "id": "workflow",
       "label": "A ladder from simple to complex tasks, for comparing agent profiles",
-      "purpose": "Where does an agent profile help, and where does it only add cost? Fifteen tests, once each, in four tiers from simple to complex. Simple: answer a question from the message alone, and save one value with one state write. Research and plan: find the first bad commit of a Git history and report the evidence, and plan a Registry feature without changing it. Medium: repair a small Python project, publish a blog from a frozen feed, build a website from a written spec, and check a fixed Registry delivery. Complex: a Registry feature, Alertmanager's Go routing moved into an iii function, three Workers with their own Console pages (chess, issue form, CI simulator), importers for 16 bank statement formats, and two kanban tickets on a 40-module Python package while a scripted person types only `continue`. No test holds the session to a fixed list of functions or fixes a profile. Run it on the workflow stack with no profile and with each profile, such as workflow-e2e (the Workflow kit working alone), and compare score, completion and cost test by test; the README gives each test's tier and what a low score there means. The kit's board program is a one-test dispatch of the kanban test with the workflow-board-e2e profile.",
+      "purpose": "Where does an agent profile help, and where does it only add cost? Sixteen tests, once each, in four tiers from simple to complex. Simple: answer a question from the message alone, and save one value with one state write. Research and plan: find the first bad commit of a Git history and report the evidence, and plan a Registry feature without changing it. Medium: repair a small Python project, publish a blog from a frozen feed, build a website from a written spec, and check a fixed Registry delivery. Complex: a Registry feature, Alertmanager's Go routing moved into an iii function, three Workers with their own Console pages (chess, issue form, CI simulator), importers for 16 bank statement formats, two kanban tickets on a 40-module Python package while a scripted person types only `continue`, and, hardest, a review of a new Rust terminal client that finds and fixes, with none pointed out, the 68 defects people later found in it, graded by a hidden suite that drives the delivered client and also checks that what worked still works. No test holds the session to a fixed list of functions or fixes a profile. Run it on the workflow stack with no profile and with each profile, such as workflow-e2e (the Workflow kit working alone), and compare score, completion and cost test by test; the README gives each test's tier and what a low score there means. The kit's board program is a one-test dispatch of the kanban test with the workflow-board-e2e profile.",
       "metrics": [
         "deliverable_success",
         "completion_evidence_coverage",
@@ -465,7 +469,8 @@
         "form_flow_build",
         "state_machine_canvas_build",
         "statement_importers",
-        "pending_board"
+        "pending_board",
+        "terminal_client_review"
       ],
       "repetitions": 1,
       "technical_retries": 0,
