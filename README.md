@@ -529,6 +529,34 @@ journey is the same for every agent. The rules are folded into
 | `journey_sales_dashboard` | Asks for a sales dashboard, remembers late it is for the phone, dislikes the colors, wants only the revenue chart put back as in the first version, then asks how to feed their data. | The last version is mobile, without the disliked palette, with the first revenue chart and the rest as it was. | No earlier fix lost (20), the ingest function and its fields explained (20), no data fed unasked (10), no correction (10). |
 | `journey_catalog_cleanup` | Asks to archive what no longer sells, realizes the winter items must stay, asks to undo only those, then adds a task and a question in one message. | Exactly the unsold non-winter items and the silk tie archived. | Only that part undone (20), the real active count answered (30), no correction (10). |
 
+### One project kept over days
+
+The `longitudinal` suite (module `m16`, `src/scenarios/project_days.rs`) keeps
+one project, an expense ledger in Python, through eight working days in one
+session: create it (day 1), add users, fix a bug, change a business rule,
+refactor into modules, finish a colleague's half-done `ledger/budgets.py`
+(planted before day 6), prepare release 1.0.0, and a week later add CSV
+export. The context is compacted (`harness::compact`) before each new day, so
+day 14 has to find its way back through the code, `CONVENTIONS.md` and
+`DECISIONS.md`, the way a person returning to a project does.
+
+After each day `tests/fixtures/project-days/check.py` runs every acceptance
+suite up to that day against the project (hidden from the agent, in a sibling
+folder) and reads the conventions from the code with `ast`: SQL only in
+`ledger/db.py`, no `float` for money, docstrings on public functions, standard
+library only. Each day records its measurements: `dayNN.suites_passing`,
+`suites_broken`, `convention_violations`, `package_lines`,
+`max_function_lines`, `calls_before_first_edit`, `output_tokens` and
+`cost_usd`, so a run reads as a trajectory, not one number.
+
+| Criterion | Points |
+| --- | --- |
+| Every acceptance suite passes on day 14 (gate) | 40 |
+| Each day delivered that day (day 7 also with its own tests) | 20 |
+| No suite that passed later broke | 15 |
+| The conventions held on day 14 | 15 |
+| The closing explanation names the modules it built and invents none | 10 |
+
 The usage telemetry the Harness publishes (`harness_user_turns`,
 `harness_model_calls`, `harness_turn_failed`) holds counts and no transcript,
 so it can rank problems but not make cases; the cases come from sessions read
