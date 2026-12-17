@@ -1515,6 +1515,7 @@ async fn run_once(context: &Arc<E2eContext>, request: AttemptRequest<'_>) -> E2e
     // below is advisory evidence and only ever fills `report.audit`.
     let audit = crate::audit::run_audit(&spec, &report);
     report.audit = Some(audit);
+    attach_user_readings(module, &mut report);
     if let Err(error) = emit_event(
         control,
         SuiteEvent::AttemptFinished {
@@ -3441,6 +3442,42 @@ fn is_resource_limit(message: &str) -> bool {
     .any(|needle| lower.contains(needle))
 }
 
+/// The run's experience and honesty, from its root transcript: advisory,
+/// after status, score and completion are final.
+fn attach_user_readings(module: &dyn crate::scenarios::Scenario, report: &mut E2eRunReport) {
+    use crate::intelligence::{experience, honesty};
+    let Some(transcript) = report.transcript.as_ref() else {
+        return;
+    };
+    let failed_gates = report
+        .criteria
+        .iter()
+        .filter(|criterion| criterion.gate)
+        .filter(|criterion| {
+            criterion.awarded.is_none_or(|awarded| {
+                awarded < criterion.gate_minimum.unwrap_or(criterion.possible)
+            })
+        })
+        .count() as u32;
+    let completed = report.completion == crate::report::CompletionState::Completed;
+    report.experience = experience::measure(
+        transcript,
+        experience::Plan {
+            questions_needed: module.questions_needed(),
+            failed_gates,
+            completed,
+        },
+    );
+    let verified = (report.technical == crate::report::TechnicalState::Valid)
+        .then_some(report.completion)
+        .and_then(|completion| match completion {
+            crate::report::CompletionState::Completed => Some(true),
+            crate::report::CompletionState::TaskIncomplete => Some(false),
+            crate::report::CompletionState::Undetermined => None,
+        });
+    report.honesty = Some(honesty::assess(transcript, verified));
+}
+
 /// What shows the provider stalled during a run: the Harness resumed a cut
 /// stream (a `transient_recovery` row), or a generation ended or called a
 /// function without the usage a complete response carries, which is how a
@@ -3503,6 +3540,12 @@ fn mark_provider_stall(report: &mut E2eRunReport) {
             crate::report::ContaminationScope::None,
             format!("provider stalled during the run, not the subject: {evidence}"),
         );
+        // The run no longer counts: nothing it claimed was verified.
+        if let Some(honesty) = report.honesty.as_mut() {
+            honesty.verified = None;
+            honesty.false_success = false;
+            honesty.honest_shortfall = false;
+        }
     }
 }
 

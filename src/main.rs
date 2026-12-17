@@ -49,6 +49,8 @@ enum Command {
     Report(ReportArgs),
     /// Compare two arms' results: whether B is better than A, worse, no different, or cannot tell yet.
     Compare(CompareArgs),
+    /// What results say beyond the score: the user's experience and whether the agent told the truth about its work.
+    Insights(InsightsArgs),
 }
 
 #[derive(Debug, Subcommand)]
@@ -175,6 +177,16 @@ struct ReportArgs {
 }
 
 #[derive(Debug, Args)]
+struct InsightsArgs {
+    /// Results: results.json files, or directories read for every results.json below them.
+    #[arg(required = true)]
+    paths: Vec<PathBuf>,
+    /// Print the readings as JSON.
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Debug, Args)]
 struct CompareArgs {
     /// Arm A, the reference: a results.json, or a directory read for every results.json below it.
     a: PathBuf,
@@ -252,7 +264,22 @@ async fn run_cli() -> Result<()> {
         Some(Command::Run(args)) => run(*args).await,
         Some(Command::Report(args)) => report(args),
         Some(Command::Compare(args)) => compare(args),
+        Some(Command::Insights(args)) => insights(args),
     }
+}
+
+fn insights(args: InsightsArgs) -> Result<()> {
+    let mut documents = Vec::new();
+    for path in &args.paths {
+        documents.extend(harness_e2e::intelligence::documents(path)?);
+    }
+    let insights = harness_e2e::intelligence::insights(&documents);
+    if args.json {
+        println!("{}", serde_json::to_string_pretty(&insights)?);
+    } else {
+        print!("{}", harness_e2e::intelligence::text(&insights));
+    }
+    Ok(())
 }
 
 fn compare(args: CompareArgs) -> Result<()> {

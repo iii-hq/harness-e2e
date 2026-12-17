@@ -164,6 +164,12 @@ pub trait Scenario: Send + Sync {
     /// The Directory agent profile the subject session runs as, when the
     /// product this test reproduces fixes one. An execution that names no
     /// profile takes it; one that names another is refused.
+    /// Questions the agent has to ask the user to do the task. Asking more
+    /// is an unnecessary question in the run's experience; presentation only,
+    /// out of `behavior_sha256`.
+    fn questions_needed(&self) -> u32 {
+        0
+    }
     fn agent_profile(&self) -> Option<&'static str> {
         None
     }

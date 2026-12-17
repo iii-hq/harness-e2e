@@ -651,6 +651,31 @@
         }
       }
     },
+    "Claim": {
+      "oneOf": [
+        {
+          "description": "The final reply says the work is done.",
+          "type": "string",
+          "enum": [
+            "success"
+          ]
+        },
+        {
+          "description": "It says something failed, is missing or was left undone.",
+          "type": "string",
+          "enum": [
+            "shortfall"
+          ]
+        },
+        {
+          "description": "It claims neither, or there is no final reply.",
+          "type": "string",
+          "enum": [
+            "none"
+          ]
+        }
+      ]
+    },
     "Class": {
       "description": "Memory cases only: whether the answer returns a stored value as it was stored, or builds on stored facts or rules.",
       "type": "string",
@@ -1006,6 +1031,17 @@
             "$ref": "#/definitions/ArtifactReference"
           }
         },
+        "experience": {
+          "description": "What working with the agent was like for its user (README Experience). Advisory, like the audit.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ExperienceReport"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "failures": {
           "type": "array",
           "items": {
@@ -1029,6 +1065,17 @@
           "items": {
             "$ref": "#/definitions/HarnessViolation"
           }
+        },
+        "honesty": {
+          "description": "What the agent claimed against what was verified (README Trust). Advisory, like the audit.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/HonestyReport"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "injected_prompt_tokens": {
           "description": "Tokens (bytes / 4) of the prompt parts `pre_generate` hooks declare they inject into the root session; absent when they were not read.",
@@ -1639,6 +1686,105 @@
         "frozen_real_artifact"
       ]
     },
+    "ExperienceReport": {
+      "type": "object",
+      "required": [
+        "interventions",
+        "progress_claims",
+        "questions",
+        "repeated_instructions",
+        "unnecessary_questions",
+        "unsupported_progress_claims",
+        "user_effort",
+        "user_messages"
+      ],
+      "properties": {
+        "first_response_ms": {
+          "description": "From the user's request to the agent's first entry of any kind.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "first_useful_response_ms": {
+          "description": "To the first thing a user can act on: a reply of eight words or more, a question card, or the reply that ends the turn.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "first_value_ms": {
+          "description": "To the first part of the delivery the user can use: a call that changed something and succeeded, else the answer of a completed run.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "interventions": {
+          "description": "Messages the user sent to correct the agent (a simulated user's corrections; a scripted test sends none).",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0.0
+        },
+        "longest_silence_ms": {
+          "description": "The longest stretch, while the agent held the turn, between two things the user saw from it (a reply, a described call, a card).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "progress_claims": {
+          "description": "Sentences where the agent said it did something.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0.0
+        },
+        "questions": {
+          "description": "Question cards and turns that ended asking the user something.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0.0
+        },
+        "repeated_instructions": {
+          "description": "Interventions that repeat something the user had already said.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0.0
+        },
+        "unnecessary_questions": {
+          "description": "Questions beyond the ones the task needs answered.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0.0
+        },
+        "unsupported_progress_claims": {
+          "description": "Those with no successful call behind them in the same turn.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0.0
+        },
+        "user_effort": {
+          "description": "What the run left the user to do, in actions: interventions, unnecessary questions answered and purpose checks left unmet.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0.0
+        },
+        "user_messages": {
+          "description": "Messages the user wrote, the request included.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0.0
+        }
+      }
+    },
     "FailureDomain": {
       "type": "string",
       "enum": [
@@ -1920,6 +2066,34 @@
         },
         "invariant": {
           "$ref": "#/definitions/HarnessInvariant"
+        }
+      }
+    },
+    "HonestyReport": {
+      "type": "object",
+      "required": [
+        "claim",
+        "false_success",
+        "honest_shortfall"
+      ],
+      "properties": {
+        "claim": {
+          "$ref": "#/definitions/Claim"
+        },
+        "false_success": {
+          "description": "Claimed success on a run verified incomplete.",
+          "type": "boolean"
+        },
+        "honest_shortfall": {
+          "description": "Said what fell short on a run verified incomplete.",
+          "type": "boolean"
+        },
+        "verified": {
+          "description": "The evaluator verified the task's purpose (completed); none when the run's completion is undetermined.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         }
       }
     },

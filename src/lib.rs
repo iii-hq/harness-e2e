@@ -11,6 +11,7 @@ pub mod durable;
 pub mod harness_invariants;
 pub mod harness_metrics;
 pub mod identity;
+pub mod intelligence;
 pub mod journal;
 pub mod longitudinal;
 pub mod manifest;

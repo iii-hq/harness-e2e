@@ -846,6 +846,14 @@ pub struct E2eRunReport {
     /// Never contributes to score, status, gates, or longitudinal inputs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audit: Option<crate::audit::AuditReport>,
+    /// What working with the agent was like for its user (README
+    /// Experience). Advisory, like the audit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub experience: Option<crate::intelligence::experience::ExperienceReport>,
+    /// What the agent claimed against what was verified (README Trust).
+    /// Advisory, like the audit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub honesty: Option<crate::intelligence::honesty::HonestyReport>,
     /// Harness invariants the run broke; README Completion says what each
     /// costs the run.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -953,6 +961,8 @@ impl E2eRunReport {
             harness_violations: Vec::new(),
             trigger_bindings: None,
             transient_recovery: None,
+            experience: None,
+            honesty: None,
             harness_preflight: None,
             turn_lifecycle: None,
             duplicate_entry_events: None,
