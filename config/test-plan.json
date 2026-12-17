@@ -83,7 +83,8 @@
         "async_client_migration_wide",
         "pending_board",
         "rule_audit",
-        "durable_store"
+        "durable_store",
+        "library_rebuild"
       ]
     },
     {
@@ -323,6 +324,9 @@
     ],
     "durable_store": [
       "Python 3.9+ and Git on a Unix runner host (the probe forks)"
+    ],
+    "library_rebuild": [
+      "Python 3.10+ with pip, Git and network (PyPI) on a Unix runner host"
     ],
     "alertmanager_route_match": [
       "Pinned Alertmanager Git bundle"

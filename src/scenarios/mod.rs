@@ -46,6 +46,7 @@ pub mod incident_response;
 pub mod insert_record;
 pub mod judge_quality;
 pub mod kanban;
+pub mod library_rebuild;
 pub mod linkly;
 pub mod long_transcript_tail;
 pub mod mechanical_reaction;
@@ -789,6 +790,7 @@ scenarios! {
     PlainAnswer = "plain_answer" => plain_answer::PlainAnswer,
     RuleAudit = "rule_audit" => rule_audit::RuleAudit,
     DurableStore = "durable_store" => durable_store::DurableStore,
+    LibraryRebuild = "library_rebuild" => library_rebuild::LibraryRebuild,
 }
 
 impl ScenarioId {
@@ -1158,7 +1160,7 @@ mod tests {
                 .materialize("run", scenario.canonical_seed())
                 .unwrap();
         }
-        assert_eq!(ids.len(), 142);
+        assert_eq!(ids.len(), 143);
     }
 
     #[test]

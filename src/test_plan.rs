@@ -1023,7 +1023,7 @@ mod tests {
     fn the_plan_digest_is_pinned() {
         assert_eq!(
             embedded().unwrap().digest().unwrap(),
-            "sha256:53ed7e18229ddc9d7963195e19e1fa0bb49d6d9230af63cc5e40ac317641237d"
+            "sha256:7e405a85fad219f4ac251d38d058ca1a109c016cefbac3b6aa0d80abe2bbd99f"
         );
     }
 
