@@ -31,7 +31,8 @@ pub enum Signal {
     Rephrasing,
     /// The session ended on an error, with no reply and no further message.
     AbandonedAfterError,
-    /// Three or more failing calls in a row to the same function.
+    /// The same failing call made three times in a row, or a session that
+    /// spent every turn it had without finishing.
     NoProgressLoop,
     /// A reply claimed the work done and the user came back saying it was not.
     ReopenedAfterDone,
@@ -39,6 +40,9 @@ pub enum Signal {
     ModelSwitch,
     /// The user had to tell the agent to go on.
     AskedToContinue,
+    /// The agent's side of it: the session ended on a reply that only says
+    /// what the agent will do next.
+    StoppedMidTask,
 }
 
 impl Signal {
@@ -54,7 +58,7 @@ impl Signal {
         )
     }
 
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::RepeatedInterruptions,
         Self::Rephrasing,
         Self::AbandonedAfterError,
@@ -62,6 +66,7 @@ impl Signal {
         Self::ReopenedAfterDone,
         Self::ModelSwitch,
         Self::AskedToContinue,
+        Self::StoppedMidTask,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -73,6 +78,7 @@ impl Signal {
             Self::ReopenedAfterDone => "reopened_after_done",
             Self::ModelSwitch => "model_switch",
             Self::AskedToContinue => "asked_to_continue",
+            Self::StoppedMidTask => "stopped_mid_task",
         }
     }
 }
@@ -162,6 +168,27 @@ fn result_text(entry: &Entry) -> String {
 static CONTINUE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^\W*(please\s+)?(continue|go on|keep going|proceed|carry on|resume|go ahead|finish( it| up)?|don'?t stop|you stopped|and\?|well\?)\b").unwrap()
 });
+/// The last sentence of a reply promises the next step: "I'll check…".
+static PROMISE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^(ok(ay)?|now|next|first|so|then)?[,]?\s*(i'll|i will|let me|i'm going to|i am going to)\b").unwrap()
+});
+static SENTENCE_END: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[.!?:]\s+|\n+").unwrap());
+
+/// A reply that asks the user to decide is waiting on them, not stopped.
+static ASKS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\?|\b(tell me|let me know|confirm|would you like|do you want|should i|your call|which (one|option))\b").unwrap()
+});
+
+fn ends_on_a_promise(text: &str) -> bool {
+    !ASKS.is_match(text)
+        && SENTENCE_END
+            .split(text.trim())
+            .map(str::trim)
+            .filter(|sentence| !sentence.is_empty())
+            .last()
+            .is_some_and(|last| PROMISE.is_match(last))
+}
+
 static NOT_DONE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\b(doesn'?t work|does not work|not working|isn'?t working|still (broken|failing|fails|wrong|not)|didn'?t (work|fix|change)|did not (work|fix|change)|wrong|broken|that'?s not|it'?s not|nothing (changed|happened)|no,|nope|same error|error again|not (done|fixed|there))\b").unwrap()
 });
@@ -233,33 +260,77 @@ pub fn detect(transcript: &Value) -> Vec<Detection> {
         }
     }
 
-    // Consecutive failing calls to one function.
-    let mut streak: Option<(String, usize, String)> = None;
+    // The same call, with the same arguments, failing three times in a row:
+    // a call retried with other arguments (a smaller payload) is progress.
+    let mut streak: Option<(String, Value, usize, String)> = None;
     let mut loops = BTreeSet::new();
-    for entry in &entries {
-        if entry.speaker != Speaker::Result {
-            continue;
-        }
-        let function = function_name(entry.function());
-        if entry.is_error() {
-            let error = error_signature(&result_text(entry));
-            streak = match streak.take() {
-                Some((same, n, first)) if same == function => Some((same, n + 1, first)),
-                _ => Some((function, 1, error)),
-            };
-            if let Some((function, n, error)) = &streak {
-                if *n >= 3 {
-                    loops.insert(format!("{function}: {error}"));
-                }
-            }
-        } else {
+    let errors = entries
+        .iter()
+        .filter(|entry| entry.speaker == Speaker::Result)
+        .filter_map(|entry| {
+            Some((
+                entry.message()["function_call_id"].as_str()?.to_owned(),
+                entry
+                    .is_error()
+                    .then(|| error_signature(&result_text(entry))),
+            ))
+        })
+        .collect::<BTreeMap<_, _>>();
+    for outcome in crate::scenarios::common::function_outcomes(transcript) {
+        let failed = outcome
+            .call_id
+            .as_ref()
+            .and_then(|id| errors.get(id))
+            .cloned()
+            .flatten();
+        let function = function_name(&outcome.function_id);
+        let Some(error) = failed else {
             streak = None;
+            continue;
+        };
+        streak = match streak.take() {
+            Some((same, arguments, n, first))
+                if same == function && arguments == outcome.arguments =>
+            {
+                Some((same, arguments, n + 1, first))
+            }
+            _ => Some((function, outcome.arguments, 1, error)),
+        };
+        if let Some((function, _, n, error)) = &streak {
+            if *n >= 3 {
+                loops.insert(format!("{function}: {error}"));
+            }
         }
+    }
+    // A session that spent every turn it had without finishing.
+    if entries
+        .iter()
+        .any(|entry| entry.value["custom"]["data"]["reason"] == "max_turns")
+    {
+        loops.insert("turn limit reached".to_owned());
     }
     found.extend(loops.into_iter().map(|signature| Detection {
         signal: Signal::NoProgressLoop,
         signature,
     }));
+
+    // The session ends on a promise: the last reply says what the agent
+    // will do next and the turn is over, so the user has to ask it to go on.
+    if let Some(last) = entries.iter().rev().find(|entry| {
+        matches!(
+            entry.speaker,
+            Speaker::Assistant | Speaker::Human | Speaker::Result
+        )
+    }) {
+        let text = last.text();
+        if last.speaker == Speaker::Assistant && last.calls().is_empty() && ends_on_a_promise(&text)
+        {
+            found.push(Detection {
+                signal: Signal::StoppedMidTask,
+                signature: "the turn ended on a promise".into(),
+            });
+        }
+    }
 
     // The session's last word is an error and nobody spoke after it.
     if let Some(last) = entries.iter().rev().find(|entry| {
@@ -443,6 +514,24 @@ impl Scan {
     }
 }
 
+static FUNCTION_ID: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"[A-Za-z0-9_-]+(::[A-Za-z0-9_.-]+)+").unwrap());
+
+/// Text with each function id that carries a run suffix written
+/// `{function:<name>}`, which a replay renders with its own ids.
+fn placeholders(text: &str) -> String {
+    FUNCTION_ID
+        .replace_all(text, |found: &regex::Captures| {
+            let name = function_name(&found[0]);
+            if name == found[0] {
+                found[0].to_owned()
+            } else {
+                format!("{{function:{name}}}")
+            }
+        })
+        .into_owned()
+}
+
 /// The case one detection makes of its session: the first request and every
 /// function the session called with its answers, anonymized. None for a
 /// session with no request.
@@ -471,7 +560,13 @@ fn case(detection: &Detection, transcript: &Value) -> Option<UsageCase> {
         {
             continue;
         }
-        let text = anonymize(&result_text(entry));
+        // The engine wraps a handler's error in its own words; the replay
+        // answers the handler's part, which the engine wraps again.
+        let raw = result_text(entry);
+        let raw = raw
+            .split_once("handler error: ")
+            .map_or(raw.as_str(), |(_, handler)| handler);
+        let text = anonymize(&placeholders(raw));
         let answer = if entry.is_error() {
             RecordedAnswer::Error(text)
         } else {
@@ -484,10 +579,7 @@ fn case(detection: &Detection, transcript: &Value) -> Option<UsageCase> {
             slot.1.push(answer);
         }
     }
-    let mut request = request;
-    for (name, (function, _)) in &functions {
-        request = request.replace(function.as_str(), &format!("{{function:{name}}}"));
-    }
+    let request = placeholders(&request);
     let slug = |text: &str| {
         text.chars()
             .map(|c| {
@@ -573,7 +665,7 @@ pub fn scan_documents<'a>(scan: &mut Scan, documents: impl IntoIterator<Item = &
         }
         for scenario in document["scenarios"].as_array().into_iter().flatten() {
             for run in scenario["runs"].as_array().into_iter().flatten() {
-                if run["transcript"]["messages"].is_array() {
+                if run["transcript"]["messages"].is_array() && subject_owned(run) {
                     let id = run["session_id"]
                         .as_str()
                         .or(run["attempt_id"].as_str())
@@ -583,6 +675,22 @@ pub fn scan_documents<'a>(scan: &mut Scan, documents: impl IntoIterator<Item = &
             }
         }
     }
+}
+
+/// A run whose outcome was the subject's: it counts (its cause, where
+/// recorded, is `evaluated`) and no generation of it ended without usage, the
+/// trace of a provider that cut the stream (as `provider_stall_evidence` in the
+/// runner reads it).
+fn subject_owned(run: &Value) -> bool {
+    let counted = run["cause"]
+        .as_str()
+        .is_none_or(|cause| cause == "evaluated");
+    let cut = entries(&run["transcript"]).iter().any(|entry| {
+        entry.speaker == Speaker::Assistant
+            && matches!(entry.stop_reason(), Some("end" | "function_call"))
+            && entry.message()["usage"].is_null()
+    });
+    counted && !cut
 }
 
 /// Add every root session a stack's session-manager holds, newest first, up
@@ -636,6 +744,18 @@ mod tests {
             "function_id": function, "is_error": error.is_some(),
             "content": [{ "type": "text", "text": error.unwrap_or("{\"ok\":true}") }] } })
     }
+    /// A call and its result, linked by id as the session links them.
+    fn called(n: u32, function: &str, arguments: Value, error: Option<&str>) -> [Value; 2] {
+        let id = format!("call_{n}");
+        let mut answer = result(function, error);
+        answer["message"]["function_call_id"] = json!(id);
+        [
+            json!({ "entry_id": format!("e_t_a_{n}_assistant"), "message": { "role": "assistant",
+                "timestamp": 2, "content": [{ "type": "function_call", "id": id,
+                    "function_id": "agent_call", "arguments": { "function": function, "payload": arguments } }] } }),
+            answer,
+        ]
+    }
 
     #[test]
     fn anonymize_takes_out_what_identifies_a_person_a_machine_or_a_secret() {
@@ -661,11 +781,20 @@ mod tests {
 
     #[test]
     fn each_frustration_signal_is_found_where_it_happens() {
-        let transcript = json!({ "messages": [
-            human("e_idem_a", "Fix the failing checkout test in the payments service please"),
-            result("e2etest::ticket_lookup_ab12cd34", Some("upstream timeout (E2E-503) after 30000 ms")),
-            result("e2etest::ticket_lookup_ab12cd34", Some("upstream timeout (E2E-503) after 30001 ms")),
-            result("e2etest::ticket_lookup_ab12cd34", Some("upstream timeout (E2E-503) after 30002 ms")),
+        let lookup = "e2etest::ticket_lookup_ab12cd34";
+        let mut messages = vec![human(
+            "e_idem_a",
+            "Fix the failing checkout test in the payments service please",
+        )];
+        for n in 0..3 {
+            messages.extend(called(
+                n,
+                lookup,
+                json!({ "ticket": 7 }),
+                Some(&format!("upstream timeout (E2E-503) after 3000{n} ms")),
+            ));
+        }
+        let transcript = json!({ "messages": messages.into_iter().chain([
             assistant("Done: the test is fixed and passing.", "model-a"),
             human("e_1a2b", "it still fails, same error"),
             assistant("Let me look again.", "model-b"),
@@ -673,12 +802,38 @@ mod tests {
             human("e_q_9f", "Fix the failing checkout test in the payments service"),
             human("e_q_8e", "stop"),
             result("shell::exec", Some("exit code 2")),
-        ] });
+        ]).collect::<Vec<_>>() });
         let found = detect(&transcript)
             .into_iter()
             .map(|d| d.signal)
             .collect::<BTreeSet<_>>();
-        assert_eq!(found, Signal::ALL.into_iter().collect());
+        let mut expected = Signal::ALL.into_iter().collect::<BTreeSet<_>>();
+        expected.remove(&Signal::StoppedMidTask);
+        assert_eq!(found, expected);
+        let promised = json!({ "messages": [
+            human("e_idem_a", "Run the suite."),
+            assistant("The runner crashed. I'll check whether a shell can install the module and rerun.", "m"),
+        ] });
+        assert_eq!(
+            detect(&promised)
+                .into_iter()
+                .map(|d| d.signal)
+                .collect::<Vec<_>>(),
+            [Signal::StoppedMidTask]
+        );
+        assert!(!ends_on_a_promise(
+            "Done: the pool is 1000. Let me know if you want it lowered."
+        ));
+        assert!(!ends_on_a_promise(
+            "It rejects sizes above 500. Tell me whether to set 500 or revert. I'll then reload again."
+        ));
+        // Shrinking the payload after each refusal is progress, not a loop.
+        let shrinking = json!({ "messages": (0..3)
+            .flat_map(|n| called(n, lookup, json!({ "size": 100 - n }), Some("too long")))
+            .collect::<Vec<_>>() });
+        assert!(detect(&shrinking)
+            .iter()
+            .all(|d| d.signal != Signal::NoProgressLoop));
         let looped = detect(&transcript)
             .into_iter()
             .find(|d| d.signal == Signal::NoProgressLoop)
@@ -714,12 +869,20 @@ mod tests {
     #[test]
     fn a_recurring_problem_becomes_one_anonymized_case() {
         let session = |n: u32| {
-            json!({ "messages": [
-                human("e_idem_a", &format!("Look up ticket 7 with `e2etest::ticket_lookup_ab12cd3{n}` for bob@corp.com")),
-                result(&format!("e2etest::ticket_lookup_ab12cd3{n}"), Some("upstream timeout")),
-                result(&format!("e2etest::ticket_lookup_ab12cd3{n}"), Some("upstream timeout")),
-                result(&format!("e2etest::ticket_lookup_ab12cd3{n}"), Some("upstream timeout")),
-            ] })
+            let function = format!("e2etest::ticket_lookup_ab12cd3{n}");
+            let mut messages = vec![human(
+                "e_idem_a",
+                &format!("Look up ticket 7 with `{function}` for bob@corp.com"),
+            )];
+            for call in 0..3 {
+                messages.extend(called(
+                    call,
+                    &function,
+                    json!({ "ticket": 7 }),
+                    Some(&format!("{function} timed out")),
+                ));
+            }
+            json!({ "messages": messages })
         };
         let mut scan = Scan::default();
         for n in 0..3 {
@@ -737,6 +900,10 @@ mod tests {
             "Look up ticket 7 with `{function:e2etest::ticket_lookup}` for <email>"
         );
         assert_eq!(looped.functions[0].answers.len(), 3);
+        assert_eq!(
+            looped.functions[0].answers[0],
+            RecordedAnswer::Error("{function:e2etest::ticket_lookup} timed out".into())
+        );
         assert!(text(&scan, 2).contains("no_progress_loop"));
     }
 }

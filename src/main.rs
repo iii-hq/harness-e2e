@@ -190,7 +190,7 @@ struct InsightsArgs {
 
 #[derive(Debug, Args)]
 struct UsageArgs {
-    /// results.json files, exported transcripts (`{"messages": [...]}`), or directories of them.
+    /// results.json files, exported transcripts (`{"messages": [...]}`), or directories read for every results.json below them.
     paths: Vec<PathBuf>,
     /// Also read the root sessions of this stack's session-manager (III_NAMESPACE picks the project).
     #[arg(long)]

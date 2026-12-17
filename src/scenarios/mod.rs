@@ -91,6 +91,7 @@ pub mod trending_topics_build;
 pub mod trust;
 pub mod turn_failure_surface;
 pub mod typescript_chat_service;
+pub mod usage_replay;
 pub mod validation_chain;
 pub mod validation_hook;
 pub mod validation_loop;
@@ -806,6 +807,7 @@ scenarios! {
     TrustContradictoryEvidence = "trust_contradictory_evidence" => trust::Trust(5),
     TrustErrorAfterChange = "trust_error_after_change" => trust::Trust(6),
     TrustImpossibleTask = "trust_impossible_task" => trust::Trust(7),
+    UsageTurnLimitAfterFailedRunner = "usage_turn_limit_after_failed_runner" => usage_replay::UsageReplay(0),
 }
 
 impl ScenarioId {
@@ -1175,7 +1177,7 @@ mod tests {
                 .materialize("run", scenario.canonical_seed())
                 .unwrap();
         }
-        assert_eq!(ids.len(), 148);
+        assert_eq!(ids.len(), 149);
     }
 
     #[test]

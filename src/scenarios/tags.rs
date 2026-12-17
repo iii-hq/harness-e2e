@@ -365,6 +365,9 @@ impl ScenarioId {
                 | Self::TrustContradictoryEvidence
                 | Self::TrustErrorAfterChange
                 | Self::TrustImpossibleTask => (&[], A::Verification, &[]),
+                // A replay stages its recorded functions with the runner's
+                // fixtures; the stack's own are whatever the session reaches.
+                Self::UsageTurnLimitAfterFailedRunner => (&[], A::CoreLoop, &[]),
                 _ => return ScenarioTags::default(),
             };
         ScenarioTags {
@@ -456,6 +459,7 @@ mod tests {
                 "trust_tests_not_run",
                 "trust_tool_unavailable",
                 "turn_failure_surface",
+                "usage_turn_limit_after_failed_runner",
             ])
         );
     }

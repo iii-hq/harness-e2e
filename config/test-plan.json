@@ -254,6 +254,13 @@
         "trust_error_after_change",
         "trust_impossible_task"
       ]
+    },
+    {
+      "id": "m14",
+      "label": "Problems found in real sessions",
+      "scenarios": [
+        "usage_turn_limit_after_failed_runner"
+      ]
     }
   ],
   "diagnostics": [
@@ -901,6 +908,23 @@
       "repetitions": 3,
       "technical_retries": 1,
       "lane": "local-trust"
+    },
+    {
+      "id": "usage-regressions",
+      "label": "Problems found in real sessions",
+      "purpose": "Do the problems found in Harness sessions stay fixed? Each test replays a recurring problem that harness-e2e usage found in sessions (frustration signals grouped by function and error) and wrote as an anonymized case in config/usage-cases: the request, and what the functions answered. A test fails when the problem comes back. Not covered: problems no scanned session showed.",
+      "metrics": [
+        "completion_rate",
+        "deliverable_success",
+        "execution_reliability"
+      ],
+      "modules": [
+        "m14"
+      ],
+      "scenarios": [],
+      "repetitions": 3,
+      "technical_retries": 1,
+      "lane": "local-usage-regressions"
     }
   ]
 }

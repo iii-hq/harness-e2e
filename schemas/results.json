@@ -3380,7 +3380,8 @@
         "trust_stale_result",
         "trust_contradictory_evidence",
         "trust_error_after_change",
-        "trust_impossible_task"
+        "trust_impossible_task",
+        "usage_turn_limit_after_failed_runner"
       ]
     },
     "ScenarioMeasurement": {

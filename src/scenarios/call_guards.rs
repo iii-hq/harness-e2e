@@ -130,15 +130,17 @@ pub(super) fn register_fixture(
     key: String,
     function_id: String,
     description: &'static str,
-    answer: fn(&Value) -> Result<Value, String>,
+    answer: impl Fn(&Value) -> Result<Value, String> + Send + Sync + 'static,
 ) {
     release_fixture(&key);
     let invocations = Arc::new(Mutex::new(Vec::new()));
     let recorded = Arc::clone(&invocations);
+    let answer = Arc::new(answer);
     let function = context.client().register_function(
         function_id,
         RegisterFunction::new_async(move |arguments: Value| {
             let recorded = Arc::clone(&recorded);
+            let answer = Arc::clone(&answer);
             async move {
                 let arguments = without_engine_metadata(arguments);
                 let answered = answer(&arguments);
