@@ -75,6 +75,8 @@ const EXCLUDED_WORK: &[&str] = &[
     "new migration",
     "publish a ",
     "publish the ",
+    "publish worker",
+    "publishing support",
     " a publish ",
     "promote ",
 ];
@@ -409,12 +411,16 @@ fn test_expectations(document: &Document) -> Outcome {
                 } else {
                     without.push(line.original.clone());
                 }
-            } else if is_list_item(&line.normalized) && !is_command(&line.normalized) {
-                items += 1;
-                if EXPECTATION_TERMS
+            } else if is_list_item(&line.normalized) {
+                let states_result = EXPECTATION_TERMS
                     .iter()
-                    .any(|term| line.normalized.contains(term))
-                {
+                    .any(|term| line.normalized.contains(term));
+                // A bare command runs a suite; one that states a result is a test.
+                if is_command(&line.normalized) && !states_result {
+                    continue;
+                }
+                items += 1;
+                if states_result {
                     with.push(line.original.clone());
                 } else {
                     without.push(line.original.clone());
@@ -810,6 +816,8 @@ mod tests {
             "## Plan\n\nPromote the new version to latest.\n",
             "## Plan\n\nPromote 1.1.0 to latest after the tab works.\n",
             "## Plan\n\nAdd a publish endpoint to the worker.\n",
+            "## Plan\n\nPublish worker versions after implementing the comparison.\n",
+            "## Plan\n\nAdd publishing support to the tab.\n",
             "## Plan\n\nDo we skip the CLI? Publish the worker after the merge.\n",
         ] {
             assert_eq!(scope(proposing).1, 0, "{proposing}");
@@ -829,6 +837,8 @@ mod tests {
         assert_eq!(expectations(mostly).1, 1, "{}", expectations(mostly).2);
         let named = format!("{mostly}- make sure compare works\n");
         assert_eq!(expectations(&named).1, 0, "{}", expectations(&named).2);
+        let request = "## Tests\n\n- `curl /w/demo/compare/1.0.0...1.1.0` should return 200 with added entries.\n- `pnpm lint`\n";
+        assert_eq!(expectations(request).1, 1, "{}", expectations(request).2);
         let names = "## Tests\n\n- 1.0.0 to 1.1.0 returns only additive changes.\n- Object-key order.\n- compare versions\n";
         assert_eq!(expectations(names).1, 0, "{}", expectations(names).2);
     }

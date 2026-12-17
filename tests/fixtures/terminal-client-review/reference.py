@@ -27,8 +27,9 @@ them. ref.tar.gz holds the files of the later, fixed harness-tui that differ fro
         Prove: workspace.tar.gz and ref.tar.gz repack to the same bytes (and are what
         workspace.py and --pack-ref build from SNAP, CONTRACTS and REF when those folders exist);
         the workspace mentions no hidden check, review, fix or later version; probe.py's
-        pristine hashes are the workspace's Cargo files; checks.json is well formed. Then grade
-        every control with probe.py as the runner does (checks on stdin): snap scores 0 with
+        pristine hashes are the workspace's Cargo files; probe.py keeps the attributes of a
+        delivered `mod` and writes only into its copy of the crate; checks.json is well formed.
+        Then grade every control with probe.py as the runner does (checks on stdin): snap scores 0 with
         every defect failing, every keeps passing and its own tests green; ref scores 100;
         three-fixes, breaks-keeps and hang pass exactly the defects and keeps they should, with
         the score the formula gives; no-build scores 0 with the build error. Every script of
@@ -164,6 +165,8 @@ def static_proofs(args, entries):
     probe = load("probe")
     hashes = {name: hashlib.sha256(files[name]).hexdigest() for name in probe.PRISTINE}
     proofs["probe.py's pristine hashes are the workspace's"] = hashes == probe.PRISTINE or hashes
+    problems = prepare_problems(probe)
+    proofs["probe.py keeps mod attributes and writes only into its copy"] = not problems or problems
     ids = [e["id"] for e in entries]
     bad = [e["id"] for e in entries if e["kind"] not in ("defect", "keeps")
            or (e["kind"] == "keeps") != e["id"].startswith("keeps-")
@@ -171,6 +174,25 @@ def static_proofs(args, entries):
            or e.get("area") not in ("editor", "drawing", "decisions", "messages", "modes")]
     proofs["checks.json is well formed"] = (len(set(ids)) == len(ids) and not bad) or bad
     return proofs
+
+
+def prepare_problems(probe):
+    """What probe.prepare gets wrong on a crate whose main.rs puts #[path] and #[cfg] on modules
+    and nests one in an inline module, and whose src/engine.rs links to another of its files."""
+    with tempfile.TemporaryDirectory(prefix="tcr-prepare-") as work:
+        root, copy = os.path.join(work, "root"), os.path.join(work, "copy")
+        main = (b'#[path = "cases.rs"]\nmod regressions;\n#[cfg(test)]\nmod only_tests;\n#[path = "one.rs"] mod one_line;\n'
+                b'mod tests {\n    mod nested;\n    #[cfg(test)] mod nested_attr;\n}\n')
+        write_files(root, {"src/main.rs": main, "src/kept.rs": b"kept\n"})
+        os.symlink(os.path.join(root, "src", "kept.rs"), os.path.join(root, "src", "engine.rs"))
+        probe.prepare(root, copy)
+        block = probe.BLOCK.search(probe.read(os.path.join(copy, "src", "main.rs"))).group(0)
+        wanted = ['#[path = "cases.rs"]\nmod regressions;\n', "#[cfg(test)]\nmod only_tests;\n", '#[path = "one.rs"] mod one_line;\n']
+        problems = [f"no {w!r} in the hidden main.rs" for w in wanted if w not in block]
+        problems += ["a nested mod was moved to the top"] if "nested" in block else []
+        if probe.read(os.path.join(root, "src", "kept.rs")) != "kept\n":
+            problems.append("the copy wrote through a link into ROOT")
+        return problems
 
 
 def expected_score(entries, fixed, keeps_failed):

@@ -192,11 +192,12 @@ Acceptance:
     }
 
     async fn cleanup(&self, _context: &E2eContext, run_id: &str) -> Result<()> {
-        let root = FOLDER.workspace(run_id);
-        // What the session or its tests left running there.
+        let (root, scratch) = (FOLDER.workspace(run_id), FOLDER.sibling(run_id, "verify"));
+        // What the session, its tests or the grading builds left running there.
         common::kill_processes_under(&root).await;
+        common::kill_processes_under(&scratch).await;
         mechanism::reset(run_id);
-        FOLDER.remove(&FOLDER.sibling(run_id, "verify"))?;
+        FOLDER.remove(&scratch)?;
         FOLDER.remove(&root)
     }
 }

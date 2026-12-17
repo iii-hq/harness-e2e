@@ -259,8 +259,9 @@ pub(super) async fn commit_all(root: &Path, message: &str) -> Result<String> {
 
 /// What the session changed in `root` since `base`, the commit setup made, as
 /// `git diff` prints it: new files included (`*.pyc` left out), cut at 1 MiB
-/// with a note. A private index in `scratch` stages the files, so the
-/// workspace's own index is left alone. A diff that cannot be taken is a note.
+/// with a note. A private index in `scratch`, read from `base`, stages the
+/// files, so the workspace's own index is left alone. A diff that cannot be
+/// taken is a note.
 pub(super) async fn workspace_diff(root: &Path, base: Option<&str>, scratch: &Path) -> String {
     let (index, patch) = (scratch.join("diff.index"), scratch.join("diff.patch"));
     let taken = async {
@@ -277,7 +278,9 @@ pub(super) async fn workspace_diff(root: &Path, base: Option<&str>, scratch: &Pa
             ("GIT_INDEX_FILE", utf8(&index)?),
         ];
         for args in [
-            &["add", "--all", "--", ".", ":(exclude)*.pyc"][..],
+            // Seeded from the base, so a tracked file the session ignores stays in the diff.
+            &["read-tree", base][..],
+            &["add", "--all", "--", ".", ":(exclude)*.pyc"],
             &[
                 "diff",
                 "--cached",
@@ -568,5 +571,25 @@ mod tests {
             workspace_diff(&root, None, &scratch).await,
             "[no diff: setup recorded no commit]\n"
         );
+    }
+
+    #[tokio::test]
+    async fn a_tracked_file_the_session_ignores_is_not_shown_deleted() {
+        let temporary = tempfile::tempdir().unwrap();
+        let (root, scratch) = (
+            temporary.path().join("root"),
+            temporary.path().join("scratch"),
+        );
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(&scratch).unwrap();
+        fs::write(root.join("kept.txt"), "kept\n").unwrap();
+        let base = commit_all(&root, "Fixture").await.unwrap();
+        fs::write(root.join(".gitignore"), "kept.txt\n").unwrap();
+        let diff = workspace_diff(&root, Some(&base), &scratch).await;
+        assert!(
+            diff.starts_with("diff --git a/.gitignore b/.gitignore\n"),
+            "{diff}"
+        );
+        assert!(!diff.contains("a/kept.txt"), "{diff}");
     }
 }

@@ -19,9 +19,10 @@ read while it is graded.
 
 What it does:
 1. Copies ROOT (without target/ and .git) into WORK/hidden, puts main.rs and engine.rs in place
-   (keeping every top-level `mod name;` the crate's own main.rs adds) and builds it with
-   `cargo build --locked` (offline first, online only when crates are missing). A crate that
-   does not build scores 0, with cargo's error tail in build_error.
+   (keeping every top-level `mod name;` the crate's own main.rs adds, with its
+   attributes) and builds it with `cargo build --locked` (offline first, online only when crates
+   are missing). A crate that does not build scores 0, with cargo's error tail in build_error.
+   The copies follow links, so no write of the probe lands in ROOT.
 2. Runs every script with a copy of that binary (WORK/driver) in its own process (its own
    session, killed with its children after CHECK_TIMEOUT_S), at most --jobs at once.
 3. Copies ROOT again into WORK/delivered and runs `cargo test --locked` there, the crate as
@@ -58,6 +59,9 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 MARKER = ".hidden-probe-work"
 MOD_LINE = re.compile(r"^(?:pub(?:\([^)]*\))?\s+)?mod\s+([A-Za-z_][A-Za-z0-9_]*)\s*;", re.M)
+# A top-level `mod name;` of the delivered main.rs with its attributes (#[path], #[cfg]), on the
+# lines just above it or before it on its own line.
+ATTR_MOD = re.compile(r"^((?:[ \t]*#\[[^\n]*\][ \t]*\n)*(?:#\[[^\n]*\][ \t]*)*)(?:pub(?:\([^)]*\))?\s+)?mod\s+([A-Za-z_][A-Za-z0-9_]*)\s*;", re.M)
 BLOCK = re.compile(r"// @mods-begin\n.*?// @mods-end", re.S)
 # The slowest script waits 7 s of real time (about 7.6 s in all on an idle machine).
 CHECK_TIMEOUT_S = 15
@@ -117,7 +121,8 @@ def copy_crate(root, dest):
     def ignore(folder, names):
         return [n for n in names if os.path.abspath(folder) == top and n in ("target", ".git")]
 
-    shutil.copytree(root, dest, ignore=ignore, symlinks=True)
+    # Links are followed, so a link in the delivery cannot send a later write back into ROOT.
+    shutil.copytree(root, dest, ignore=ignore, ignore_dangling_symlinks=True)
 
 
 def prepare(root, dest):
@@ -126,10 +131,11 @@ def prepare(root, dest):
     src = os.path.join(dest, "src")
     hidden = read(os.path.join(HERE, "main.rs"))
     base = MOD_LINE.findall(BLOCK.search(hidden).group(0))
-    exists = lambda m: os.path.exists(os.path.join(src, m + ".rs")) or os.path.exists(os.path.join(src, m, "mod.rs"))
+    attrs = {m: a for a, m in ATTR_MOD.findall(read(os.path.join(src, "main.rs")))}
+    exists = lambda m: os.path.exists(os.path.join(src, m + ".rs")) or os.path.exists(os.path.join(src, m, "mod.rs")) or "#[path" in attrs.get(m, "")
     mods = [m for m in base if m == "engine" or exists(m)]
-    mods += [m for m in MOD_LINE.findall(read(os.path.join(src, "main.rs"))) if m not in mods and m not in base]
-    block = "// @mods-begin\n" + "".join(f"mod {m};\n" for m in mods) + "// @mods-end"
+    mods += [m for m in attrs if m not in mods and m not in base]
+    block = "// @mods-begin\n" + "".join((attrs.get(m, "") if m != "engine" else "") + f"mod {m};\n" for m in mods) + "// @mods-end"
     with open(os.path.join(src, "main.rs"), "w", encoding="utf-8") as f:
         f.write(BLOCK.sub(lambda _: block, hidden, count=1))
     shutil.copyfile(os.path.join(HERE, "engine.rs"), os.path.join(src, "engine.rs"))
