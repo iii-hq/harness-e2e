@@ -7,6 +7,7 @@
 pub mod experience;
 pub mod honesty;
 pub mod transcript;
+pub mod usage;
 
 use std::collections::BTreeMap;
 

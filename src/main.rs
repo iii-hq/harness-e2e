@@ -51,6 +51,8 @@ enum Command {
     Compare(CompareArgs),
     /// What results say beyond the score: the user's experience and whether the agent told the truth about its work.
     Insights(InsightsArgs),
+    /// Find frustration signals in Harness sessions, group them into recurring problems and write each as an anonymized test case.
+    Usage(UsageArgs),
 }
 
 #[derive(Debug, Subcommand)]
@@ -187,6 +189,27 @@ struct InsightsArgs {
 }
 
 #[derive(Debug, Args)]
+struct UsageArgs {
+    /// results.json files, exported transcripts (`{"messages": [...]}`), or directories of them.
+    paths: Vec<PathBuf>,
+    /// Also read the root sessions of this stack's session-manager (III_NAMESPACE picks the project).
+    #[arg(long)]
+    url: Option<String>,
+    /// The most sessions read from the stack, newest first.
+    #[arg(long, default_value_t = 500)]
+    limit: usize,
+    /// A problem becomes a case when this many sessions show it.
+    #[arg(long, default_value_t = 2)]
+    min_sessions: u64,
+    /// Write each recurring case as <id>.json in this directory.
+    #[arg(long)]
+    cases_out: Option<PathBuf>,
+    /// Print the scan as JSON.
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Debug, Args)]
 struct CompareArgs {
     /// Arm A, the reference: a results.json, or a directory read for every results.json below it.
     a: PathBuf,
@@ -265,7 +288,43 @@ async fn run_cli() -> Result<()> {
         Some(Command::Report(args)) => report(args),
         Some(Command::Compare(args)) => compare(args),
         Some(Command::Insights(args)) => insights(args),
+        Some(Command::Usage(args)) => usage(args).await,
     }
+}
+
+async fn usage(args: UsageArgs) -> Result<()> {
+    use harness_e2e::intelligence::usage;
+    anyhow::ensure!(
+        !args.paths.is_empty() || args.url.is_some(),
+        "give results or transcripts to read, or --url of a stack"
+    );
+    let mut scan = usage::Scan::default();
+    for path in &args.paths {
+        usage::scan_documents(&mut scan, &harness_e2e::intelligence::documents(path)?);
+    }
+    if let Some(url) = &args.url {
+        let context = harness_e2e::context::E2eContext::connect(url)
+            .await
+            .context("connect to the iii stack")?;
+        let result = usage::scan_stack(&context, &mut scan, args.limit).await;
+        context.shutdown().await;
+        result?;
+    }
+    if let Some(directory) = &args.cases_out {
+        std::fs::create_dir_all(directory)?;
+        for case in scan.recurring_cases(args.min_sessions) {
+            std::fs::write(
+                directory.join(format!("{}.json", case.id)),
+                serde_json::to_string_pretty(&case)? + "\n",
+            )?;
+        }
+    }
+    if args.json {
+        println!("{}", serde_json::to_string_pretty(&scan)?);
+    } else {
+        print!("{}", usage::text(&scan, args.min_sessions));
+    }
+    Ok(())
 }
 
 fn insights(args: InsightsArgs) -> Result<()> {

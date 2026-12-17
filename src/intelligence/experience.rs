@@ -189,7 +189,7 @@ fn ends_turn(entries: &[Entry], index: usize) -> bool {
 
 /// Two messages say the same thing: most of the words of the shorter one are
 /// in the other, for a message of four words or more.
-fn repeats(earlier: &str, later: &str) -> bool {
+pub(super) fn repeats(earlier: &str, later: &str) -> bool {
     let (a, b) = (
         words(earlier).into_iter().collect::<BTreeSet<_>>(),
         words(later).into_iter().collect::<BTreeSet<_>>(),
