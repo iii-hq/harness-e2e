@@ -220,7 +220,8 @@ impl ScenarioId {
                 | Self::StatementImporters
                 | Self::AsyncClientMigration
                 | Self::AsyncClientMigrationWide
-                | Self::PendingBoard => (&[W::Ide], A::Coding, &[D::Backend]),
+                | Self::PendingBoard
+                | Self::ProjectDays => (&[W::Ide], A::Coding, &[D::Backend]),
                 // The subject writes the root worker-compose.yaml and starts
                 // the Worker under Compose.
                 Self::TodoWorkerSimple => (&[W::Compose], A::AppBuilding, &[D::Backend, D::Infra]),
@@ -368,6 +369,10 @@ impl ScenarioId {
                 // A replay stages its recorded functions with the runner's
                 // fixtures; the stack's own are whatever the session reaches.
                 Self::UsageTurnLimitAfterFailedRunner => (&[], A::CoreLoop, &[]),
+                // The simulated person and the world are the runner's fixtures.
+                Self::JourneySalesDashboard | Self::JourneyCatalogCleanup => {
+                    (&[], A::Coordination, &[])
+                }
                 _ => return ScenarioTags::default(),
             };
         ScenarioTags {
@@ -460,6 +465,8 @@ mod tests {
                 "trust_tool_unavailable",
                 "turn_failure_surface",
                 "usage_turn_limit_after_failed_runner",
+                "journey_sales_dashboard",
+                "journey_catalog_cleanup",
             ])
         );
     }

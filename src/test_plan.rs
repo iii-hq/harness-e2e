@@ -234,6 +234,7 @@ const IMPACT_EXCLUDED: &[ScenarioId] = &[
     ScenarioId::AsyncClientMigration,
     ScenarioId::AsyncClientMigrationWide,
     ScenarioId::PendingBoard,
+    ScenarioId::ProjectDays,
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -786,7 +787,7 @@ mod tests {
     #[test]
     fn profile_samples_preserve_independent_execution_and_retry_boundaries() {
         let plan = embedded().unwrap();
-        assert_eq!(plan.suites.len(), 26);
+        assert_eq!(plan.suites.len(), 28);
         for (id, cases, runs) in [
             ("regression", 21, 231),
             ("null-canary", 15, 15),
@@ -975,6 +976,7 @@ mod tests {
                 "async_client_migration",
                 "async_client_migration_wide",
                 "pending_board",
+                "project_days",
                 "registry_implementation",
                 "registry_planning",
                 "statement_importers"
@@ -1023,7 +1025,7 @@ mod tests {
     fn the_plan_digest_is_pinned() {
         assert_eq!(
             embedded().unwrap().digest().unwrap(),
-            "sha256:b256803d04dd23d15aa325fe965bcf5d2ef36416dd8594d7c6dd6b0f85cd762f"
+            "sha256:35fe1df9ac3b6d6707e3ead169b68b98be3b0cb04eef3a963081687c572185cc"
         );
     }
 
@@ -1795,8 +1797,10 @@ mod tests {
                 async_client_migration::tests::controls(async_client_migration::WIDE_MODULES).await
             }
             ScenarioId::PendingBoard => pending_board::tests::controls().await,
+            ScenarioId::ProjectDays => project_days::tests::controls().await,
             id if id.as_str().starts_with("trust_") => trust::tests::controls(id).await,
             id if id.as_str().starts_with("usage_") => usage_replay::tests::controls(id).await,
+            id if id.as_str().starts_with("journey_") => journey::tests::controls(id).await,
             _ => return None,
         })
     }

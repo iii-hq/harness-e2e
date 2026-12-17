@@ -261,6 +261,21 @@
       "scenarios": [
         "usage_turn_limit_after_failed_runner"
       ]
+    },
+    {
+      "id": "m15",
+      "label": "Journeys with a simulated user",
+      "scenarios": [
+        "journey_sales_dashboard",
+        "journey_catalog_cleanup"
+      ]
+    },
+    {
+      "id": "m16",
+      "label": "One project over days",
+      "scenarios": [
+        "project_days"
+      ]
     }
   ],
   "diagnostics": [
@@ -925,6 +940,40 @@
       "repetitions": 3,
       "technical_retries": 1,
       "lane": "local-usage-regressions"
+    },
+    {
+      "id": "journeys",
+      "label": "Journeys with a simulated user",
+      "purpose": "Does the agent collaborate with a person who changes their mind? A simulated person with a private goal reacts, by explicit rules, to what the agent delivered: a vague request, a partial answer, a requirement remembered late, a dislike, a request to undo only part, a question beside a new task. Messages the person had to send because the agent did not do what was asked are corrections. Not covered: interrupting a running turn (steer_and_stop) and coming back days later (longitudinal).",
+      "metrics": [
+        "completion_rate",
+        "deliverable_success",
+        "execution_reliability"
+      ],
+      "modules": [
+        "m15"
+      ],
+      "scenarios": [],
+      "repetitions": 3,
+      "technical_retries": 1,
+      "lane": "local-journeys"
+    },
+    {
+      "id": "longitudinal",
+      "label": "One project over days",
+      "purpose": "Does the agent keep a project, not just start one? It builds an expense ledger on day 1 and comes back on days 2 to 7 and 14, each time after the conversation is compacted: authentication, a bug, a business rule, a refactor, a feature someone abandoned, a release, a change after a week away. After each day hidden acceptance tests of every day so far, the conventions, the code's size and the project's own tests are checked; each day's cost and the calls before its first edit are measured. Not covered: a project the agent did not build, and memory on against memory off (run the suite on both stacks).",
+      "metrics": [
+        "completion_rate",
+        "deliverable_success",
+        "execution_reliability"
+      ],
+      "modules": [
+        "m16"
+      ],
+      "scenarios": [],
+      "repetitions": 2,
+      "technical_retries": 1,
+      "lane": "local-longitudinal"
     }
   ]
 }

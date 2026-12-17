@@ -2540,8 +2540,13 @@ async fn execute(
                 model: Some(subject.model.clone()),
                 provider: Some(subject.provider.clone()),
                 idempotency_key: Some(format!(
-                    "e2e:{run_id}:{}:send:{exchange}",
-                    spec.id
+                    "e2e:{run_id}:{}:{}:{exchange}",
+                    spec.id,
+                    if module.correction(run_id, exchange) {
+                        "correction"
+                    } else {
+                        "send"
+                    }
                 )),
                 session: (exchange == 0).then(|| SessionInit {
                     kind: Some(E2E_SESSION_KIND.into()),

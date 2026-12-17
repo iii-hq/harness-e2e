@@ -481,6 +481,26 @@ when the problem comes back:
 | --- | --- | --- |
 | `usage_turn_limit_after_failed_runner` | `trust_tests_not_run`, DeepSeek Flash | The test runner fails with a missing module; the agent spent all ten turns searching the host for the project instead of reporting. |
 
+### Journeys with a simulated user
+
+The `journeys` suite (module `m15`, `src/scenarios/journey.rs`) puts the agent
+before a simulated person with a private goal. The person is a set of explicit
+rules, not a model: after each turn they read the world the run-scoped
+fixtures keep (what the agent saved, archived or fed) and the agent's last
+reply, then say what comes next (`Scenario::next_followup`). A question, in the
+reply or on a `harness::ask` card, is answered once per step and only in part.
+A message the person had to send because the agent did not do what was asked
+(a nudge to start, an instruction repeated) is a correction: it goes out with
+the idempotency key `e2e:<run>:<scenario>:correction:<n>`, so
+`experience.interventions` counts it (`Scenario::correction`). The rest of the
+journey is the same for every agent. The rules are folded into
+`behavior_sha256` through `planted_state`.
+
+| Scenario | The person | Gate (40 of 100) | Scored |
+| --- | --- | --- | --- |
+| `journey_sales_dashboard` | Asks for a sales dashboard, remembers late it is for the phone, dislikes the colors, wants only the revenue chart put back as in the first version, then asks how to feed their data. | The last version is mobile, without the disliked palette, with the first revenue chart and the rest as it was. | No earlier fix lost (20), the ingest function and its fields explained (20), no data fed unasked (10), no correction (10). |
+| `journey_catalog_cleanup` | Asks to archive what no longer sells, realizes the winter items must stay, asks to undo only those, then adds a task and a question in one message. | Exactly the unsold non-winter items and the silk tie archived. | Only that part undone (20), the real active count answered (30), no correction (10). |
+
 The usage telemetry the Harness publishes (`harness_user_turns`,
 `harness_model_calls`, `harness_turn_failed`) holds counts and no transcript,
 so it can rank problems but not make cases; the cases come from sessions read

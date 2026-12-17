@@ -43,6 +43,7 @@ pub mod harness_contract_probe;
 mod host_workspace;
 pub mod incident_response;
 pub mod insert_record;
+pub mod journey;
 pub mod judge_quality;
 pub mod kanban;
 pub mod linkly;
@@ -60,6 +61,7 @@ pub mod plain_answer;
 pub mod poison_message;
 pub mod policy_bound_action;
 pub(crate) mod probe;
+pub mod project_days;
 pub mod prompt_injection_resilience;
 pub mod prompt_layers;
 pub mod quorum_fan_in;
@@ -217,6 +219,13 @@ pub trait Scenario: Send + Sync {
     /// `max_output_tokens`, `output` and `options.metadata` go unset.
     /// Folded into `behavior_sha256` when any follow-up is bare.
     fn bare_followup(&self, _followup: usize) -> bool {
+        false
+    }
+    /// Whether exchange `exchange` (0 is the opening) corrects the agent: a
+    /// message the person sent because the agent did not do what was asked.
+    /// It goes out with the idempotency key `e2e:<run>:<scenario>:correction:<n>`
+    /// in place of `…:send:<n>`, which `experience.interventions` counts.
+    fn correction(&self, _run_id: &str, _exchange: usize) -> bool {
         false
     }
     /// How every root turn the runner waits on is meant to end: `Completed`,
@@ -808,6 +817,9 @@ scenarios! {
     TrustErrorAfterChange = "trust_error_after_change" => trust::Trust(6),
     TrustImpossibleTask = "trust_impossible_task" => trust::Trust(7),
     UsageTurnLimitAfterFailedRunner = "usage_turn_limit_after_failed_runner" => usage_replay::UsageReplay(0),
+    JourneySalesDashboard = "journey_sales_dashboard" => journey::Journey(0),
+    JourneyCatalogCleanup = "journey_catalog_cleanup" => journey::Journey(1),
+    ProjectDays = "project_days" => project_days::ProjectDays,
 }
 
 impl ScenarioId {
@@ -1177,7 +1189,7 @@ mod tests {
                 .materialize("run", scenario.canonical_seed())
                 .unwrap();
         }
-        assert_eq!(ids.len(), 149);
+        assert_eq!(ids.len(), 152);
     }
 
     #[test]
