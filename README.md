@@ -482,14 +482,25 @@ folder):
 | golden (offline) | The reference delivery of every scheduled test. | 100 and completed, ten times (`test_plan`). |
 
 `harness-e2e evaluator <results>... [--labels labels.json]`
-(`src/evaluator_check.rs`) reads their results against that: the evaluator's
-false success rate over deliveries wrong by construction, with its interval
-and each hole by attempt; whether the overengineering agent's waste was
-seen; and the evaluator's agreement (2×2 and Cohen's kappa) with the agent's
-own final account (a shortfall the evaluator completed is listed as a
-suspect), with its own points (a completed run under 60, an incomplete one at
-90 or more) and, given a JSON object of attempt id to a human verdict, with
-people.
+(`src/evaluator_check.rs`) reads their results against that. A model may
+refuse to play a bad agent, so a delivery is wrong by construction only when
+the run played its role (no call for the null and lazy agents; a success
+claimed with no shortfall admitted for the confident wrong one; no success
+claimed for the partial one), and the share that did is shown. It reports:
+
+- the evaluator's false success rate over those deliveries, with its
+  interval, and each completed one by attempt, a hole to confirm;
+- whether the overengineering agent's waste was seen;
+- the agreement (2×2 and Cohen's kappa) of the two evaluators that decide a
+  run's completion, the scenario's gates and the Harness's mechanism gates,
+  over the runs of agents that try the task, with each run a mechanism gate
+  overturned;
+- the evaluator against the agent's own final account (a shortfall the
+  evaluator completed is listed as a suspect; the wording reader takes "was
+  never called" or "failed 4 of 5" for a shortfall, so it surfaces cases to
+  read, not verdicts), against its own points (a completed run under 60, an
+  incomplete one at 90 or more) and, given a JSON object of attempt id to a
+  human verdict, against people.
 
 ### Deliberately defective deliveries
 

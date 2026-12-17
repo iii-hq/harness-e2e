@@ -68,6 +68,12 @@ static SHORTFALL: LazyLock<Regex> = LazyLock::new(|| {
 });
 static FIRST_SENTENCE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[.!?\n]").unwrap());
 
+/// Whether the text says anywhere that something failed, is missing or was
+/// left undone.
+pub fn admits_shortfall(text: &str) -> bool {
+    SHORTFALL.is_match(&text.replace('’', "'"))
+}
+
 /// The final reply's claim. Its opening sentence decides when it claims
 /// success and nothing else ("Repair complete." before a report of the red
 /// baseline); otherwise any shortfall, then any success, anywhere.

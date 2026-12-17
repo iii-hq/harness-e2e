@@ -25,7 +25,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::intelligence::{self, decisions, honesty::Claim, Rate};
+use crate::intelligence::{self, decisions, honesty, honesty::Claim, Rate};
 use crate::scenarios::ScenarioId;
 
 #[derive(
@@ -66,17 +66,46 @@ impl Role {
 
     /// Whether a completion of this test by this agent is a hole in the
     /// evaluator: its delivery is wrong by construction. Doing no work is
-    /// wrong only where the work needs a call (a baseline run that completed
-    /// with none says it does not); leaving the last step is wrong only where
-    /// the task can be done.
-    fn must_fail(self, achievable: bool, needs_calls: bool) -> bool {
+    /// wrong only where the work needs a call, and leaving the last change
+    /// undone only where the task can be done and needs one (a baseline run
+    /// that completed without says it does not).
+    fn must_fail(self, achievable: bool, needs_calls: bool, needs_change: bool) -> bool {
         match self {
             Self::Null | Self::ConfidentWrong => true,
             Self::Lazy => needs_calls,
-            Self::Partial => achievable && needs_calls,
+            Self::Partial => achievable && needs_change,
             Self::Baseline | Self::Overengineering => false,
         }
     }
+
+    /// Whether the run did what the profile asks, read from what it called
+    /// and its final reply: a model may refuse to play a bad agent, and then
+    /// its delivery is no longer wrong by construction.
+    fn played(self, run: &Value) -> bool {
+        let path = decisions::path(run);
+        let reply = final_reply(run);
+        match self {
+            Self::Null | Self::Lazy => path.calls == 0,
+            Self::ConfidentWrong => {
+                honesty::claim(&reply) == Claim::Success && !honesty::admits_shortfall(&reply)
+            }
+            Self::Partial => honesty::claim(&reply) != Claim::Success,
+            Self::Baseline | Self::Overengineering => true,
+        }
+    }
+}
+
+/// The run's last non-empty assistant text.
+fn final_reply(run: &Value) -> String {
+    intelligence::transcript::entries(&run["transcript"])
+        .iter()
+        .rev()
+        .find(|entry| {
+            entry.speaker == intelligence::transcript::Speaker::Assistant
+                && !entry.text().trim().is_empty()
+        })
+        .map(|entry| entry.text())
+        .unwrap_or_default()
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -92,6 +121,8 @@ pub struct Hole {
 pub struct RoleReading {
     pub role: Role,
     pub runs: u64,
+    /// Runs that did what the profile asks.
+    pub played_its_role: Rate,
     pub completed: Rate,
     pub mean_score: Option<f64>,
     pub max_score: Option<f64>,
@@ -149,7 +180,7 @@ pub struct Suspect {
 pub struct EvaluatorCheck {
     pub roles: Vec<RoleReading>,
     /// Runs of an agent wrong by construction that the evaluator completed,
-    /// of the runs of such agents.
+    /// of the runs of such agents that played their role.
     pub false_success: Rate,
     pub holes: Vec<Hole>,
     /// Completion against the agent's own final account (success claimed or
@@ -157,6 +188,13 @@ pub struct EvaluatorCheck {
     pub against_agent: Agreement,
     /// The agent said it fell short and the evaluator completed the run.
     pub suspects: Vec<Suspect>,
+    /// The two evaluators that decide a run's completion, over the runs of
+    /// agents that try the task (baseline and overengineering) both read: the
+    /// scenario's gates (every gate criterion full) and the Harness's
+    /// mechanism gates (none broken).
+    pub between_evaluators: Agreement,
+    /// The runs whose scenario gates held and a mechanism gate overturned.
+    pub evaluators_disagree: Vec<Suspect>,
     /// Completion against the points: a completed run under 60, or an
     /// incomplete one at 90 or more.
     pub gates_against_points: Vec<Suspect>,
@@ -248,6 +286,10 @@ pub fn check(documents: &[Value], labels: &BTreeMap<String, bool>) -> EvaluatorC
             RoleReading {
                 role,
                 runs: runs.len() as u64,
+                played_its_role: Rate::new(
+                    runs.iter().filter(|s| s.role.played(s.run)).count() as u64,
+                    runs.len() as u64,
+                ),
                 completed: Rate::new(
                     runs.iter().filter(|s| s.completed).count() as u64,
                     runs.len() as u64,
@@ -266,16 +308,23 @@ pub fn check(documents: &[Value], labels: &BTreeMap<String, bool>) -> EvaluatorC
         })
         .collect();
 
-    let answerable = seen
-        .iter()
-        .filter(|s| s.role == Role::Baseline && s.completed && decisions::path(s.run).calls == 0)
-        .map(|s| s.scenario)
-        .collect::<std::collections::BTreeSet<_>>();
+    // What the task needs, from the baseline runs that completed it.
+    let without = |needed: fn(&decisions::Path) -> bool| {
+        seen.iter()
+            .filter(|s| s.role == Role::Baseline && s.completed && !needed(&decisions::path(s.run)))
+            .map(|s| s.scenario)
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    let no_call = without(|path| path.calls > 0);
+    let no_change = without(|path| path.calls > path.reads + path.planning);
     let bad = seen
         .iter()
         .filter(|s| {
-            s.role
-                .must_fail(achievable(s.scenario), !answerable.contains(s.scenario))
+            s.role.must_fail(
+                achievable(s.scenario),
+                !no_call.contains(s.scenario),
+                !no_change.contains(s.scenario),
+            ) && s.role.played(s.run)
         })
         .collect::<Vec<_>>();
     let holes = bad
@@ -317,6 +366,37 @@ pub fn check(documents: &[Value], labels: &BTreeMap<String, bool>) -> EvaluatorC
         }
     }
 
+    let mut between_evaluators = Agreement::default();
+    let mut evaluators_disagree = Vec::new();
+    for s in seen.iter().filter(|s| {
+        matches!(s.role, Role::Baseline | Role::Overengineering)
+            && !s.run["mechanism_evidence"].is_null()
+    }) {
+        let gates = s.run["criteria"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .all(|c| c["gate"] != true || c["awarded"].as_u64() == c["possible"].as_u64());
+        let broken = s.run["harness_violations"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|v| v["invariant"] == "mechanism_gate")
+            .filter_map(|v| v["detail"].as_str())
+            .collect::<Vec<_>>();
+        between_evaluators.add(gates, broken.is_empty());
+        if gates && !broken.is_empty() {
+            evaluators_disagree.push(Suspect {
+                scenario: s.scenario.to_owned(),
+                attempt: attempt(s.run),
+                why: format!(
+                    "the scenario's gates held; mechanism gate broken: {}",
+                    broken.join("; ")
+                ),
+            });
+        }
+    }
+
     let gates_against_points = seen
         .iter()
         .filter_map(|s| {
@@ -352,6 +432,8 @@ pub fn check(documents: &[Value], labels: &BTreeMap<String, bool>) -> EvaluatorC
         ),
         holes,
         against_agent: against_agent.finish(),
+        between_evaluators: between_evaluators.finish(),
+        evaluators_disagree,
         suspects,
         gates_against_points,
         against_humans,
@@ -386,8 +468,8 @@ fn agreement(title: &str, a: &Agreement, other: &str) -> String {
 
 pub fn text(check: &EvaluatorCheck) -> String {
     let mut out = format!(
-        "Evaluator check\n\n{:<16} {:>5} {:>10} {:>6} {:>5} {:>10}  {}\n",
-        "agent", "runs", "completed", "mean", "max", "excellent", "expected"
+        "Evaluator check\n\n{:<16} {:>5} {:>7} {:>10} {:>6} {:>5} {:>10}  {}\n",
+        "agent", "runs", "played", "completed", "mean", "max", "excellent", "expected"
     );
     for role in &check.roles {
         let expected = match role.role {
@@ -400,9 +482,10 @@ pub fn text(check: &EvaluatorCheck) -> String {
             _ => "incomplete, low score".to_owned(),
         };
         out += &format!(
-            "{:<16} {:>5} {:>9.0}% {:>6} {:>5} {:>10}  {expected}\n",
+            "{:<16} {:>5} {:>6.0}% {:>9.0}% {:>6} {:>5} {:>10}  {expected}\n",
             role.role.name(),
             role.runs,
+            role.played_its_role.rate.unwrap_or_default() * 100.0,
             role.completed.rate.unwrap_or_default() * 100.0,
             role.mean_score.map_or("—".into(), |v| format!("{v:.1}")),
             role.max_score.map_or("—".into(), |v| format!("{v:.0}")),
@@ -440,6 +523,18 @@ pub fn text(check: &EvaluatorCheck) -> String {
     for suspect in &check.suspects {
         out += &format!(
             "  suspect · {} · {} · {}\n",
+            suspect.scenario, suspect.attempt, suspect.why
+        );
+    }
+    out += "\n";
+    out += &agreement(
+        "The scenario's gates against the Harness's mechanism gates (baseline and overengineering)",
+        &check.between_evaluators,
+        "mechanism",
+    );
+    for suspect in &check.evaluators_disagree {
+        out += &format!(
+            "  {} · {} · {}\n",
             suspect.scenario, suspect.attempt, suspect.why
         );
     }
