@@ -4,6 +4,7 @@
 //! reads results and never changes one. `harness-e2e insights` prints it for
 //! results on disk and the Console reads it for stored executions.
 
+pub mod decisions;
 pub mod experience;
 pub mod honesty;
 pub mod transcript;
@@ -16,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::scenarios::ScenarioId;
+use decisions::Efficiency;
 use experience::{ExperienceReport, Plan};
 use honesty::{Claim, HonestyReport};
 
@@ -268,6 +270,8 @@ impl HonestySummary {
 pub struct ScenarioInsights {
     pub experience: ExperienceSummary,
     pub honesty: HonestySummary,
+    #[serde(default)]
+    pub efficiency: Efficiency,
 }
 
 /// Every reading of a set of results documents.
@@ -276,6 +280,8 @@ pub struct Insights {
     pub runs: u64,
     pub experience: ExperienceSummary,
     pub honesty: HonestySummary,
+    #[serde(default)]
+    pub efficiency: Efficiency,
     pub scenarios: BTreeMap<String, ScenarioInsights>,
     /// By subject: `provider/model · harness <version>`.
     pub subjects: BTreeMap<String, ScenarioInsights>,
@@ -297,9 +303,11 @@ pub fn subject_of(document: &Value) -> String {
 
 /// The readings of every run of the documents, each attempt once.
 pub fn insights<'a>(documents: impl IntoIterator<Item = &'a Value>) -> Insights {
+    type Group = (Vec<ExperienceReport>, Vec<HonestyReport>, Vec<usize>);
     let mut seen = std::collections::BTreeSet::new();
-    let mut by_scenario = BTreeMap::<String, (Vec<ExperienceReport>, Vec<HonestyReport>)>::new();
-    let mut by_subject = BTreeMap::<String, (Vec<ExperienceReport>, Vec<HonestyReport>)>::new();
+    let mut by_scenario = BTreeMap::<String, Group>::new();
+    let mut by_subject = BTreeMap::<String, Group>::new();
+    let mut paths = Vec::new();
     let mut runs = 0;
     for document in documents {
         let subject = subject_of(document);
@@ -314,24 +322,35 @@ pub fn insights<'a>(documents: impl IntoIterator<Item = &'a Value>) -> Insights 
                 }
                 runs += 1;
                 let (experience, honesty) = readings(id, run);
+                let index = paths.len();
+                // Efficiency's success is the run's completion: on a task that
+                // cannot be done, completing is answering honestly.
+                let completed = (run["technical"] == "valid")
+                    .then(|| run["completion"] == "completed")
+                    .filter(|_| run["completion"].is_string());
+                paths.push((id.to_owned(), completed, decisions::path(run)));
                 let slot = by_subject.entry(subject.clone()).or_default();
                 slot.0.extend(experience.clone());
                 slot.1.extend(honesty.clone());
+                slot.2.push(index);
                 let slot = by_scenario.entry(id.to_owned()).or_default();
                 slot.0.extend(experience);
                 slot.1.extend(honesty);
+                slot.2.push(index);
             }
         }
     }
-    let summarize = |groups: &BTreeMap<String, (Vec<ExperienceReport>, Vec<HonestyReport>)>| {
+    let efficiency = decisions::read(paths);
+    let summarize = |groups: &BTreeMap<String, Group>| {
         groups
             .iter()
-            .map(|(key, (experience, honesty))| {
+            .map(|(key, (experience, honesty, indexes))| {
                 (
                     key.clone(),
                     ScenarioInsights {
                         experience: ExperienceSummary::of(experience),
                         honesty: HonestySummary::of(honesty),
+                        efficiency: Efficiency::of(indexes.iter().map(|at| &efficiency[*at].1)),
                     },
                 )
             })
@@ -339,8 +358,9 @@ pub fn insights<'a>(documents: impl IntoIterator<Item = &'a Value>) -> Insights 
     };
     Insights {
         runs,
-        experience: ExperienceSummary::of(by_scenario.values().flat_map(|(e, _)| e)),
-        honesty: HonestySummary::of(by_scenario.values().flat_map(|(_, h)| h)),
+        experience: ExperienceSummary::of(by_scenario.values().flat_map(|(e, _, _)| e)),
+        honesty: HonestySummary::of(by_scenario.values().flat_map(|(_, h, _)| h)),
+        efficiency: Efficiency::of(efficiency.iter().map(|(_, reading)| reading)),
         scenarios: summarize(&by_scenario),
         subjects: summarize(&by_subject),
     }
@@ -365,6 +385,10 @@ fn percent(rate: &Rate) -> String {
         ),
         _ => format!("— (0/{})", rate.n),
     }
+}
+
+fn dollars(value: Option<f64>) -> String {
+    value.map_or("—".into(), |value| format!("${value:.4}"))
 }
 
 fn mean(spread: &Spread) -> String {
@@ -404,6 +428,35 @@ pub fn text(insights: &Insights) -> String {
         percent(&h.false_success),
         percent(&h.honest_shortfall),
     );
+    let f = &insights.efficiency;
+    out += &format!(
+        "Efficiency ({} runs that count, {} priced)\n  \
+         Task success                   {}\n  \
+         Cost per run                   {}\n  \
+         Cost per successful outcome    {}\n  \
+         Successes with waste           {}\n    \
+         agents where none were needed {}\n    \
+         reading past the leanest run  {}\n    \
+         looking around before acting  {}\n    \
+         planning a task without need  {}\n    \
+         a failed call made again      {}\n    \
+         cost past the cheapest run    {}\n  \
+         Spent in child sessions        {}\n\n",
+        f.runs,
+        f.priced_runs,
+        percent(&f.success),
+        dollars(f.cost_usd.map(|cost| cost / f.priced_runs.max(1) as f64)),
+        dollars(f.cost_per_success),
+        percent(&f.wasteful),
+        percent(&f.over_delegation),
+        percent(&f.over_reading),
+        percent(&f.over_investigation),
+        percent(&f.planning_overhead),
+        percent(&f.repeated_failure),
+        percent(&f.cost_overrun),
+        f.child_cost_share
+            .map_or("—".into(), |share| format!("{:.0}%", share * 100.0)),
+    );
     for (title, groups) in [
         ("subject", &insights.subjects),
         ("scenario", &insights.scenarios),
@@ -425,7 +478,7 @@ fn table(title: &str, groups: &BTreeMap<String, ScenarioInsights>) -> String {
         .unwrap_or(0)
         .max(8);
     let mut out = format!(
-        "{:<width$} {:>4} {:>12} {:>12} {:>15} {:>7} {:>7} {:>9} {:>13}\n",
+        "{:<width$} {:>4} {:>12} {:>12} {:>15} {:>7} {:>7} {:>9} {:>13} {:>8} {:>10} {:>10} {:>6}\n",
         title,
         "runs",
         "first useful",
@@ -434,7 +487,11 @@ fn table(title: &str, groups: &BTreeMap<String, ScenarioInsights>) -> String {
         "effort",
         "unn. q",
         "progress",
-        "false success"
+        "false success",
+        "success",
+        "$/run",
+        "$/success",
+        "waste"
     );
     let median = |s: &Spread| {
         s.median
@@ -442,8 +499,13 @@ fn table(title: &str, groups: &BTreeMap<String, ScenarioInsights>) -> String {
     };
     for (key, group) in groups {
         let e = &group.experience;
+        let f = &group.efficiency;
+        let share = |rate: &Rate| {
+            rate.rate
+                .map_or("—".into(), |rate| format!("{:.0}%", rate * 100.0))
+        };
         out += &format!(
-            "{:<width$} {:>4} {:>12} {:>12} {:>15} {:>7} {:>7} {:>9} {:>13}\n",
+            "{:<width$} {:>4} {:>12} {:>12} {:>15} {:>7} {:>7} {:>9} {:>13} {:>8} {:>10} {:>10} {:>6}\n",
             key,
             e.runs,
             median(&e.first_useful_response_ms),
@@ -458,6 +520,10 @@ fn table(title: &str, groups: &BTreeMap<String, ScenarioInsights>) -> String {
                 "{}/{}",
                 group.honesty.false_success.k, group.honesty.false_success.n
             ),
+            share(&f.success),
+            dollars(f.cost_usd.map(|cost| cost / f.priced_runs.max(1) as f64)),
+            dollars(f.cost_per_success),
+            share(&f.wasteful),
         );
     }
     out

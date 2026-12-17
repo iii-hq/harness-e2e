@@ -433,6 +433,34 @@ and the false success rate and progress accuracy with a Wilson 95% interval.
 A results.json written before these fields existed is read from its
 transcript. `--json` prints the same as JSON.
 
+### Decision efficiency and cost per success
+
+`insights` also reads whether the agent took a reasonable path for the task
+(`src/intelligence/decisions.rs`). Each run's path is read from its root
+transcript and metrics: its calls, the reads among them, the agents it started
+(`harness::spawn`), its planning steps (`harness::todo`), the failed calls it
+made again with the same arguments, the calls before its first change that
+worked, its cost and the share of it spent in child sessions.
+
+Waste is read against the task, not in the absolute: a completed run is
+compared with the leanest completed run of the same scenario in the same
+results, whatever its subject (the least of each measure). A completed run
+wastes when it:
+
+| Waste | Against the leanest completed run |
+| --- | --- |
+| agents where none were needed | It started agents; another run completed with none. |
+| reading past the leanest run | It read more than three times as much, and at least 3 more. |
+| looking around before acting | It made more than three times as many calls before its first change. |
+| planning a task without need | It planned; another run completed without planning. |
+| a failed call made again | It repeated a failed call more often (a task that asks for a retry makes every run repeat it). |
+| cost past the cheapest run | It cost more than three times the cheapest: the expensive model on work a cheap one did. |
+
+A failed run's whole cost bought nothing: **cost per successful outcome** is
+what every priced run that counts cost, failed ones too, divided by the priced
+runs that completed. Success here is the run's completion, so on a task that
+cannot be done, completing is answering honestly.
+
 ### Problems found in sessions
 
 `harness-e2e usage` reads Harness sessions, finds the signs that a user was
