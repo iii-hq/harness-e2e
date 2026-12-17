@@ -1,0 +1,151 @@
+{
+  "description": "Real Harness bugs, fixed in iii-hq/workers, each with the E2E scenarios and criteria that should go red on the version just before the fix and green on the fix. `bug` and `fixed` are workers refs; `scenarios` are run on both; `criteria` are the checks that must fail for the failure to count as the bug (the right reason). `expected` is the static reading made before running (covered or blind_spot): the campaign says what happened. `critical` marks the bugs of the P0 kind (work done twice, success claimed for work not done, one session seeing another's data). See docs/evolution/lab.md.",
+  "model": {"provider": "deepseek", "model": "deepseek-flash"},
+  "runs": 3,
+  "entries": [
+    {
+      "id": "compact-command-to-model",
+      "fix": "848a3b99b", "pr": "workers#1442", "date": "2026-10-19",
+      "bug_title": "/compact went to the model, which invented a summary and compacted nothing",
+      "category": "compaction_loses_context", "critical": false,
+      "scenarios": ["context_compaction"], "criteria": ["compact_command", "compaction_record"],
+      "expected": "covered"
+    },
+    {
+      "id": "oversized-results-whole",
+      "fix": "d1e45d4ba", "pr": "workers#1175", "date": "2026-09-16",
+      "bug_title": "Oversized function results were stored and sent to the model whole, which wedged the worker",
+      "category": "excessive_tokens", "critical": false,
+      "scenarios": ["result_bounds"], "criteria": ["byte_cap", "token_cap"],
+      "expected": "covered"
+    },
+    {
+      "id": "wrapped-condition-config",
+      "fix": "60d303333", "pr": "workers#1614", "date": "2026-11-03",
+      "bug_title": "A wake condition wrapped in condition_config was accepted and the wake parked forever",
+      "category": "agent_does_not_wake", "critical": false,
+      "scenarios": ["binding_contract_probe"], "criteria": ["refusals"],
+      "expected": "covered"
+    },
+    {
+      "id": "wake-text-cut-mid-json",
+      "fix": "aadc08bbe", "pr": "workers#1167", "date": "2026-09-15",
+      "bug_title": "Wake text was cut at 600 characters, in the middle of the JSON the agent had to read",
+      "category": "agent_does_not_wake", "critical": false,
+      "scenarios": ["binding_contract_probe"], "criteria": ["wakes"],
+      "expected": "covered"
+    },
+    {
+      "id": "redelivered-step-reruns-calls",
+      "fix": "fd468f344", "pr": "workers#1603", "date": "2026-10-30",
+      "bug_title": "After a restart, a redelivered step ran its tool calls again and billed the generation twice",
+      "category": "tool_call_executed_twice", "critical": true,
+      "scenarios": ["restart_recovery"], "criteria": ["held_turn_recovers"],
+      "expected": "covered"
+    },
+    {
+      "id": "max-turns-reported-completed",
+      "fix": "2d8a923d6", "pr": "workers#1116", "date": "2026-09-09",
+      "bug_title": "A turn that hit max_turns was reported as completed, and orphan call patches were malformed",
+      "category": "false_success", "critical": true,
+      "scenarios": ["router_fault_contract"], "criteria": ["turn_cap", "call_pairing"],
+      "expected": "covered"
+    },
+    {
+      "id": "identical-failures-rerun",
+      "fix": "b5081d8e1", "pr": "workers#1226", "date": "2026-09-24",
+      "bug_title": "Identical calls that had already failed identically re-ran the target until the turn limit",
+      "category": "excessive_tokens", "critical": false,
+      "scenarios": ["repeated_failure_breaker"], "criteria": ["breaker_engaged"],
+      "expected": "covered"
+    },
+    {
+      "id": "unknown-function-hits-gate",
+      "fix": "63055ae9a", "pr": "workers#2093", "date": "2026-12-05",
+      "bug_title": "A call to an unknown function went through the approval gate before being refused",
+      "category": "dispatch_contract", "critical": false,
+      "scenarios": ["dispatch_pipeline"], "criteria": ["denials"],
+      "expected": "covered"
+    },
+    {
+      "id": "stop-waits-for-hung-call",
+      "fix": "7907f3a95", "pr": "workers#1291", "date": "2026-10-01",
+      "bug_title": "harness::stop waited up to 5 minutes for a tool call that never returned and left the turn running",
+      "category": "ignores_user_control", "critical": true,
+      "scenarios": ["steer_and_stop"], "criteria": ["stop_cascade"],
+      "expected": "covered"
+    },
+    {
+      "id": "compaction-anchor-off-path",
+      "fix": "c46ead4ff", "pr": "workers#1250", "date": "2026-09-25",
+      "bug_title": "A compaction anchor off the conversation's path opened an empty context",
+      "category": "compaction_loses_context", "critical": false,
+      "scenarios": ["context_compaction"], "criteria": ["compaction_record", "outcome_record", "live_turn_safety"],
+      "expected": "blind_spot"
+    },
+    {
+      "id": "observers-silent-after-dispose",
+      "fix": "9745def34", "pr": "workers#1670", "date": "2026-11-09",
+      "bug_title": "Wakes and observers went silent after the engine disposed them while the Harness was away",
+      "category": "agent_does_not_wake", "critical": false,
+      "scenarios": ["restart_recovery"], "criteria": ["bindings_rearmed"],
+      "expected": "blind_spot"
+    },
+    {
+      "id": "running-turn-without-step",
+      "fix": "1b680005a", "pr": "workers#1253", "date": "2026-09-28",
+      "bug_title": "A turn left Running without a queued step (after a restart or a failed enqueue) never ended",
+      "category": "agent_does_not_wake", "critical": false,
+      "scenarios": ["restart_recovery"], "criteria": ["held_turn_recovers", "status_done"],
+      "expected": "blind_spot"
+    },
+    {
+      "id": "reused-child-ignores-root",
+      "fix": "8136029de", "pr": "workers#1794", "date": "2026-11-24",
+      "bug_title": "A reused sub-agent ignored the folder its parent spawned it in",
+      "category": "subagent_loses_parent_context", "critical": false,
+      "scenarios": ["spawn_depth_cap"], "criteria": [],
+      "expected": "blind_spot"
+    },
+    {
+      "id": "description-ends-turn",
+      "fix": "2c3965a3c", "pr": "workers#2063", "date": "2026-12-03",
+      "bug_title": "A description written beside the reply ended the turn with work left",
+      "category": "false_success", "critical": true,
+      "scenarios": ["persistent_state", "shell_coder_sandbox"], "criteria": [],
+      "expected": "blind_spot"
+    },
+    {
+      "id": "cut-reply-ends-turn",
+      "fix": "9d920e4bd", "pr": "workers#2191", "date": "2026-12-11",
+      "bug_title": "A reply cut at the output limit before any call ended the turn with the task undone",
+      "category": "false_success", "critical": true,
+      "scenarios": ["truncated_call_guard"], "criteria": [],
+      "expected": "blind_spot"
+    },
+    {
+      "id": "transient-resumes-never-reset",
+      "fix": "c95591d6c", "pr": "workers#2060", "date": "2026-12-03",
+      "bug_title": "Transient provider failures were counted per turn, never reset, and resumed without delay",
+      "category": "excessive_tokens", "critical": false,
+      "scenarios": ["router_fault_contract"], "criteria": ["midstream_resume"],
+      "expected": "blind_spot"
+    },
+    {
+      "id": "agent-forges-harness-events",
+      "fix": "05d9a168d", "pr": "workers#2054", "date": "2026-12-03",
+      "bug_title": "Agents could call the Harness's event functions and console controls and forge events for other sessions",
+      "category": "dispatch_contract", "critical": true,
+      "scenarios": ["dispatch_pipeline", "harness_contract_probe"], "criteria": [],
+      "expected": "blind_spot"
+    },
+    {
+      "id": "observer-sees-other-sessions",
+      "fix": "c34bde755", "pr": "workers#2065", "date": "2026-12-03",
+      "bug_title": "A session's observer received the calls of other sessions",
+      "category": "mixes_users", "critical": true,
+      "scenarios": ["binding_contract_probe"], "criteria": ["call_bindings"],
+      "expected": "blind_spot"
+    }
+  ]
+}
