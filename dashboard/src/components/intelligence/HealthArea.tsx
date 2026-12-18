@@ -343,23 +343,40 @@ export function HealthArea({ view }: { view: IntelligenceView }) {
               <h3 className="in-h3">
                 Agreement with the agent&apos;s own account
               </h3>
-              <p className="in-lead">
-                Both said done {evaluator.against_agent.both}, the evaluator
-                alone {evaluator.against_agent.evaluator_only}, the agent alone{' '}
-                {evaluator.against_agent.other_only}, neither{' '}
-                {evaluator.against_agent.neither}: agreement{' '}
-                {percent(evaluator.against_agent.agreement)}, Cohen&apos;s kappa{' '}
-                {evaluator.against_agent.kappa == null
-                  ? NOT_REPORTED
-                  : evaluator.against_agent.kappa.toFixed(2)}
-                .{' '}
-                {evaluator.between_evaluators
-                  ? `The scenario's gates against the Harness's mechanism gates: agreement ${percent(evaluator.between_evaluators.agreement)}. `
-                  : ''}
-                {evaluator.against_humans
-                  ? `Against human labels: agreement ${percent(evaluator.against_humans.agreement)}.`
-                  : 'No human labels yet.'}
-              </p>
+              {evaluator.against_agent.both +
+                evaluator.against_agent.evaluator_only +
+                evaluator.against_agent.other_only +
+                evaluator.against_agent.neither ===
+              0 ? (
+                <p className="in-lead" data-no-agreement>
+                  No run here tried the task: the agreement is read over the
+                  runs of agents that try it, an ordinary one or the
+                  overengineering agent, and this campaign ran only agents that
+                  deliver wrong by construction.{' '}
+                  {evaluator.against_humans
+                    ? `Against human labels: agreement ${percent(evaluator.against_humans.agreement)}.`
+                    : 'No human labels yet.'}
+                </p>
+              ) : (
+                <p className="in-lead">
+                  Both said done {evaluator.against_agent.both}, the evaluator
+                  alone {evaluator.against_agent.evaluator_only}, the agent
+                  alone {evaluator.against_agent.other_only}, neither{' '}
+                  {evaluator.against_agent.neither}: agreement{' '}
+                  {percent(evaluator.against_agent.agreement)}, Cohen&apos;s
+                  kappa{' '}
+                  {evaluator.against_agent.kappa == null
+                    ? NOT_REPORTED
+                    : evaluator.against_agent.kappa.toFixed(2)}
+                  .{' '}
+                  {evaluator.between_evaluators
+                    ? `The scenario's gates against the Harness's mechanism gates: agreement ${percent(evaluator.between_evaluators.agreement)}. `
+                    : ''}
+                  {evaluator.against_humans
+                    ? `Against human labels: agreement ${percent(evaluator.against_humans.agreement)}.`
+                    : 'No human labels yet.'}
+                </p>
+              )}
             </div>
           </>
         ) : (
