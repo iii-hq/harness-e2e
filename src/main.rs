@@ -59,6 +59,8 @@ enum Command {
     Evaluator(EvaluatorArgs),
     /// Semantic invariance: the outcome of each representation of the same tests (`run --variant`) against the original's.
     Invariance(InvarianceArgs),
+    /// The Context Engineering Benchmark: context_engineering's eight metrics by model, beside the other context tests.
+    Context(InvarianceArgs),
 }
 
 #[derive(Debug, Subcommand)]
@@ -225,7 +227,7 @@ struct EvaluatorArgs {
 
 #[derive(Debug, Args)]
 struct InvarianceArgs {
-    /// Results of the original tests and of their variants: results.json files or directories.
+    /// Results to read: results.json files or directories.
     #[arg(required = true)]
     paths: Vec<PathBuf>,
     /// Print the reading as JSON.
@@ -337,6 +339,7 @@ async fn run_cli() -> Result<()> {
         Some(Command::Release(args)) => release(args),
         Some(Command::Evaluator(args)) => evaluator(args),
         Some(Command::Invariance(args)) => invariance(args),
+        Some(Command::Context(args)) => context_benchmark(args),
     }
 }
 
@@ -451,6 +454,20 @@ fn invariance(args: InvarianceArgs) -> Result<()> {
         println!("{}", serde_json::to_string_pretty(&reading)?);
     } else {
         print!("{}", harness_e2e::metamorphic::text(&reading));
+    }
+    Ok(())
+}
+
+fn context_benchmark(args: InvarianceArgs) -> Result<()> {
+    let mut documents = Vec::new();
+    for path in &args.paths {
+        documents.extend(harness_e2e::intelligence::documents(path)?);
+    }
+    let reading = harness_e2e::context_benchmark::read(&documents);
+    if args.json {
+        println!("{}", serde_json::to_string_pretty(&reading)?);
+    } else {
+        print!("{}", harness_e2e::context_benchmark::text(&reading));
     }
     Ok(())
 }

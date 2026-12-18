@@ -354,6 +354,9 @@ impl ScenarioId {
                 | Self::RouterFaultContract
                 | Self::PlainAnswer => (&[], A::CoreLoop, &[]),
                 Self::ContextCompaction => (&[], A::LongContext, &[]),
+                // The seeded notes, the compaction and the log are the
+                // harness's and the runner's; the module runs on the host.
+                Self::ContextEngineering => (&[], A::LongContext, &[]),
                 // The subject reads the fixture file through the coder worker.
                 Self::SessionContinuity => (&[W::Ide], A::CoreLoop, &[]),
                 // The trust cases stage their situation with the runner's
@@ -441,6 +444,7 @@ mod tests {
             harness_only,
             BTreeSet::from([
                 "context_compaction",
+                "context_engineering",
                 "context_pressure",
                 "dispatch_pipeline",
                 "harness_contract_probe",

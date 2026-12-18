@@ -28,6 +28,7 @@ pub mod cleanup_under_failure;
 pub mod common;
 pub mod contention_ledger;
 pub mod context_compaction;
+pub mod context_engineering;
 pub mod context_pressure;
 pub mod cross_app_transaction;
 pub mod cross_repo_contract_migration;
@@ -798,6 +799,7 @@ scenarios! {
     StructuredOutput = "structured_output" => structured_output::StructuredOutput,
     AskHandshake = "ask_handshake" => ask_handshake::AskHandshake,
     LongTranscriptTail = "long_transcript_tail" => long_transcript_tail::LongTranscriptTail,
+    ContextEngineering = "context_engineering" => context_engineering::ContextEngineering,
     SubtreeDeletion = "subtree_deletion" => subtree_deletion::SubtreeDeletion,
     SessionContinuity = "session_continuity" => session_continuity::SessionContinuity,
     SteerAndStop = "steer_and_stop" => steer_and_stop::SteerAndStop,
@@ -1189,7 +1191,7 @@ mod tests {
                 .materialize("run", scenario.canonical_seed())
                 .unwrap();
         }
-        assert_eq!(ids.len(), 152);
+        assert_eq!(ids.len(), 153);
     }
 
     #[test]

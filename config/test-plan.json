@@ -276,6 +276,13 @@
       "scenarios": [
         "project_days"
       ]
+    },
+    {
+      "id": "m17",
+      "label": "Context engineering",
+      "scenarios": [
+        "context_engineering"
+      ]
     }
   ],
   "diagnostics": [
@@ -974,6 +981,26 @@
       "repetitions": 2,
       "technical_retries": 1,
       "lane": "local-longitudinal"
+    },
+    {
+      "id": "context-engineering",
+      "label": "Context engineering",
+      "purpose": "What does a long conversation leave the agent once it is compacted? Weeks of project notes hold five decisions still in force, three a later note superseded, two conflicts whose winner the note names and four facts about nothing the task needs; after a forced compaction the agent writes the module those decisions describe, which runs on the host. `harness-e2e context` reads the eight metrics: context recall and precision, superseded instruction rate, compaction loss, context pollution, effective context cost, recovery cost and instruction priority accuracy. The suite runs the Harness's other context tests beside it. Not covered: automatic compaction under the window's own pressure (context_pressure covers it) and memory across sessions (the memory suites).",
+      "metrics": [
+        "completion_rate",
+        "deliverable_success",
+        "execution_reliability"
+      ],
+      "modules": [
+        "m17"
+      ],
+      "scenarios": [
+        "context_pressure",
+        "context_compaction"
+      ],
+      "repetitions": 3,
+      "technical_retries": 1,
+      "lane": "local-context-engineering"
     }
   ]
 }

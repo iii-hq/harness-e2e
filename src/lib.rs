@@ -5,6 +5,7 @@ pub mod audit;
 pub mod catalog;
 pub mod console_ui;
 pub mod context;
+pub mod context_benchmark;
 pub mod control;
 pub mod dashboard;
 pub mod durable;
