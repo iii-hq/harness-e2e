@@ -81,8 +81,12 @@ describe('executive view', () => {
     ])
     expect(rows.every((item) => item.current == null)).toBe(true)
     expect(row('autonomy_h80')).toMatchObject({
-      measured: false,
-      detail: 'not measured yet',
+      current: null,
+      detail: 'no test with a human-minutes estimate ran',
+    })
+    expect(row('generalization_gap')).toMatchObject({
+      current: null,
+      detail: 'no subject ran both known and unseen tests',
     })
     expect(row('harness_lift')).toMatchObject({
       measured: true,

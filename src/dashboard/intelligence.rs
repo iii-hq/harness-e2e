@@ -107,6 +107,10 @@ pub(super) struct SideReading {
     pub efficiency: Efficiency,
     /// pass@k and pass^k, consistency, robustness, by subject.
     pub reliability: Reliability,
+    /// The autonomy horizon by subject: human minutes at 50, 80 and 95%.
+    pub horizon: intelligence::horizon::Horizon,
+    /// Known minus unseen completion, over the subjects that ran both.
+    pub generalization_gap: Option<intelligence::renewal::Gap>,
     /// P0 guarantees broken in runs that count, and the runs that checked
     /// one.
     pub p0_violations: usize,
@@ -548,6 +552,8 @@ fn release_view(
             honesty: read.honesty,
             efficiency: read.efficiency,
             reliability: read.reliability,
+            horizon: read.horizon,
+            generalization_gap: read.renewal.generalization_gap,
             p0_violations: violations,
             // ponytail: the report counts the runs that checked a guarantee
             // on the candidate's side only; the previous side reuses it.

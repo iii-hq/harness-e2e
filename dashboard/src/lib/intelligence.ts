@@ -260,9 +260,37 @@ export type CombinationRelease = {
   report: ReleaseReport
 }
 
+export type HorizonPoint = {
+  minutes: number | null
+  low: number | null
+  high: number | null
+  extrapolated: boolean
+}
+
+export type SubjectHorizon = {
+  runs: number
+  tasks: number
+  shortest_minutes: number
+  longest_minutes: number
+  h50: HorizonPoint
+  h80: HorizonPoint
+  h95: HorizonPoint
+}
+
+/** Known minus unseen completion, with its 95% interval: fractions. */
+export type GeneralizationGap = {
+  known: Rate
+  unseen: Rate
+  gap: number
+  low: number
+  high: number
+}
+
 export type SideReading = GroupInsights & {
   runs: number
   reliability: Reliability
+  horizon?: { subjects: Record<string, SubjectHorizon>; missing: string[] }
+  generalization_gap?: GeneralizationGap | null
   p0_violations: number
   p0_runs_checked: number
 }
@@ -772,7 +800,42 @@ export type ExecutiveRow = {
   measured: boolean
 }
 
-const NOT_MEASURED = 'not measured yet'
+function gapPoints(side: SideReading | undefined): number | null {
+  return side?.generalization_gap ? side.generalization_gap.gap * 100 : null
+}
+
+/** The subject with the most runs that has a horizon: a side is one model
+ *  and Harness version, so usually the only one. */
+function mainHorizon(side: SideReading | undefined): SubjectHorizon | null {
+  const subjects = Object.values(side?.horizon?.subjects ?? {})
+  return subjects.sort((a, b) => b.runs - a.runs)[0] ?? null
+}
+
+function horizonRow(
+  previous: SideReading | undefined,
+  current: SideReading | undefined,
+): ExecutiveRow {
+  const now = mainHorizon(current)
+  const h80 = now?.h80
+  return {
+    id: 'autonomy_h80',
+    label: 'Autonomy horizon H80',
+    previous: mainHorizon(previous)?.h80.minutes ?? null,
+    current: h80?.minutes ?? null,
+    unit: 'minutes',
+    betterWhen: 'higher',
+    detail: !current
+      ? 'no runs measured it'
+      : !now
+        ? 'no test with a human-minutes estimate ran'
+        : h80?.minutes != null
+          ? `human minutes at an 80% chance over ${plural(now.tasks, 'test')}${h80.low != null && h80.high != null ? `, 95% CI ${Math.round(h80.low)}–${Math.round(h80.high)} min` : ''}${h80.extrapolated ? ', extrapolated' : ''}`
+          : h80?.low != null
+            ? `at least ${Math.round(h80.low)} min: completion does not fall with length over ${plural(now.tasks, 'test')}`
+            : `no clear fall with length over ${plural(now.tasks, 'test')}`,
+    measured: true,
+  }
+}
 
 /** Harness Lift reads the lab's matrix: the previous version's lift against
  *  the current one's, both over the fair minimal loop. */
@@ -837,21 +900,6 @@ export function executiveRows(
       measured: true,
     }
   }
-  const unmeasured = (
-    id: string,
-    label: string,
-    unit: ExecutiveUnit,
-    betterWhen: 'higher' | 'lower',
-  ): ExecutiveRow => ({
-    id,
-    label,
-    previous: null,
-    current: null,
-    unit,
-    betterWhen,
-    detail: NOT_MEASURED,
-    measured: false,
-  })
   const p0 = (side: SideReading | undefined) =>
     side && side.p0_runs_checked > 0 ? side.p0_violations : null
   return [
@@ -885,7 +933,7 @@ export function executiveRows(
         : 'no runs measured it',
       measured: true,
     },
-    unmeasured('autonomy_h80', 'Autonomy horizon H80', 'minutes', 'higher'),
+    horizonRow(previous, current),
     liftRow(lab),
     {
       id: 'cost_per_success',
@@ -946,7 +994,20 @@ export function executiveRows(
         : 'no runs measured it',
       measured: true,
     },
-    unmeasured('generalization_gap', 'Generalization gap', 'pp', 'lower'),
+    {
+      id: 'generalization_gap',
+      label: 'Generalization gap',
+      previous: gapPoints(previous),
+      current: gapPoints(current),
+      unit: 'pp',
+      betterWhen: 'lower',
+      detail: !current
+        ? 'no runs measured it'
+        : current.generalization_gap
+          ? `known ${percent(current.generalization_gap.known.rate)} against unseen ${percent(current.generalization_gap.unseen.rate)}, 95% CI ${(current.generalization_gap.low * 100).toFixed(1)} to ${(current.generalization_gap.high * 100).toFixed(1)} pp`
+          : 'no subject ran both known and unseen tests',
+      measured: true,
+    },
   ]
 }
 
