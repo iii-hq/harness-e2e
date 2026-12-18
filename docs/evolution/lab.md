@@ -167,7 +167,7 @@ Catálogo: `config/lab/ablation.json`. O braço `full` é a 1.23.2 com tudo liga
 
 ## 4. `harness-lift.json`: Harness Lift
 
-Na branch: ainda não (a campanha está rodando).
+Na branch: sim, `docs/evolution/results/harness-lift.json` (campanha de 17 e 18/12, 288 runs, US$ 20,75 nos 216 runs com preço; os 72 do gpt-5.4-mini não têm preço).
 
 Catálogo: `config/lab/lift.json`. A matriz cruza modelo × versão × perfil × orçamento. `minimal` é a referência justa da spec: o mesmo modelo, as mesmas ferramentas da tarefa, a mesma stack e os mesmos limites, com todos os mecanismos do Harness desligados (memória, compactação, planejamento, sub-agentes, validação, retries). O orçamento é o esforço de raciocínio do sujeito (`--thinking`). O lift de uma célula é a leitura dela menos a da célula `minimal` do mesmo modelo e orçamento.
 
@@ -189,6 +189,9 @@ Catálogo: `config/lab/lift.json`. A matriz cruza modelo × versão × perfil ×
       "cost_relative": Effect, "cost_per_success_relative": Effect, "wall_relative": Effect,
       "by_scenario_pp": {"router_fault_contract": 50.0, "context_pressure": 100.0}   // recuperação, contexto limitado...
     },
+    // O bootstrap reamostra os runs dentro de cada cenário, com os cenários fixos: o intervalo cobre a
+    // variação de run para run nesses 6 cenários, não a de outros cenários. Com 2 runs por cenário ele
+    // chega a ficar num ponto só ([33.3, 33.3]).
     "pareto": true | false | null                   // null: sem custo, fica fora da fronteira
   }],
   "pareto": {"keys": ["completion (max)", "cost_usd per run (min)", "wall_s per run (min)"],
