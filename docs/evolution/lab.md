@@ -131,7 +131,7 @@ Na branch: sim, `docs/evolution/results/historical-regressions.json`. A campanha
 - **Atribuição:** pôs 14 das 18 detecções no produto.
   - Nas outras quatro, pôs os runs no modelo, com confiança baixa ou em critérios `model_free`: `redelivered-step-reruns-calls`, `reused-child-ignores-root`, `cut-reply-ends-turn` e `observers-silent-after-dispose`.
   - Com confiança média, pôs um run no modelo em `oversized-results-whole` e outro em `identical-failures-rerun`. Isso não basta para mudar o desfecho: ele só vira `wrong_reason` quando a maioria dos runs vermelhos vai para outro componente.
-- **Antes, em 17/12:** 7 detectados, 6 não vistos, 1 pelo motivo errado, 3 inconclusivos e 1 não rodado.
+- **Antes, em 17/12:** 7 detectados, 10 não vistos e 1 inconclusivo. A referência já perdia `wakes`, `compact_command`, `discovery` e `archive_recovered`.
 
 **Runs descartados (45, US$ 0,24).** A primeira passada da stack 2 rodou com a regra que o passe `shared-bank` do Execution Forking tinha deixado no banco padrão da memória (`main`). Ela injetava "Record each expense…" em toda sessão e deixava a primeira compactação do `context_compaction` com algo para resumir. Por isso a referência perdia `early_compact_empty`. O banco foi apagado, e os 15 braços dessa stack rodaram de novo nas stacks limpas. A passada descartada está em `~/tmp/exp/campaigns/hist-r3-polluted-bank`.
 
@@ -192,6 +192,7 @@ Na branch: sim, `docs/evolution/results/mutations.json`. A campanha é de 18/12,
   - A taxa do resumo fica em 8 de 9 (Wilson 95%: 0,57 a 0,98), porque o `no_memory` entra no denominador.
   - Críticas: 4 de 4.
 - **`ignore_steering` e `no_validation`:** agora caem pelo critério próprio, `steer_read_mid_turn` e `post_turn_hooks_ran`, em 3 de 3 runs.
+- **Antes, em 17/12:** 6 pegas, 1 não vista, 1 pelo motivo errado e 1 `excluded`; críticas, 2 de 4.
 - **`no_memory`:** continua `excluded`, como em 17/12. O E2E põe os seis runs no ambiente de avaliação, e a nota nunca os conta.
 - **Primeira passada dos dois cenários de memória (12 runs, sem custo):** foi recusada no setup. A stack 4 tinha subido com uma chave de embeddings da OpenAI, e os casos são calibrados para MiniLM. A stack foi reiniciada sem a chave, e os três braços rodaram de novo.
 
