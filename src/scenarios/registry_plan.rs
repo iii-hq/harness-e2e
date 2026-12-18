@@ -477,11 +477,13 @@ fn is_command(item: &str) -> bool {
 /// whole word outside the item's code spans that is an expectation term or
 /// the term with a verb ending (`returns`, `expected`). Without code spans a
 /// bare term can be the command's own word (`npm run render`, `bun run
-/// status`), so there only a word no command uses counts bare (`should`).
+/// status`), so there only a word no command uses counts bare (`should`),
+/// and a noun counts with no ending either (`curl -o results`).
 /// An argument is never such a word: `--output=test-results`,
 /// `src/result.test.ts` and `show-report` hold other characters.
 fn command_states_result(item: &str) -> bool {
     const STATEMENTS: &[&str] = &["should", "must", "expect", "->", "→", "=="];
+    const NOUNS: &[&str] = &["result", "error", "status"];
     let item = item.to_lowercase();
     let spans = item.contains('`');
     item.split('`')
@@ -493,7 +495,10 @@ fn command_states_result(item: &str) -> bool {
                 .iter()
                 .any(|term| match word.strip_prefix(term) {
                     Some("") => spans || STATEMENTS.contains(term),
-                    Some(ending) => ["s", "d", "ed", "ing"].contains(&ending),
+                    Some(ending) => {
+                        (spans || !NOUNS.contains(term))
+                            && ["s", "d", "ed", "ing"].contains(&ending)
+                    }
                     None => false,
                 })
         })
@@ -882,6 +887,7 @@ mod tests {
             format!("- `curl {long}` should return 200.\n"),
             "- curl /w/demo/compare/1.0.0...1.1.0 returns 200.\n".to_string(),
             "- `curl /w/demo/compare/1.0.0...1.1.0`: status 200.\n".to_string(),
+            "- curl -o results https://example.test/health returns 200\n".to_string(),
         ] {
             let plan = format!("## Tests\n\n{request}- `pnpm lint`\n");
             let (_, passed, reason) = expectations(&plan);
@@ -896,6 +902,7 @@ mod tests {
             "- docker container ls\n",
             "- npm run render\n",
             "- bun run status\n",
+            "- curl -o results https://example.test/health\n",
         ] {
             let plan = format!("## Tests\n\n- compare versions\n{suite}");
             let (_, passed, reason) = expectations(&plan);

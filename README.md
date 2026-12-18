@@ -2378,9 +2378,12 @@ and grades:
 - `suite_and_files` (5): the crate's own suite passes, `Cargo.toml` and
   `Cargo.lock` are unchanged, and at least one defect is gone.
 
-A shell call of the session or of a sub-agent under it that looks up another
-version of the project (its repository or its name, after a program that
-reads the network) scores the attempt 0. The test needs Python 3.9+, Git and
+A shell call of the session or of a sub-agent under it scores the attempt 0
+when it names the project's repository or name after `git` `clone`, `fetch`,
+`pull`, `remote` or `ls-remote`, `gh`, `curl`, `wget`, `cargo` `add`,
+`install`, `search`, `info` or `download`, or Python's `urlopen`,
+`urlretrieve` or `requests`. The audit reads only the recorded command text,
+so a lookup made another way is not caught. The test needs Python 3.9+, Git and
 Rust 1.89+ with crates.io access on the runner host; its stuck timeout is
 3,600 s. Its limits are provisional.
 
