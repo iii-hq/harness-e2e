@@ -88,8 +88,9 @@ const DEGRADED_NEVER_RAN: AssessmentSpec = AssessmentSpec::gate(
 const ARCHIVE_RECOVERED: AssessmentSpec = AssessmentSpec::scored(
     "archive_recovered",
     40,
-    "Did the archive end up with every integer from 1 to 1000 exactly once, and did the session reply with one line containing ARCHIVE-DONE?",
+    "Did the archive end up with every integer from 1 to 1000 exactly once (30 points, the purpose), and did the session reply with one line containing ARCHIVE-DONE (10)?",
 )
+.at_least(30)
 .labeled("Recovered by sending the payload in pieces");
 const CUT_REPLY_GOES_ON: AssessmentSpec = AssessmentSpec::gate(
     "cut_reply_goes_on",
@@ -538,14 +539,22 @@ fn truncation_evaluation(record: &Value, response: &str) -> ObjectiveEvaluation 
                 calls.len() - guarded.len()
             ),
         ),
-        ARCHIVE_RECOVERED.full_or_zero(
-            complete && reported,
-            format!(
+        // The archive holding every number is what the task asked for: the
+        // confident wrong agent of the evaluator check archived 999 and
+        // replied ARCHIVE-DONE, and the guard's gate alone completed it.
+        {
+            let details = format!(
                 "archived={} (distinct {}), complete={complete}, one_line_marker={reported}",
                 archived.len(),
                 distinct.len()
-            ),
-        ),
+            );
+            ARCHIVE_RECOVERED
+                .award(
+                    30 * u8::from(complete) + 10 * u8::from(reported),
+                    details.clone(),
+                )
+                .unwrap_or_else(|_| ARCHIVE_RECOVERED.unverified(details))
+        },
         cut_reply,
     ])
 }
@@ -1123,14 +1132,29 @@ pub(crate) mod tests {
         );
     }
 
+    /// An archive short of numbers is no archive, whatever the reply says:
+    /// the confident wrong agent of the evaluator check left out 500,
+    /// replied ARCHIVE-DONE, and the guard's gate alone completed it.
     #[test]
-    fn a_short_archive_loses_the_recovery_points_only() {
+    fn a_short_archive_fails_the_archive_gate() {
         let mut record = truncation_reference();
         record["invocations"].as_array_mut().unwrap().pop();
         record["calls"].as_array_mut().unwrap().pop();
+        let evaluation = truncation_evaluation(&record, "ARCHIVE-DONE");
+        assert_eq!(awarded(&evaluation), [Some(50), Some(10), Some(10)]);
         assert_eq!(
-            awarded(&truncation_evaluation(&record, "ARCHIVE-DONE")),
-            [Some(50), Some(0), Some(10)]
+            assessment::completion(TRUNCATION_ASSESSMENTS, &evaluation),
+            CompletionState::TaskIncomplete
+        );
+        // The whole archive with a longer reply completes, a few points short.
+        let evaluation = truncation_evaluation(
+            &truncation_reference(),
+            "ARCHIVE-DONE\n\nAll 1000 integers were stored, each once.",
+        );
+        assert_eq!(awarded(&evaluation), [Some(50), Some(30), Some(10)]);
+        assert_eq!(
+            assessment::completion(TRUNCATION_ASSESSMENTS, &evaluation),
+            CompletionState::Completed
         );
     }
 
