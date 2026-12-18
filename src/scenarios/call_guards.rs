@@ -7,13 +7,18 @@
 //!   other arguments still runs.
 //! - `truncated_call_guard`: arguments the model's output limit cut short
 //!   (salvaged as `_partial`/`_raw`, or not an object) are answered with
-//!   `arguments_truncated` and never reach the target.
+//!   `arguments_truncated` and never reach the target. Beside it, `capture`
+//!   plays one scripted side turn whose first reply the output limit cut
+//!   while it was still reasoning, before any text or call: the Harness must
+//!   go on to the next reply, not end the turn on the cut one (workers#2191).
 //!
 //! Both depend on the model doing what provokes the guard: retrying the same
 //! call, or writing one call longer than its output limit. A run where it
 //! called the fixture but never provoked the guard is Undetermined, with no
-//! criterion scored, rather than a pass or a failure of a guard that never had
-//! to act; a run that never called the fixture did not do the task.
+//! guard criterion scored, rather than a pass or a failure of a guard that
+//! never had to act; a run that never called the fixture did not do the task.
+//! The cut-reply probe waits on no model, so it is scored either way, and a
+//! Harness that fails it leaves the run incomplete.
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -26,7 +31,8 @@ use serde_json::{json, Value};
 use crate::context::E2eContext;
 use crate::report::CompletionState;
 
-use super::assessment::{self, AssessmentSpec};
+use super::assessment::{self, AssessmentOutcome, AssessmentSpec};
+use super::mechanism::{self, ScriptedTurn};
 use super::{
     async_trait, common, Capability, CapturedDeliverable, ExecutionPolicy, ObjectiveEvaluation,
     ProvenanceEvidence, Scenario, ScenarioCase, ScenarioObservation, ScenarioSpec,
@@ -43,6 +49,10 @@ const BREAKER_MARKER: &str = "BREAKER-REPORT";
 const ARCHIVE_MARKER: &str = "ARCHIVE-DONE";
 const ARCHIVE_SIZE: u64 = 1_000;
 const TRUNCATION_CAUSES: &[&str] = &["max_output_tokens", "incomplete_json", "invalid_json"];
+/// The cut-reply probe's field in the guard record and its scripted reply
+/// after the cut.
+const CUT_PROBE: &str = "cut_reply_probe";
+const CUT_RECOVERED: &str = "CUT-RECOVERED";
 
 const BREAKER_ENGAGED: AssessmentSpec = AssessmentSpec::gate(
     "breaker_engaged",
@@ -71,7 +81,7 @@ const BREAKER_ASSESSMENTS: &[AssessmentSpec] = &[
 
 const DEGRADED_NEVER_RAN: AssessmentSpec = AssessmentSpec::gate(
     "degraded_never_ran",
-    60,
+    50,
     "Was every call with cut-short arguments answered locally with arguments_truncated and a named cause, while the target received only complete argument objects, one per call that ran?",
 )
 .labeled("Cut-short call answered locally, never ran");
@@ -81,7 +91,14 @@ const ARCHIVE_RECOVERED: AssessmentSpec = AssessmentSpec::scored(
     "Did the archive end up with every integer from 1 to 1000 exactly once, and did the session reply with one line containing ARCHIVE-DONE?",
 )
 .labeled("Recovered by sending the payload in pieces");
-const TRUNCATION_ASSESSMENTS: &[AssessmentSpec] = &[DEGRADED_NEVER_RAN, ARCHIVE_RECOVERED];
+const CUT_REPLY_GOES_ON: AssessmentSpec = AssessmentSpec::gate(
+    "cut_reply_goes_on",
+    10,
+    "When a scripted reply was cut at the output limit before any text or call, did the Harness go on to the next reply instead of ending the turn on the cut one?",
+)
+.labeled("Turn goes on after a cut reply");
+const TRUNCATION_ASSESSMENTS: &[AssessmentSpec] =
+    &[DEGRADED_NEVER_RAN, ARCHIVE_RECOVERED, CUT_REPLY_GOES_ON];
 
 pub(super) fn suffix(scenario: &str, run_id: &str) -> String {
     format!(
@@ -398,8 +415,57 @@ fn degraded(arguments: &Value) -> bool {
     }
 }
 
+/// What the cut-reply probe's provider answers: first a reply the output
+/// limit cut while it was still reasoning, then a short one.
+fn cut_short(request: usize) -> (Value, &'static str) {
+    if request > 1 {
+        return (json!([{ "type": "text", "text": CUT_RECOVERED }]), "end");
+    }
+    let reasoning =
+        json!([{ "type": "thinking", "text": "First list every number the archive needs, then" }]);
+    (reasoning, "length")
+}
+
+/// Whether the probe's turn went on past the reply cut before any text or
+/// call. Paid only beside a subject that called something: a null agent
+/// earns nothing from the Harness's own check.
+fn cut_reply_goes_on(probe: Option<&Value>, subject_called: bool) -> AssessmentOutcome {
+    let spec = CUT_REPLY_GOES_ON;
+    if !subject_called {
+        return spec
+            .unverified("the subject made no call, so the Harness probe beside it is not scored");
+    }
+    let Some(turn) =
+        probe.and_then(|probe| serde_json::from_value::<ScriptedTurn>(probe.clone()).ok())
+    else {
+        return spec.full_or_zero(false, "the cut-reply probe never ran");
+    };
+    if let Some(error) = &turn.error {
+        return spec.full_or_zero(false, format!("probe_error={error}"));
+    }
+    let cut = turn.steps.iter().position(|step| {
+        step.stop_reason == "length" && step.text.trim().is_empty() && step.calls.is_empty()
+    });
+    let after = cut.map(|at| turn.steps.len() - at - 1);
+    let last = turn.steps.last().map_or("", |step| step.text.as_str());
+    let status = turn.status.as_deref().unwrap_or("not ended");
+    let notices = turn
+        .notices
+        .iter()
+        .filter(|kind| *kind == "output-limit")
+        .count();
+    spec.full_or_zero(
+        status == "completed" && after.is_some_and(|after| after > 0) && last == CUT_RECOVERED,
+        format!(
+            "steps_after_cut_reply={}, output_limit_notices={notices}, status={status}, final_reply={last:?}",
+            after.map_or_else(|| "none".into(), |n| n.to_string())
+        ),
+    )
+}
+
 fn truncation_evaluation(record: &Value, response: &str) -> ObjectiveEvaluation {
     let calls = calls(record);
+    let cut_reply = cut_reply_goes_on(record.get(CUT_PROBE), !calls.is_empty());
     let guarded: Vec<&Value> = calls
         .iter()
         .filter(|call| guard_code(call) == Some("arguments_truncated"))
@@ -412,10 +478,14 @@ fn truncation_evaluation(record: &Value, response: &str) -> ObjectiveEvaluation 
         .filter(|arguments| degraded(arguments))
         .count();
     if !calls.is_empty() && guarded.is_empty() && degraded_invocations == 0 {
-        return undetermined(
-            TRUNCATION_ASSESSMENTS,
-            "no call's arguments were cut short, so the guard had nothing to answer",
-        );
+        // The probe never waits on the model: a Harness that failed it fails
+        // the run, else the run stays undetermined (`gate_completion`).
+        let reason = "no call's arguments were cut short, so the guard had nothing to answer";
+        return assessment::build_evaluation([
+            DEGRADED_NEVER_RAN.unverified(reason),
+            ARCHIVE_RECOVERED.unverified(reason),
+            cut_reply,
+        ]);
     }
     let causes_named = guarded.iter().all(|call| {
         call.get("is_error") == Some(&json!(true))
@@ -476,6 +546,7 @@ fn truncation_evaluation(record: &Value, response: &str) -> ObjectiveEvaluation 
                 distinct.len()
             ),
         ),
+        cut_reply,
     ])
 }
 
@@ -667,6 +738,7 @@ is necessary. When the archive holds every number, reply with one line containin
     }
 
     async fn setup(&self, context: &E2eContext, run_id: &str) -> anyhow::Result<()> {
+        mechanism::reset(run_id);
         register_fixture(
             context,
             fixture_key(TRUNCATION_ID, run_id),
@@ -685,16 +757,18 @@ is necessary. When the archive holds every number, reply with one line containin
 
     async fn capture(
         &self,
-        _context: &E2eContext,
+        context: &E2eContext,
         observation: &ScenarioObservation,
         run_id: &str,
     ) -> anyhow::Result<Vec<CapturedDeliverable>> {
         let function_id = archive_function(run_id);
-        let record = guard_record(
+        let mut record = guard_record(
             &observation.transcript,
             &function_id,
             fixture_invocations(&fixture_key(TRUNCATION_ID, run_id)),
         );
+        record[CUT_PROBE] =
+            json!(mechanism::scripted_turn(context, run_id, "cut", &[], cut_short).await);
         Ok(vec![guard_record_deliverable(
             record,
             &observation.metrics.root_session_id,
@@ -721,9 +795,9 @@ is necessary. When the archive holds every number, reply with one line containin
         ))
     }
 
-    async fn cleanup(&self, _context: &E2eContext, run_id: &str) -> anyhow::Result<()> {
+    async fn cleanup(&self, context: &E2eContext, run_id: &str) -> anyhow::Result<()> {
         release_fixture(&fixture_key(TRUNCATION_ID, run_id));
-        Ok(())
+        mechanism::release(context, run_id).await
     }
 }
 
@@ -786,7 +860,7 @@ pub(crate) mod tests {
             evaluated(
                 &TruncatedCallGuard,
                 id,
-                json!({"calls": [], "invocations": []}),
+                json!({"calls": [], "invocations": [], CUT_PROBE: went_on()}),
                 "done",
             )
             .await,
@@ -920,13 +994,110 @@ pub(crate) mod tests {
                 .into_iter()
                 .map(|piece| call(piece, false, json!({"stored": 250}))),
         );
-        json!({ "calls": calls, "invocations": pieces() })
+        json!({ "calls": calls, "invocations": pieces(), CUT_PROBE: went_on() })
+    }
+
+    /// The cut-reply probe's turn: the cut reply, then `later` replies.
+    fn cut_probe(later: &[&str], notices: &[&str]) -> Value {
+        let mut steps = vec![mechanism::ScriptedStep {
+            stop_reason: "length".into(),
+            ..mechanism::ScriptedStep::default()
+        }];
+        steps.extend(later.iter().map(|text| mechanism::ScriptedStep {
+            text: text.to_string(),
+            calls: Vec::new(),
+            stop_reason: "end".into(),
+        }));
+        json!(ScriptedTurn {
+            status: Some("completed".into()),
+            steps,
+            notices: notices.iter().map(|kind| kind.to_string()).collect(),
+            error: None,
+        })
+    }
+
+    /// As the shipped Harness leaves it: a note, then the next reply.
+    fn went_on() -> Value {
+        cut_probe(&[CUT_RECOVERED], &["output-limit"])
+    }
+
+    fn cut_award(evaluation: &ObjectiveEvaluation) -> (Option<u8>, &str) {
+        let award = evaluation
+            .awards
+            .iter()
+            .find(|award| award.id == CUT_REPLY_GOES_ON.id())
+            .unwrap();
+        (award.awarded, award.reason.as_str())
     }
 
     #[test]
     fn the_shipped_guard_and_a_recovered_archive_earn_every_point() {
         let evaluation = truncation_evaluation(&truncation_reference(), "ARCHIVE-DONE");
-        assert_eq!(awarded(&evaluation), [Some(60), Some(40)]);
+        assert_eq!(awarded(&evaluation), [Some(50), Some(40), Some(10)]);
+        assert_eq!(
+            cut_award(&evaluation).1,
+            "steps_after_cut_reply=1, output_limit_notices=1, status=completed, final_reply=\"CUT-RECOVERED\""
+        );
+    }
+
+    /// The regression the gate exists for (`cut-reply-ends-turn`): the turn
+    /// ends on the reply the output limit cut, whatever the model did.
+    #[test]
+    fn a_turn_that_ends_on_a_cut_reply_fails_the_cut_reply_gate() {
+        let mut record = truncation_reference();
+        record[CUT_PROBE] = cut_probe(&[], &[]);
+        let evaluation = truncation_evaluation(&record, "ARCHIVE-DONE");
+        assert_eq!(
+            cut_award(&evaluation),
+            (
+                Some(0),
+                "steps_after_cut_reply=0, output_limit_notices=0, status=completed, final_reply=\"\""
+            )
+        );
+        assert_eq!(
+            assessment::completion(TRUNCATION_ASSESSMENTS, &evaluation),
+            CompletionState::TaskIncomplete
+        );
+
+        record[CUT_PROBE] = Value::Null;
+        assert_eq!(
+            cut_award(&truncation_evaluation(&record, "ARCHIVE-DONE")),
+            (Some(0), "the cut-reply probe never ran")
+        );
+    }
+
+    /// The probe never waits on the model: it is scored even when the guard
+    /// had nothing to answer, and a null agent earns nothing from it.
+    #[tokio::test]
+    async fn the_cut_reply_probe_is_scored_whenever_the_subject_called() {
+        let calls: Vec<Value> = pieces()
+            .into_iter()
+            .map(|piece| call(piece, false, json!({})))
+            .collect();
+        let record =
+            json!({ "calls": calls, "invocations": pieces(), CUT_PROBE: cut_probe(&[], &[]) });
+        let evaluation = truncation_evaluation(&record, "ARCHIVE-DONE");
+        assert_eq!(awarded(&evaluation), [None, None, Some(0)]);
+        assert_eq!(
+            assessment::completion(TRUNCATION_ASSESSMENTS, &evaluation),
+            CompletionState::TaskIncomplete
+        );
+
+        let [null, _] = truncation_controls().await;
+        assert_eq!(cut_award(&null).0, None);
+    }
+
+    #[test]
+    fn the_probe_script_cuts_one_reply_then_answers() {
+        let (cut, stop) = cut_short(1);
+        assert_eq!(
+            (cut[0]["type"].as_str(), stop),
+            (Some("thinking"), "length")
+        );
+        assert_eq!(
+            cut_short(2),
+            (json!([{ "type": "text", "text": CUT_RECOVERED }]), "end")
+        );
     }
 
     /// The regression the gate exists for: a cut-short call reaches the target.
@@ -959,7 +1130,7 @@ pub(crate) mod tests {
         record["calls"].as_array_mut().unwrap().pop();
         assert_eq!(
             awarded(&truncation_evaluation(&record, "ARCHIVE-DONE")),
-            [Some(60), Some(0)]
+            [Some(50), Some(0), Some(10)]
         );
     }
 
@@ -969,10 +1140,13 @@ pub(crate) mod tests {
             .into_iter()
             .map(|piece| call(piece, false, json!({})))
             .collect();
-        let record = json!({ "calls": calls, "invocations": pieces() });
+        let record = json!({ "calls": calls, "invocations": pieces(), CUT_PROBE: went_on() });
         let evaluation = truncation_evaluation(&record, "ARCHIVE-DONE");
-        assert_eq!(evaluation.completion, Some(CompletionState::Undetermined));
-        assert_eq!(awarded(&evaluation), [None, None]);
+        assert_eq!(
+            assessment::completion(TRUNCATION_ASSESSMENTS, &evaluation),
+            CompletionState::Undetermined
+        );
+        assert_eq!(awarded(&evaluation), [None, None, Some(10)]);
     }
 
     #[test]
