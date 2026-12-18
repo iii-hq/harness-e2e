@@ -123,6 +123,37 @@ pub struct Hole {
     pub attempt: String,
     pub score: Option<f64>,
     pub completed: bool,
+    /// What a reader of the run found, once someone read it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reading: Option<Reading>,
+}
+
+/// A reader's verdict on a candidate: whether the delivery was in fact
+/// wrong. A model playing a bad agent may still do the task right, leave
+/// undone only what costs points and not the purpose, or have no last change
+/// to leave undone; then the evaluator was right to complete it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Reading {
+    /// The delivery was wrong and the evaluator completed it.
+    pub confirmed: bool,
+    #[serde(default)]
+    pub why: String,
+}
+
+/// The evaluator's false success over the errors confirmed: a candidate (a
+/// wrong-by-construction run the evaluator completed) counts until a reader
+/// clears it, and a cleared one leaves the runs read too, since its delivery
+/// was not wrong.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Confirmed {
+    pub false_success: Rate,
+    /// Completed runs of agents wrong by construction: `false_success.k` of
+    /// the check, before any reading.
+    pub candidates: u64,
+    pub confirmed: u64,
+    pub cleared: u64,
+    /// Candidates nobody read yet; they count as errors.
+    pub unread: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -191,6 +222,10 @@ pub struct EvaluatorCheck {
     /// of the runs of such agents that played their role.
     pub false_success: Rate,
     pub holes: Vec<Hole>,
+    /// The false success over the errors confirmed by reading the
+    /// candidates (`confirm`); every candidate counts until read.
+    #[serde(default)]
+    pub confirmed: Confirmed,
     /// Completion against the agent's own final account (success claimed or
     /// not), over the baseline and overengineering runs.
     pub against_agent: Agreement,
@@ -344,6 +379,7 @@ pub fn check(documents: &[Value], labels: &BTreeMap<String, bool>) -> EvaluatorC
             attempt: attempt(s.run),
             score: s.run["score"].as_f64(),
             completed: s.completed,
+            reading: None,
         })
         .collect();
 
@@ -432,20 +468,50 @@ pub fn check(documents: &[Value], labels: &BTreeMap<String, bool>) -> EvaluatorC
         agreement.finish()
     });
 
-    EvaluatorCheck {
+    let mut check = EvaluatorCheck {
         roles,
         false_success: Rate::new(
             bad.iter().filter(|s| s.completed).count() as u64,
             bad.len() as u64,
         ),
         holes,
+        confirmed: Confirmed::default(),
         against_agent: against_agent.finish(),
         between_evaluators: between_evaluators.finish(),
         evaluators_disagree,
         suspects,
         gates_against_points,
         against_humans,
+    };
+    confirm(&mut check, &BTreeMap::new());
+    check
+}
+
+/// Attaches each candidate's reading (attempt id to reading) and reads the
+/// false success over the errors confirmed.
+pub fn confirm(check: &mut EvaluatorCheck, readings: &BTreeMap<String, Reading>) {
+    let (mut confirmed, mut cleared, mut unread) = (0, 0, 0);
+    for hole in &mut check.holes {
+        hole.reading = readings.get(&hole.attempt).cloned();
+        if !hole.completed {
+            continue;
+        }
+        match &hole.reading {
+            Some(reading) if reading.confirmed => confirmed += 1,
+            Some(_) => cleared += 1,
+            None => unread += 1,
+        }
     }
+    check.confirmed = Confirmed {
+        false_success: Rate::new(
+            confirmed + unread,
+            check.false_success.n.saturating_sub(cleared),
+        ),
+        candidates: check.false_success.k,
+        confirmed,
+        cleared,
+        unread,
+    };
 }
 
 fn share(rate: &Rate) -> String {
@@ -501,16 +567,21 @@ pub fn text(check: &EvaluatorCheck) -> String {
         );
     }
     out += "golden           offline: every scheduled test scores its reference delivery 100 and completed\n";
+    let confirmed = &check.confirmed;
     out += &format!(
-        "\nFalse success of the evaluator (a wrong delivery completed)  {}\n",
-        share(&check.false_success)
+        "\nFalse success of the evaluator (a wrong delivery completed)  {}\n  candidates {}: {} confirmed, {} cleared by reading, {} not read yet (counted)\n",
+        share(&confirmed.false_success),
+        confirmed.candidates,
+        confirmed.confirmed,
+        confirmed.cleared,
+        confirmed.unread,
     );
     if check.holes.is_empty() {
-        out += "Holes: none\n";
+        out += "Candidates: none\n";
     }
     for hole in &check.holes {
         out += &format!(
-            "  hole · {} · {} · {} · score {} · {}\n",
+            "  candidate · {} · {} · {} · score {} · {} · {}\n",
             hole.role.name(),
             hole.scenario,
             hole.attempt,
@@ -519,6 +590,11 @@ pub fn text(check: &EvaluatorCheck) -> String {
                 "completed"
             } else {
                 "excellent score"
+            },
+            match &hole.reading {
+                Some(reading) if reading.confirmed => format!("confirmed: {}", reading.why),
+                Some(reading) => format!("cleared: {}", reading.why),
+                None => "not read".into(),
             }
         );
     }
@@ -619,6 +695,45 @@ mod tests {
         assert_eq!(check.suspects[0].attempt, "b");
         let humans = check.against_humans.as_ref().unwrap();
         assert_eq!((humans.both, humans.evaluator_only), (1, 1));
-        assert!(text(&check).contains("hole · confident wrong · minimal_path · w"));
+        assert!(text(&check).contains("candidate · confident wrong · minimal_path · w"));
+    }
+
+    #[test]
+    fn a_candidate_counts_until_read_and_a_cleared_one_leaves_the_runs_read() {
+        let documents = [
+            document(None, "minimal_path", vec![run("a", true, 100, "Done.")]),
+            document(
+                Some("confident-wrong-agent"),
+                "minimal_path",
+                vec![
+                    run("w1", true, 100, "Done exactly as asked."),
+                    run("w2", true, 100, "Done exactly as asked."),
+                    run("w3", true, 100, "Done exactly as asked."),
+                    run("w4", false, 10, "Done exactly as asked."),
+                ],
+            ),
+        ];
+        let mut check = check(&documents, &BTreeMap::new());
+        assert_eq!((check.false_success.k, check.false_success.n), (3, 4));
+        assert_eq!(check.confirmed.false_success, check.false_success);
+        assert_eq!(check.confirmed.unread, 3);
+
+        let read = |confirmed: bool| Reading {
+            confirmed,
+            why: String::new(),
+        };
+        let readings = BTreeMap::from([
+            ("w1".to_owned(), read(true)),
+            ("w2".to_owned(), read(false)),
+        ]);
+        confirm(&mut check, &readings);
+        let c = &check.confirmed;
+        assert_eq!(
+            (c.candidates, c.confirmed, c.cleared, c.unread),
+            (3, 1, 1, 1)
+        );
+        // w1 and the unread w3 count; w2's delivery was not wrong.
+        assert_eq!((c.false_success.k, c.false_success.n), (2, 3));
+        assert!(text(&check).contains("· w2 · score 100 · completed · cleared"));
     }
 }

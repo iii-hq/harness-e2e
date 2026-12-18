@@ -11,6 +11,7 @@ use serde_json::Value;
 
 use super::intelligence::{Failures, ReadExecution, ReleaseView};
 use crate::evaluator_check::{self, EvaluatorCheck};
+use crate::intelligence::calibration::{self, AaComparison, Calibration};
 use crate::intelligence::{Insights, Rate};
 
 /// Profiles of known quality (`config/agents`, as `evaluator_check` reads
@@ -101,9 +102,13 @@ pub(super) struct Health {
     pub lab: BTreeMap<String, Value>,
     /// The executions of agents of known quality read, newest first.
     pub calibration: Vec<ReadExecution>,
-    /// The evaluator's check over them and the labs' runs; none without a
-    /// calibration execution.
+    /// The evaluator's check: an evaluator campaign's (`harness-e2e
+    /// evaluator --json` in the lab folder) when there is one, else over the
+    /// calibration executions and the labs' runs; none without either.
     pub evaluator: Option<EvaluatorCheck>,
+    /// What the evaluator's check reads.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub evaluator_source: Option<String>,
     pub investigating: Vec<Investigation>,
     pub blind_spots: Vec<BlindSpot>,
 }
@@ -214,6 +219,68 @@ pub(super) struct Inputs<'a> {
     pub insights: &'a Insights,
     pub release: Option<&'a ReleaseView>,
     pub lab: BTreeMap<String, Value>,
+    /// Where the A/A comparisons came from, and how many each gave.
+    pub aa_sources: Vec<(String, u64)>,
+}
+
+/// Adds the A/A comparisons of every file in `dir` (`harness-e2e insights
+/// --json`, or its `calibration` alone) to the Console's own, once each, and
+/// reads both kinds again over all of them. Returns each source with the
+/// comparisons it added, the Console's own first.
+pub(super) fn with_aa_files(own: &mut Calibration, dir: &Path) -> Vec<(String, u64)> {
+    let key = |c: &AaComparison| (c.kind.clone(), c.a.clone(), c.b.clone());
+    let mut seen = own
+        .comparisons
+        .iter()
+        .map(key)
+        .collect::<std::collections::BTreeSet<_>>();
+    let mut sources = vec![(
+        "this Console's executions".to_owned(),
+        own.comparisons.len() as u64,
+    )];
+    let mut paths = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+        .collect::<Vec<_>>();
+    paths.sort();
+    for path in paths {
+        let Some(read) = std::fs::read(&path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        else {
+            continue;
+        };
+        let comparisons = if read["calibration"].is_object() {
+            &read["calibration"]["comparisons"]
+        } else {
+            &read["comparisons"]
+        };
+        let Ok(comparisons) = serde_json::from_value::<Vec<AaComparison>>(comparisons.clone())
+        else {
+            continue;
+        };
+        let added = comparisons
+            .into_iter()
+            .filter(|c| seen.insert(key(c)))
+            .collect::<Vec<_>>();
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        sources.push((name, added.len() as u64));
+        own.comparisons.extend(added);
+    }
+    if own.target == 0.0 {
+        own.target = calibration::TARGET;
+    }
+    own.independent =
+        calibration::summary(own.comparisons.iter().filter(|c| c.kind == "independent"));
+    own.split = calibration::summary(own.comparisons.iter().filter(|c| c.kind == "split"));
+    sources.retain(|(_, n)| *n > 0);
+    sources
 }
 
 /// The newest summary of each kind in `dir`; a file that is not one is
@@ -300,9 +367,38 @@ pub(super) fn health(inputs: Inputs<'_>) -> Health {
         }
     }
 
-    let evaluator = (!inputs.calibration.is_empty())
-        .then(|| evaluator_check::check(inputs.documents, &BTreeMap::new()));
-    let calibrated = evaluator.as_ref().filter(|check| check.false_success.n > 0);
+    // An evaluator campaign, read and its candidates read, wins over the
+    // calibration executions this Console holds.
+    let mut lab_summaries = inputs.lab;
+    let campaign = lab_summaries.remove("evaluator").and_then(|summary| {
+        let at = summary["generated_at"]
+            .as_str()
+            .and_then(|at| at.get(..10))
+            .map(str::to_owned);
+        serde_json::from_value::<EvaluatorCheck>(summary)
+            .ok()
+            .map(|check| (check, at))
+    });
+    let (evaluator, evaluator_source) = match campaign {
+        Some((check, at)) => {
+            let runs = check.roles.iter().map(|role| role.runs).sum::<u64>();
+            (
+                Some(check),
+                Some(format!(
+                    "the evaluator campaign of {}, {runs} runs",
+                    at.as_deref().unwrap_or("an unknown date")
+                )),
+            )
+        }
+        None if !inputs.calibration.is_empty() => (
+            Some(evaluator_check::check(inputs.documents, &BTreeMap::new())),
+            Some("this Console's calibration executions and the labs' runs".to_owned()),
+        ),
+        None => (None, None),
+    };
+    let calibrated = evaluator
+        .as_ref()
+        .filter(|check| check.confirmed.false_success.n > 0);
 
     let p0 = inputs.release.map(|release| {
         let side = &release.current_side;
@@ -323,8 +419,15 @@ pub(super) fn health(inputs: Inputs<'_>) -> Health {
                     independent.false_alarm_rate.n + split.false_alarm_rate.n,
                 ),
                 format!(
-                    "{} independent and {} split A/A comparisons through the calibrated verdict",
-                    independent.comparisons, split.comparisons
+                    "{} independent and {} split A/A comparisons through the calibrated verdict: {}",
+                    independent.comparisons,
+                    split.comparisons,
+                    inputs
+                        .aa_sources
+                        .iter()
+                        .map(|(source, n)| format!("{n} from {source}"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
                 ),
             )
         })
@@ -335,8 +438,8 @@ pub(super) fn health(inputs: Inputs<'_>) -> Health {
             "historical_critical",
             "Critical historical regressions detected",
             at_least(1.0),
-            lab_rate(&inputs.lab, "historical_regressions", "critical").map(|(rate, _)| rate),
-            lab_rate(&inputs.lab, "historical_regressions", "critical").map_or_else(
+            lab_rate(&lab_summaries, "historical_regressions", "critical").map(|(rate, _)| rate),
+            lab_rate(&lab_summaries, "historical_regressions", "critical").map_or_else(
                 || front("the historical regression suite replays real Harness bugs"),
                 |(_, basis)| basis,
             ),
@@ -345,8 +448,9 @@ pub(super) fn health(inputs: Inputs<'_>) -> Health {
             "historical_other",
             "Other historical regressions detected",
             at_least(0.95),
-            lab_rate(&inputs.lab, "historical_regressions", "non_critical").map(|(rate, _)| rate),
-            lab_rate(&inputs.lab, "historical_regressions", "non_critical").map_or_else(
+            lab_rate(&lab_summaries, "historical_regressions", "non_critical")
+                .map(|(rate, _)| rate),
+            lab_rate(&lab_summaries, "historical_regressions", "non_critical").map_or_else(
                 || front("the historical regression suite replays real Harness bugs"),
                 |(_, basis)| basis,
             ),
@@ -355,8 +459,8 @@ pub(super) fn health(inputs: Inputs<'_>) -> Health {
             "mutation_critical",
             "Critical mutations detected",
             at_least(1.0),
-            lab_rate(&inputs.lab, "mutations", "critical").map(|(rate, _)| rate),
-            lab_rate(&inputs.lab, "mutations", "critical").map_or_else(
+            lab_rate(&lab_summaries, "mutations", "critical").map(|(rate, _)| rate),
+            lab_rate(&lab_summaries, "mutations", "critical").map_or_else(
                 || front("the mutation campaign plants controlled defects"),
                 |(_, basis)| basis,
             ),
@@ -365,8 +469,8 @@ pub(super) fn health(inputs: Inputs<'_>) -> Health {
             "mutation_relevant",
             "Relevant mutations detected",
             at_least(0.90),
-            lab_rate(&inputs.lab, "mutations", "mutation_detection_rate").map(|(rate, _)| rate),
-            lab_rate(&inputs.lab, "mutations", "mutation_detection_rate").map_or_else(
+            lab_rate(&lab_summaries, "mutations", "mutation_detection_rate").map(|(rate, _)| rate),
+            lab_rate(&lab_summaries, "mutations", "mutation_detection_rate").map_or_else(
                 || front("the mutation campaign plants controlled defects"),
                 |(_, basis)| basis,
             ),
@@ -385,17 +489,19 @@ pub(super) fn health(inputs: Inputs<'_>) -> Health {
             "evaluator_false_success",
             "Evaluator false success",
             at_most(0.01),
-            calibrated.map(|check| check.false_success),
+            calibrated.map(|check| check.confirmed.false_success),
             match calibrated {
-                Some(check) => format!(
-                    "runs of agents wrong by construction the evaluator completed; {} {}",
-                    check.holes.len(),
-                    if check.holes.len() == 1 {
-                        "hole"
-                    } else {
-                        "holes"
-                    }
-                ),
+                Some(check) => {
+                    let c = &check.confirmed;
+                    format!(
+                        "wrong deliveries the evaluator completed, of the runs where an agent of known quality played its role ({}); {} candidates: {} confirmed, {} cleared by reading, {} not read yet and counted",
+                        evaluator_source.as_deref().unwrap_or_default(),
+                        c.candidates,
+                        c.confirmed,
+                        c.cleared,
+                        c.unread
+                    )
+                }
                 None => {
                     "not measured yet: run a suite with the agents of known quality (config/agents)"
                         .into()
@@ -553,9 +659,10 @@ pub(super) fn health(inputs: Inputs<'_>) -> Health {
 
     Health {
         indicators,
-        lab: inputs.lab,
+        lab: lab_summaries,
         calibration: inputs.calibration,
         evaluator,
+        evaluator_source,
         investigating,
         blind_spots,
     }

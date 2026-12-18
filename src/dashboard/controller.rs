@@ -584,8 +584,10 @@ impl Controller {
     pub(super) async fn intelligence(&self) -> Result<Arc<super::intelligence::IntelligenceView>> {
         let (key, model) = self.keyed_read_model().await?;
         let lab_dir = self.runs_dir.join("lab");
-        let lab_changed = std::fs::read_dir(&lab_dir)
+        let aa_dir = self.runs_dir.join("aa");
+        let lab_changed = [&lab_dir, &aa_dir]
             .into_iter()
+            .flat_map(std::fs::read_dir)
             .flatten()
             .flatten()
             .filter_map(|entry| entry.metadata().ok()?.modified().ok())
@@ -605,8 +607,10 @@ impl Controller {
                 &summaries,
                 &overview,
                 &|native| model.results_file(&runs_dir, native),
-                // The Harness Lab's summaries, dropped here by whoever ran it.
+                // The Harness Lab's summaries, and A/A comparisons read
+                // elsewhere, dropped here by whoever ran them.
                 &lab_dir,
+                &aa_dir,
                 chrono::Utc::now(),
             ))
         })
