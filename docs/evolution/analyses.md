@@ -119,39 +119,93 @@ Na branch: sim.
 
 ## 3. `attribution`: atribuição de falha
 
+Cada run que ficou abaixo de 100, não concluiu ou não contou, com o
+componente que falhou. A primeira regra que decide vence:
+
+1. a causa que o runner gravou (`cause`; no Release Control, `failureCode`):
+   provedor, infraestrutura e avaliador com confiança alta; pedido que o
+   Harness montou errado é do produto; contexto estourado, do produto
+   (média: o Harness gerencia o contexto); orçamento e formato do planner,
+   do modelo (média);
+2. o caminho contra os runs do mesmo teste que passaram com 100 (os do mesmo
+   sujeito quando há dois ou mais): o primeiro passo que nenhum deles deu
+   decide pelo seu autor. Um erro de função para uma chamada com a forma de
+   uma que a stack serviu num run aprovado é do produto (da infraestrutura
+   se o erro diz que a função ou o worker sumiu ou não respondeu); para
+   outra chamada, do modelo. Uma linha de recuperação do provedor é do
+   provedor; o limite de turnos, do modelo; outra linha da stack, do
+   produto. Se não há passo novo, o passo que todos os aprovados deram e
+   este não: da stack (uma notificação), produto; do modelo, modelo. Sem
+   passo novo nem faltando, a resposta final decide: mesmos números e mesma
+   afirmação de um aprovado do mesmo caso é do avaliador; outros, do modelo.
+   Com menos de três aprovados a confiança cai para baixa. A ordem dos
+   passos não conta: um run que dá os passos dos aprovados em outra ordem e
+   perde o critério de ordem sai como do avaliador;
+3. sem transcript (Release Control) ou sem aprovado, o histórico: a mesma
+   configuração passa em outros runs (modelo, baixa); o mesmo modelo passa
+   em outra versão do Harness e nunca nesta (produto, média); outros modelos
+   passam nesta versão (modelo, baixa); senão, indeterminado.
+
 ```jsonc
 "attribution": {
-  "failures": 412,                      // runs que ficaram abaixo de 100, não concluíram ou não contaram
-  "by_component": {"product": 300, "model": 90, "provider": 7, "infrastructure": 7,
-                    "evaluator": 0, "undetermined": 8},
-  "by_scenario": {"context_compaction": {"product": 22}},
+  "failures": 526,                      // runs que ficaram abaixo de 100, não concluíram ou não contaram
+  "by_component": {"product": 264, "model": 262},   // só os componentes que aparecem
+  "by_scenario": {"context_compaction": {"product": 88}},
   "runs": [{
-    "scenario": "restart_recovery", "subject": "...", "attempt": "...",
+    "scenario": "binding_contract_probe", "subject": "deepseek/deepseek-flash · harness 1.23.2",
+    "attempt": "...",
     "outcome": "incomplete" | "degraded" | "not_counted",
-    "cause": "evaluated" | "provider_infrastructure" | ... | null,
+    "cause": "evaluated" | "provider_infrastructure" | ... | null,   // null no Release Control
     "component": "product" | "model" | "provider" | "infrastructure" | "evaluator" | "undetermined",
     "confidence": "high" | "medium" | "low",
-    "reason": "the stack did not produce the step a passing run had: ...",
-    "expected": "Does the session resume after the restart?",   // perguntas dos gates perdidos
-    "observed": "turn_started: no turn after the event",         // o que os critérios relataram
-    "evidence": [{"criterion": "session_persisted", "label": "Session persisted",
-                  "passed": true, "detail": "..."}],             // ✓ / ✗ / null (não avaliado)
+    "reason": "the same model passes the test on harness 1.11.2 (33 of 33) and never on harness 1.23.2 (11 runs)",
+    "expected": "Does a wake notify once per burst event, cut a long event to 8,000 characters, ...",
+                                        // descrição dos gates perdidos (senão dos critérios); null se nenhum
+    "observed": "wakes: wake.truncated: {\"lengths\":[8242], ...}",   // o que relataram, e as mensagens de falha (300 caracteres cada)
+    "evidence": [{"criterion": "session_persisted", "label": "Session persisted", "gate": true,
+                  "passed": true | false | null,   // null: não deu para verificar
+                  "detail": "..."}],
     "first_divergence": {
-      "step": 18, "at_ms": 1734445928412,      // timestamp do passo no run que falhou
-      "reference_attempt": "...",              // run aprovado com que se comparou
-      "expected": "notice (compacting)",       // o passo do run aprovado
-      "observed": "command",                   // o passo do run que falhou
-      "actor": "model" | "stack" | "user" | null   // quem produziu o passo esperado
+      "step": 18,                               // índice do passo no run que falhou
+      "at_ms": 1734445928412,                   // quando o deu (ou o último passo, se parou antes)
+      "reference_attempt": "...",               // o aprovado mais próximo
+      "expected": "call harness::todo" | null,  // o passo que se esperava
+      "observed": "reply" | null,               // o passo que o run deu (null: terminou antes)
+      "actor": "model" | "stack" | "user"       // quem produz o passo que decidiu
     } | null
   }],
-  "validation": {                       // falhas controladas, componente conhecido
-    "source": "...",
-    "cases": 60, "accuracy": Rate,
-    "by_component": [{"component": "provider", "cases": 10, "recall": Rate, "precision": Rate}],
-    "confusion": [{"truth": "product", "predicted": "model", "count": 1}]
-  } | null
+  "validation": {                       // contra falhas de componente conhecido; ausente sem verdade
+    "source": "agents of known quality + default/truth",
+    "cases": 111, "accuracy": Rate,
+    "by_component": [{"component": "provider", "cases": 16, "recall": Rate, "precision": Rate}],
+    "confusion": [{"truth": "product", "predicted": "model", "count": 2}],
+    "missing": 0                        // falhas conhecidas que os documentos não têm como run que falhou
+  }
 }
 ```
+
+Passos de um run (`transcript::steps`): `user message`, `stack message`,
+`call <função>` (sem o sufixo hexadecimal que a fixture sorteia),
+`reply`, `error from <função>` (o resultado de função com erro; um resultado
+bom não é passo) e as linhas custom por tipo e código
+(`recovery (router/stream_idle_timeout)`, `notice (max_turns)`); avisos de
+hook e `runtime_context` não são passos.
+
+A verdade vem de `insights --attribution-truth <arquivo>` (objeto: id da
+tentativa → componente) e, sozinha, dos runs dos agentes de qualidade
+conhecida (`config/agents`) que cumpriram o papel: modelo por construção.
+`scripts/attribution_faults.py <resultados> <saída>` faz falhas
+controladas a partir de runs reais que passaram (sintéticas):
+
+| falha | componente |
+|---|---|
+| a notificação da stack não chega | produto |
+| uma chamada já servida volta com erro | produto |
+| o modelo chama uma função que nenhum aprovado chamou | modelo |
+| o modelo para no meio e diz que terminou | modelo |
+| a resposta final dá outro número | modelo |
+| o stream do provedor trava e o run se perde depois | provedor |
+| o mesmo transcript, um gate marcado perdido | avaliador |
 
 ## 4. `trajectory`: grafo causal e primeira divergência
 

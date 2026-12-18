@@ -95,6 +95,14 @@ impl Role {
     }
 }
 
+/// Whether the run is an agent's of known poor quality (null, lazy,
+/// confident wrong, partial) that did what its profile asks: a run whose
+/// shortfall the subject's side caused by construction.
+pub fn played_a_poor_agent(document: &Value, run: &Value) -> bool {
+    let role = Role::of(document);
+    !matches!(role, Role::Baseline | Role::Overengineering) && role.played(run)
+}
+
 /// The run's last non-empty assistant text.
 fn final_reply(run: &Value) -> String {
     intelligence::transcript::entries(&run["transcript"])

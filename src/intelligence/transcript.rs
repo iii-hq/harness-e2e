@@ -190,6 +190,124 @@ pub fn words(text: &str) -> Vec<String> {
         .collect()
 }
 
+/// Who produced a step of a run.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum Actor {
+    /// The subject's model: a call or a reply.
+    Model,
+    /// The stack: a notification, a nudge, a recovery or compaction row.
+    Stack,
+    /// The user (the runner, for a test).
+    User,
+}
+
+/// One step of a run's root transcript, as runs are compared: the user's and
+/// the stack's messages, each call by function, each reply, each custom row by
+/// its type and reason. A function's result is a step only when it is an
+/// error: a result that came back fine answers the call before it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Step {
+    pub label: String,
+    pub actor: Actor,
+    pub at: Option<u64>,
+    /// A call's arguments, compact; a reply's text; an error's message.
+    pub arguments: Option<String>,
+}
+
+/// A function's name without the suffix a fixture draws per run
+/// (`pipe_echo_8c44`): hex, four or more long, with a digit in it.
+fn step_name(function: &str) -> &str {
+    function
+        .rfind(['_', '-'])
+        .filter(|at| {
+            let suffix = &function[at + 1..];
+            suffix.len() >= 4
+                && suffix
+                    .bytes()
+                    .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+                && suffix.bytes().any(|b| b.is_ascii_digit())
+        })
+        .map_or(function, |at| &function[..at])
+}
+
+pub fn steps(transcript: &Value) -> Vec<Step> {
+    entries(transcript)
+        .iter()
+        .flat_map(|entry| {
+            let step = |label: String, actor: Actor| Step {
+                label,
+                actor,
+                at: entry.at,
+                arguments: None,
+            };
+            match entry.speaker {
+                Speaker::Assistant => {
+                    let blocks = entry.message()["content"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter(|block| block["type"] == "function_call")
+                        .collect::<Vec<_>>();
+                    if blocks.is_empty() {
+                        return vec![Step {
+                            arguments: Some(entry.text()),
+                            ..step("reply".into(), Actor::Model)
+                        }];
+                    }
+                    entry
+                        .calls()
+                        .iter()
+                        .zip(blocks)
+                        .map(|(call, block)| Step {
+                            arguments: Some(block["arguments"].to_string()),
+                            ..step(format!("call {}", step_name(call.function)), Actor::Model)
+                        })
+                        .collect()
+                }
+                Speaker::Human => vec![step("user message".into(), Actor::User)],
+                Speaker::System => vec![step("stack message".into(), Actor::Stack)],
+                // A result that came back fine answers its call; an error is
+                // the stack's own step: it decided the call failed.
+                Speaker::Result if entry.is_error() => vec![Step {
+                    arguments: Some(entry.text()),
+                    ..step(
+                        format!(
+                            "error from {}",
+                            super::usage::function_name(entry.function())
+                        ),
+                        Actor::Stack,
+                    )
+                }],
+                Speaker::Result => Vec::new(),
+                Speaker::Other => {
+                    let custom = &entry.value["custom"];
+                    let kind = custom["custom_type"].as_str().unwrap_or("custom row");
+                    // Context the stack attaches wherever it fits, not a step.
+                    if matches!(kind, "model_notice" | "runtime_context") {
+                        return Vec::new();
+                    }
+                    // Named by its code, else its phase or reason: the free
+                    // text of a recovery names the provider and varies.
+                    let data = &custom["data"];
+                    let why = ["code", "phase", "reason"]
+                        .iter()
+                        .find_map(|key| data[*key].as_str());
+                    vec![step(
+                        match why {
+                            Some(why) => format!("{kind} ({why})"),
+                            None => kind.to_owned(),
+                        },
+                        Actor::Stack,
+                    )]
+                }
+            }
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -439,6 +439,26 @@ and the false success rate and progress accuracy with a Wilson 95% interval.
 A results.json written before these fields existed is read from its
 transcript. `--json` prints the same as JSON.
 
+### Reliability, A/A and failure attribution
+
+`insights` also reads, per subject, how reliable the agent is
+(`src/intelligence/reliability.rs`): pass@k and pass^k for k = 1, 3, 5 and
+10, consistency across repetitions, robustness to another case and to provider
+turbulence, how well its own claims predict the outcome, and critical failures.
+Over the same documents it runs the A/A (`calibration.rs`): configurations
+compared with themselves, never expected to differ, give the false alarm rate
+of the verdict and of the release recommendation (target 5%), and changes
+planted in one half (2, 5 and 10 points less, 20% more cost, one session in
+ten failing) give its sensitivity and the runs it needs. Each run that fell
+short is attributed to the product, the model, the provider, the
+infrastructure, the evaluator or nobody (`attribution.rs`), by its recorded
+cause, else by the first step no passing run of the test took, else by the
+history across Harness versions. `--attribution-truth <file>` validates the
+attribution against failures of known component; `scripts/attribution_faults.py`
+makes such failures from real runs that passed. Release Control test
+executions (`scripts/rc_executions.py`) are read as they are. Formats:
+[docs/evolution/analyses.md](docs/evolution/analyses.md).
+
 ### Release recommendation
 
 `harness-e2e release <previous> <candidate>` answers "can this Harness go to

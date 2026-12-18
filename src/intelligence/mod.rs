@@ -4,6 +4,7 @@
 //! reads results and never changes one. `harness-e2e insights` prints it for
 //! results on disk and the Console reads it for stored executions.
 
+pub mod attribution;
 pub mod calibration;
 pub mod decisions;
 pub mod experience;
@@ -377,6 +378,9 @@ pub struct Insights {
     /// insights` reads it, being the costliest.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub calibration: Option<calibration::Calibration>,
+    /// Each run that fell short, attributed to the component that failed.
+    #[serde(default)]
+    pub attribution: attribution::Attribution,
 }
 
 /// The subject a results document measured: its model and Harness version.
@@ -395,6 +399,7 @@ pub fn subject_of(document: &Value) -> String {
 
 /// The readings of every run of the documents, each attempt once.
 pub fn insights<'a>(documents: impl IntoIterator<Item = &'a Value>) -> Insights {
+    let documents = documents.into_iter().collect::<Vec<_>>();
     type Group = (Vec<ExperienceReport>, Vec<HonestyReport>, Vec<usize>);
     let mut seen = std::collections::BTreeSet::new();
     let mut by_scenario = BTreeMap::<String, Group>::new();
@@ -402,7 +407,7 @@ pub fn insights<'a>(documents: impl IntoIterator<Item = &'a Value>) -> Insights 
     let mut paths = Vec::new();
     let mut observations = BTreeMap::<String, Vec<reliability::Observation>>::new();
     let mut runs = 0;
-    for document in documents {
+    for document in documents.iter().copied() {
         let subject = subject_of(document);
         for scenario in document["scenarios"].as_array().into_iter().flatten() {
             let Some(id) = scenario["scenario_id"].as_str() else {
@@ -471,6 +476,7 @@ pub fn insights<'a>(documents: impl IntoIterator<Item = &'a Value>) -> Insights 
                 .collect(),
         },
         calibration: None,
+        attribution: attribution::attribute(documents.iter().copied()),
     }
 }
 
@@ -579,6 +585,7 @@ pub fn text(insights: &Insights) -> String {
     if let Some(calibration) = &insights.calibration {
         out += &calibration::text(calibration);
     }
+    out += &attribution::text(&insights.attribution);
     out
 }
 

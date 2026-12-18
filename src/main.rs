@@ -205,6 +205,9 @@ struct InsightsArgs {
     /// Permutations of each A/A comparison's tests, at least 1 (default 10000).
     #[arg(long)]
     permutations: Option<usize>,
+    /// Failures of known component, a JSON object of attempt id to product, model, provider, infrastructure, evaluator or undetermined, to validate the attribution against (with the runs of agents of known poor quality, which are the model's).
+    #[arg(long)]
+    attribution_truth: Vec<PathBuf>,
 }
 
 #[derive(Debug, Args)]
@@ -385,6 +388,33 @@ fn insights(args: InsightsArgs) -> Result<()> {
     insights.calibration = Some(harness_e2e::intelligence::calibration::assess(
         &documents, &rule,
     ));
+    let mut truth = harness_e2e::intelligence::attribution::known_from_agents(&documents);
+    let mut sources = if truth.is_empty() {
+        Vec::new()
+    } else {
+        vec!["agents of known quality".to_owned()]
+    };
+    for path in &args.attribution_truth {
+        let known: std::collections::BTreeMap<
+            String,
+            harness_e2e::intelligence::attribution::Component,
+        > = serde_json::from_slice(&std::fs::read(path)?)
+            .with_context(|| format!("reading {}", path.display()))?;
+        truth.extend(known);
+        // `faults/truth.json` reads as `faults/truth`: the folder names it.
+        let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+        sources.push(match path.parent().and_then(|p| p.file_name()) {
+            Some(parent) => format!("{}/{stem}", parent.to_string_lossy()),
+            None => stem.into(),
+        });
+    }
+    if !truth.is_empty() {
+        insights.attribution.validation = Some(harness_e2e::intelligence::attribution::validate(
+            &insights.attribution,
+            &truth,
+            &sources.join(" + "),
+        ));
+    }
     if args.json {
         println!("{}", serde_json::to_string_pretty(&insights)?);
     } else {

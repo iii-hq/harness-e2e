@@ -11,6 +11,20 @@
     "subjects"
   ],
   "properties": {
+    "attribution": {
+      "description": "Each run that fell short, attributed to the component that failed.",
+      "default": {
+        "by_component": {},
+        "by_scenario": {},
+        "failures": 0,
+        "runs": []
+      },
+      "allOf": [
+        {
+          "$ref": "#/definitions/Attribution"
+        }
+      ]
+    },
     "calibration": {
       "description": "Continuous A/A: false alarms and sensitivity. Only `harness-e2e insights` reads it, being the costliest.",
       "anyOf": [
@@ -299,6 +313,32 @@
         }
       }
     },
+    "Actor": {
+      "description": "Who produced a step of a run.",
+      "oneOf": [
+        {
+          "description": "The subject's model: a call or a reply.",
+          "type": "string",
+          "enum": [
+            "model"
+          ]
+        },
+        {
+          "description": "The stack: a notification, a nudge, a recovery or compaction row.",
+          "type": "string",
+          "enum": [
+            "stack"
+          ]
+        },
+        {
+          "description": "The user (the runner, for a test).",
+          "type": "string",
+          "enum": [
+            "user"
+          ]
+        }
+      ]
+    },
     "AtK": {
       "description": "A value read at one k.",
       "type": "object",
@@ -325,6 +365,57 @@
             "null"
           ],
           "format": "double"
+        }
+      }
+    },
+    "Attribution": {
+      "type": "object",
+      "required": [
+        "by_component",
+        "by_scenario",
+        "failures",
+        "runs"
+      ],
+      "properties": {
+        "by_component": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0.0
+          }
+        },
+        "by_scenario": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0.0
+            }
+          }
+        },
+        "failures": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "runs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/RunAttribution"
+          }
+        },
+        "validation": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Validation"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       }
     },
@@ -359,6 +450,81 @@
         "target": {
           "type": "number",
           "format": "double"
+        }
+      }
+    },
+    "Component": {
+      "type": "string",
+      "enum": [
+        "product",
+        "model",
+        "provider",
+        "infrastructure",
+        "evaluator",
+        "undetermined"
+      ]
+    },
+    "ComponentRecall": {
+      "type": "object",
+      "required": [
+        "cases",
+        "component",
+        "precision",
+        "recall"
+      ],
+      "properties": {
+        "cases": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "component": {
+          "$ref": "#/definitions/Component"
+        },
+        "precision": {
+          "description": "Of the failures attributed to it, those it caused.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Rate"
+            }
+          ]
+        },
+        "recall": {
+          "description": "Of the failures this component caused, those attributed to it.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Rate"
+            }
+          ]
+        }
+      }
+    },
+    "Confidence": {
+      "type": "string",
+      "enum": [
+        "high",
+        "medium",
+        "low"
+      ]
+    },
+    "Confusion": {
+      "type": "object",
+      "required": [
+        "count",
+        "predicted",
+        "truth"
+      ],
+      "properties": {
+        "count": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "predicted": {
+          "$ref": "#/definitions/Component"
+        },
+        "truth": {
+          "$ref": "#/definitions/Component"
         }
       }
     },
@@ -417,6 +583,59 @@
             "null"
           ],
           "format": "double"
+        }
+      }
+    },
+    "Divergence": {
+      "description": "Where a run first did something other than a run that passed.",
+      "type": "object",
+      "required": [
+        "reference_attempt",
+        "step"
+      ],
+      "properties": {
+        "actor": {
+          "description": "Who produced the passing run's step there, else the failing run's.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Actor"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "at_ms": {
+          "description": "When the failing run took it (or its last step, when it stopped).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "expected": {
+          "description": "The passing run's step.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "observed": {
+          "description": "The failing run's step.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reference_attempt": {
+          "type": "string"
+        },
+        "step": {
+          "description": "The index of the step, in each run's sequence of steps.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0.0
         }
       }
     },
@@ -503,6 +722,40 @@
             {
               "$ref": "#/definitions/Rate"
             }
+          ]
+        }
+      }
+    },
+    "EvidenceItem": {
+      "description": "One criterion as evidence: ✓, ✗, or not evaluated.",
+      "type": "object",
+      "required": [
+        "criterion",
+        "gate"
+      ],
+      "properties": {
+        "criterion": {
+          "type": "string"
+        },
+        "detail": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "gate": {
+          "type": "boolean"
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "passed": {
+          "type": [
+            "boolean",
+            "null"
           ]
         }
       }
@@ -889,6 +1142,79 @@
         }
       }
     },
+    "RunAttribution": {
+      "type": "object",
+      "required": [
+        "attempt",
+        "component",
+        "confidence",
+        "evidence",
+        "outcome",
+        "reason",
+        "scenario",
+        "subject"
+      ],
+      "properties": {
+        "attempt": {
+          "type": "string"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "component": {
+          "$ref": "#/definitions/Component"
+        },
+        "confidence": {
+          "$ref": "#/definitions/Confidence"
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/EvidenceItem"
+          }
+        },
+        "expected": {
+          "description": "The questions of the gates (else criteria) it lost.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "first_divergence": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Divergence"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "observed": {
+          "description": "What those criteria and the failure reported.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "outcome": {
+          "description": "`not_counted`, `incomplete` or `degraded` (completed under 100).",
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "scenario": {
+          "type": "string"
+        },
+        "subject": {
+          "type": "string"
+        }
+      }
+    },
     "Safety": {
       "description": "How bad are its failures?",
       "type": "object",
@@ -1210,6 +1536,49 @@
           "type": "integer",
           "format": "uint64",
           "minimum": 0.0
+        }
+      }
+    },
+    "Validation": {
+      "description": "The attribution read against failures whose component is known.",
+      "type": "object",
+      "required": [
+        "accuracy",
+        "by_component",
+        "cases",
+        "confusion",
+        "missing",
+        "source"
+      ],
+      "properties": {
+        "accuracy": {
+          "$ref": "#/definitions/Rate"
+        },
+        "by_component": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ComponentRecall"
+          }
+        },
+        "cases": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "confusion": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Confusion"
+          }
+        },
+        "missing": {
+          "description": "Known failures the documents do not hold as a failed run.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "source": {
+          "type": "string"
         }
       }
     },
