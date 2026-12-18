@@ -734,6 +734,7 @@ an impossible task or a wrong evaluation. Probes and `discovery.json` go to
 | Model | Result |
 | --- | --- |
 | Claude Haiku 5.5 | No failure up to 3,000 notes, 4 corrections and 5 compactions |
+| Claude Sonnet 5.5 | No failure up to 3,000 notes, 4 corrections and 5 compactions |
 | DeepSeek Flash | One failure at 600 notes, 1 correction, 2 compactions; it did not reproduce (0 of 2) |
 | gpt-5.4-mini | Minimal failing level: 200 notes and 2 compactions (2 of 3 failed) |
 
