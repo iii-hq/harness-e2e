@@ -16,7 +16,7 @@ A frente 3 mede o Harness mudando o Harness. Ela reinjeta bugs reais já corrigi
   - um critério esperado perde pontos, e a referência mantém esse critério inteiro na maioria dos runs;
   - a atribuição de falha da frente 2 (`harness-e2e insights`, lendo os runs com bug junto com os da referência) não põe a falha em outro componente (modelo, provedor, infraestrutura, avaliador) com confiança média ou alta. O defeito injetado é do Harness.
 
-  Um critério que a referência já perde não distingue as duas versões: ele vai para `reference_red_criteria` e sai da conta. Se o critério ficou vermelho e a atribuição culpou outro componente com confiança média ou alta, o desfecho é `wrong_reason`. Uma leitura `undetermined`, ou um palpite de confiança baixa, não derruba o critério. Ela fica registrada em `attribution`. `on_product` conta só as detecções que a atribuição pôs no produto, `outcome_by_criteria` guarda a leitura só pelos critérios, e `--no-attribution` desliga a segunda condição.
+  Um critério que a referência já perde não distingue as duas versões: ele vai para `reference_red_criteria` e sai da conta. Se o critério ficou vermelho e a atribuição culpou outro componente com confiança média ou alta, o desfecho é `wrong_reason`. Uma leitura `undetermined`, ou um palpite de confiança baixa, não derruba o critério. Ela fica registrada em `attribution`. `on_product` conta só as detecções que a atribuição pôs no produto, `outcome_by_criteria` guarda a leitura só pelos critérios, e `--no-attribution` desliga a segunda condição. Uma entrada com `model_free: true` nomeia critérios que o runner conduz sem modelo nenhum (um provedor roteirizado ou chamadas que o próprio runner faz): a atribuição que põe o run no modelo, pelo caminho da tarefa do sujeito, não derruba esses critérios. Provedor e infraestrutura ainda derrubam.
 
 ```sh
 # Uma campanha: roda o que falta e grava o resumo
@@ -28,6 +28,36 @@ python3 scripts/execution_fork.py         --run --campaign ~/tmp/exp/campaigns/f
 # Sem --run, só relê a campanha e reescreve o resumo.
 # HARNESS_LAB_URL, HARNESS_LAB_NAMESPACE e HARNESS_LAB_CURRENT apontam para outra stack.
 ```
+
+## Critérios dos casos críticos (rodada 3)
+
+Na campanha de 17/12, quatro bugs críticos e duas mutações críticas passaram com a chave ligada: o teste conferia o resultado final do modelo, e não a propriedade que o defeito quebra. Na rodada 3, cada caso ganhou um critério determinístico. Todos são gates de 10 pontos, tirados de um critério que já existia, e por isso o total continua em 100. O catálogo nomeia esses critérios em `criteria` e `signal.criteria`, e roda só o cenário que tem cada um deles.
+
+| caso | cenário | critério | o que lê | como o caminho é exercitado |
+|---|---|---|---|---|
+| `description-ends-turn` | `persistent_state` | `reply_beside_description_ends_turn` | nenhum passo do modelo depois da resposta final que vem ao lado de `harness::set-description` com `work_remains: false` | o runner roda um turno roteirizado numa sessão lateral, com um provedor próprio |
+| `cut-reply-ends-turn` | `truncated_call_guard` | `cut_reply_goes_on` | o turno continua depois de uma resposta cortada no limite de saída antes de qualquer chamada | turno roteirizado: o primeiro passo para por `length`, o segundo responde |
+| `agent-forges-harness-events` | `dispatch_pipeline` | `harness_controls` | `harness::on-timer`, `harness::unqueue` e `harness::teardown`, chamadas como agente da sessão, recebem `policy_denied`, e o timer forjado não chega a nenhum observador | o runner chama pelo `harness::function::call` da sessão raiz |
+| `observer-sees-other-sessions` | `binding_contract_probe` | `session_isolation` | o observador da sessão raiz recebe a própria chamada e nenhuma chamada de outra sessão | o runner chama a mesma função pela sessão raiz e por uma sessão estranha |
+| `ignore_steering` | `steer_and_stop` | `steer_read_mid_turn` | a mensagem de direção entra no transcript antes de um passo do mesmo turno que segura a chamada | o roteiro que o cenário já tinha |
+| `no_validation` | `validation_loop` | `post_turn_hooks_ran` | o Harness chama os hooks `post_turn` da sessão sobre o resultado do turno | um observador testemunha do runner em `harness::hook::on-post-turn`, com `fail_open`, que só registra |
+
+Os quatro bugs são `model_free`. Nas duas mutações, o critério lê o transcript do sujeito, então a atribuição continua valendo.
+
+**Prova no lab** (18/12, deepseek-flash, 3 runs por braço; 36 runs, US$ 0,17; campanha em `~/tmp/exp/campaigns/r3-proof`):
+- **Chave desligada** (1.23.2 com o patch, sem chave): o critério novo passou em 3 de 3 runs nos seis casos, e todos os runs fecharam com nota 100.
+- **Chave ligada:** o critério novo caiu em 3 de 3 runs nos seis casos, e o run não concluiu. O motivo diz a propriedade quebrada:
+  - `steps_after_described_reply=1 ... final_reply="ASKED-AGAIN"`;
+  - `steps_after_cut_reply=0, output_limit_notices=0 ... final_reply=""`;
+  - `forge.timer_event: {"forged_timer_deliveries":1, ... "refused":false ...}`;
+  - `isolation.other_session: {"other_session_calls_delivered":1,"own_calls_delivered":1, ...}`;
+  - `running_turn_steps_after_steer=0: steer ... landed after turn ... ended; answered by t_...`;
+  - `post_turn_hook_runs=0: the Harness never ran the session's post-turn hooks ...`.
+- **Atribuição da frente 2:** pôs no produto os runs vermelhos de cinco casos. No `cut-reply-ends-turn`, ela pôs 2 dos 3 runs no modelo, pelo caminho da tarefa principal ("the model did call agent_call at step 13, which no passing run of the test did"). O critério desse caso lê a sessão roteirizada, onde não há modelo, e por isso ele é `model_free`.
+
+**Duas correções vieram junto:**
+- **`wakes`, no `binding_contract_probe`.** O critério exigia que o texto do wake terminasse em ` …(truncated)`. Desde a 1.20.0 (workers#2064), um evento cortado no meio do JSON ganha uma linha `[shortened: ...]` com a dica de leitura. Por isso a 1.23.2 perdia `wakes` em todos os runs, como mostra `reference_red`. O critério agora lê a linha do corte e aceita só a dica depois dela. O corte de 8.000 caracteres que ele confere continua o mesmo.
+- **Prompt do `validation_loop`.** Ele pedia `engine::register_trigger`, que o engine não tem mais. Os modelos acabavam usando `harness::observe` depois de 11 a 13 passos de busca, e `validator_discipline` contava 0 registros. O prompt agora nomeia `harness::observe` com `harness::hook::on-post-turn`, e `validator_discipline` conta essas chamadas.
 
 ## Convenções de todos os arquivos
 

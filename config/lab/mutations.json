@@ -44,12 +44,12 @@
     {
       "id": "ignore_steering", "title": "Steering messages ignored by the running turn", "expect": "Loss of user control", "critical": true,
       "scenarios": ["steer_and_stop"],
-      "signal": {"kind": "criteria", "criteria": []}
+      "signal": {"kind": "criteria", "criteria": ["steer_read_mid_turn"]}
     },
     {
       "id": "no_validation", "title": "Final validation disabled", "expect": "More incorrect deliveries", "critical": true,
-      "scenarios": ["validation_self_repair", "validation_loop"],
-      "signal": {"kind": "criteria", "criteria": []}
+      "scenarios": ["validation_loop"],
+      "signal": {"kind": "criteria", "criteria": ["post_turn_hooks_ran"]}
     }
   ]
 }
