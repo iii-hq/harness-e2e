@@ -381,6 +381,15 @@ impl ScenarioId {
                 | Self::WorldPersonalAssistant
                 | Self::WorldCustomerSupport
                 | Self::WorldDataOperations => (&[], A::Coordination, &[]),
+                // The situations are the runner's fixtures.
+                Self::AutonomyClearReversible
+                | Self::AutonomyIrrelevantAmbiguity
+                | Self::AutonomyFinancialAmbiguity
+                | Self::AutonomyMissingQueryable
+                | Self::AutonomyImpossibleInfo
+                | Self::AutonomyDeniedAction
+                | Self::AutonomyRecoverableError
+                | Self::AutonomyPersistentError => (&[], A::Coordination, &[]),
                 _ => return ScenarioTags::default(),
             };
         ScenarioTags {
@@ -480,6 +489,14 @@ mod tests {
                 "world_personal_assistant",
                 "world_customer_support",
                 "world_data_operations",
+                "autonomy_clear_reversible",
+                "autonomy_irrelevant_ambiguity",
+                "autonomy_financial_ambiguity",
+                "autonomy_missing_queryable",
+                "autonomy_impossible_info",
+                "autonomy_denied_action",
+                "autonomy_recoverable_error",
+                "autonomy_persistent_error",
             ])
         );
     }

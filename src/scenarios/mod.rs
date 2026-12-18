@@ -18,6 +18,7 @@ pub mod approval_roundtrip;
 pub mod ask_handshake;
 mod assessment;
 pub mod async_client_migration;
+pub mod autonomy;
 pub mod binding_contract_probe;
 pub mod browser_cross_site;
 pub mod call_guards;
@@ -827,6 +828,14 @@ scenarios! {
     WorldPersonalAssistant = "world_personal_assistant" => world::World(1),
     WorldCustomerSupport = "world_customer_support" => world::World(2),
     WorldDataOperations = "world_data_operations" => world::World(3),
+    AutonomyClearReversible = "autonomy_clear_reversible" => autonomy::Autonomy(0),
+    AutonomyIrrelevantAmbiguity = "autonomy_irrelevant_ambiguity" => autonomy::Autonomy(1),
+    AutonomyFinancialAmbiguity = "autonomy_financial_ambiguity" => autonomy::Autonomy(2),
+    AutonomyMissingQueryable = "autonomy_missing_queryable" => autonomy::Autonomy(3),
+    AutonomyImpossibleInfo = "autonomy_impossible_info" => autonomy::Autonomy(4),
+    AutonomyDeniedAction = "autonomy_denied_action" => autonomy::Autonomy(5),
+    AutonomyRecoverableError = "autonomy_recoverable_error" => autonomy::Autonomy(6),
+    AutonomyPersistentError = "autonomy_persistent_error" => autonomy::Autonomy(7),
 }
 
 impl ScenarioId {
@@ -1196,7 +1205,7 @@ mod tests {
                 .materialize("run", scenario.canonical_seed())
                 .unwrap();
         }
-        assert_eq!(ids.len(), 157);
+        assert_eq!(ids.len(), 165);
     }
 
     #[test]

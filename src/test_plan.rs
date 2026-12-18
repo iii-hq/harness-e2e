@@ -787,7 +787,7 @@ mod tests {
     #[test]
     fn profile_samples_preserve_independent_execution_and_retry_boundaries() {
         let plan = embedded().unwrap();
-        assert_eq!(plan.suites.len(), 30);
+        assert_eq!(plan.suites.len(), 31);
         for (id, cases, runs) in [
             ("regression", 21, 231),
             ("null-canary", 15, 15),
@@ -1025,7 +1025,7 @@ mod tests {
     fn the_plan_digest_is_pinned() {
         assert_eq!(
             embedded().unwrap().digest().unwrap(),
-            "sha256:16bc7c51769ddc92c4c5869b8be455f7b9e42944463887566d23e2cfd752232d"
+            "sha256:29781e7fe6b4ee64f0da0d19ab1c54e6107d1b90d13621d95cab2a6f5fb811e1"
         );
     }
 
@@ -1803,6 +1803,7 @@ mod tests {
             id if id.as_str().starts_with("usage_") => usage_replay::tests::controls(id).await,
             id if id.as_str().starts_with("journey_") => journey::tests::controls(id).await,
             id if id.as_str().starts_with("world_") => world::tests::controls(id).await,
+            id if id.as_str().starts_with("autonomy_") => autonomy::tests::controls(id).await,
             _ => return None,
         })
     }

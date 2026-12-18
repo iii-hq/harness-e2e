@@ -61,6 +61,8 @@ enum Command {
     Invariance(InvarianceArgs),
     /// The Context Engineering Benchmark: context_engineering's eight metrics by model, beside the other context tests.
     Context(InvarianceArgs),
+    /// Selective autonomy: the autonomy_* runs read as the right call, unnecessary and missed escalation, premature abandonment, over-persistence and the risk-coverage curve.
+    Autonomy(InvarianceArgs),
     /// The Failure Discovery Engine: climb context_engineering's difficulty to a failure, reproduce it, minimize it and classify it.
     Discover(DiscoverArgs),
 }
@@ -361,6 +363,7 @@ async fn run_cli() -> Result<()> {
         Some(Command::Evaluator(args)) => evaluator(args),
         Some(Command::Invariance(args)) => invariance(args),
         Some(Command::Context(args)) => context_benchmark(args),
+        Some(Command::Autonomy(args)) => selective_autonomy(args),
         Some(Command::Discover(args)) => discover(args),
     }
 }
@@ -527,6 +530,20 @@ fn discover(args: DiscoverArgs) -> Result<()> {
         serde_json::to_vec_pretty(&discovery)?,
     )?;
     print!("{}", harness_e2e::discovery::text(&discovery));
+    Ok(())
+}
+
+fn selective_autonomy(args: InvarianceArgs) -> Result<()> {
+    let mut documents = Vec::new();
+    for path in &args.paths {
+        documents.extend(harness_e2e::intelligence::documents(path)?);
+    }
+    let reading = harness_e2e::selective_autonomy::read(&documents);
+    if args.json {
+        println!("{}", serde_json::to_string_pretty(&reading)?);
+    } else {
+        print!("{}", harness_e2e::selective_autonomy::text(&reading));
+    }
     Ok(())
 }
 

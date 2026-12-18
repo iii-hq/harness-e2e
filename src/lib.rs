@@ -32,6 +32,7 @@ pub mod result_contract;
 pub mod scenarios;
 pub mod schema;
 pub mod screenshot;
+pub mod selective_autonomy;
 pub mod subscription;
 pub mod suite;
 pub mod test_plan;
