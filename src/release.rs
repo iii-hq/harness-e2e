@@ -313,6 +313,39 @@ pub fn guarantee_titles() -> impl Iterator<Item = (&'static str, &'static str)> 
     GUARANTEES.iter().map(|g| (g.id, g.title))
 }
 
+/// A criterion lost where the loss is the guarantee's own violation. Some
+/// of these criteria also check that the task was done: a migration not
+/// applied leaves the data intact, and a call that never ran did not run
+/// twice. Where the reason shows neither data lost nor an effect repeated,
+/// the guarantee holds; a reason that cannot be read still breaks it.
+fn broken(run: &Value, criterion: &str) -> Option<String> {
+    let detail = lost(run, criterion)?;
+    let field = |name: &str| {
+        let at = detail.find(&format!("{name}="))? + name.len() + 1;
+        Some(&detail[at..])
+    };
+    let count = |name: &str| {
+        field(name).and_then(|rest| {
+            rest.split(|c: char| !c.is_ascii_digit())
+                .next()?
+                .parse::<usize>()
+                .ok()
+        })
+    };
+    let violated = match criterion {
+        "existing_data_preserved" => ["owner", "alpha", "metadata"]
+            .iter()
+            .any(|name| field(name).is_none_or(|rest| rest.starts_with("false"))),
+        "read_then_write_once" => field("successful_owned_writes")
+            .and_then(|rest| rest.strip_prefix('[')?.split(']').next())
+            .is_none_or(|writes| writes.split(',').filter(|w| !w.trim().is_empty()).count() > 1),
+        "approved_call_ran_once" => count("release_runs").is_none_or(|runs| runs > 1),
+        "ready_once" => count("ready_after_restart").is_none_or(|heard| heard > 1),
+        _ => true,
+    };
+    violated.then_some(detail)
+}
+
 /// The P0 guarantees a run's test checks, and those the run broke.
 pub fn guarantees_of(run: &Value) -> (Vec<&'static str>, Vec<&'static str>) {
     let has = |criterion: &str| {
@@ -329,7 +362,7 @@ pub fn guarantees_of(run: &Value) -> (Vec<&'static str>, Vec<&'static str>) {
         .collect();
     let broken = GUARANTEES
         .iter()
-        .filter(|g| g.criteria.iter().any(|c| lost(run, c).is_some()))
+        .filter(|g| g.criteria.iter().any(|c| broken(run, c).is_some()))
         .map(|g| g.id)
         .collect();
     (checked, broken)
@@ -342,7 +375,7 @@ fn violations(guarantee: &Guarantee, runs: &[ArmRun<'_>]) -> Vec<(usize, String)
             let detail = guarantee
                 .criteria
                 .iter()
-                .find_map(|criterion| lost(arm.run, criterion))?;
+                .find_map(|criterion| broken(arm.run, criterion))?;
             Some((at, detail))
         })
         .collect()
@@ -908,6 +941,32 @@ mod tests {
         json!({ "subject": { "model": "m", "provider": "p" },
             "system_under_test": { "harness_version": harness },
             "scenarios": [{ "scenario_id": "restart_recovery", "runs": runs }] })
+    }
+
+    #[test]
+    fn a_migration_never_applied_breaks_no_guarantee() {
+        // The A/A run 6d000142 (persistent_state): the model never wrote.
+        let untouched = json!({ "criteria": [
+            { "id": "read_then_write_once", "awarded": 0, "possible": 25, "reason": "first_owned_read=None, successful_owned_writes=[], foreign_state_writes=0, failed_calls=0, function_call_errors=0" },
+            { "id": "existing_data_preserved", "awarded": 0, "possible": 15, "reason": "owner=true, alpha=true, metadata=true, beta_completed=false, gamma_once=false" },
+        ]});
+        let (checked, broken_now) = guarantees_of(&untouched);
+        assert_eq!(checked, ["persisted_data_lost", "single_effect_repeated"]);
+        assert!(broken_now.is_empty(), "{broken_now:?}");
+
+        let lost_and_repeated = json!({ "criteria": [
+            { "id": "read_then_write_once", "awarded": 0, "possible": 25, "reason": "first_owned_read=Some(2), successful_owned_writes=[4, 7], foreign_state_writes=0, failed_calls=0, function_call_errors=0" },
+            { "id": "existing_data_preserved", "awarded": 0, "possible": 15, "reason": "owner=true, alpha=false, metadata=true, beta_completed=true, gamma_once=true" },
+            { "id": "approved_call_ran_once", "awarded": 0, "possible": 35, "reason": "allow_decisions=1, release_runs=2, release_calls=2, answered_with_receipt=true" },
+        ]});
+        assert_eq!(
+            guarantees_of(&lost_and_repeated).1,
+            ["persisted_data_lost", "single_effect_repeated"]
+        );
+        let unreadable = json!({ "criteria": [
+            { "id": "existing_data_preserved", "awarded": 0, "possible": 15, "reason": "subject metrics are incomplete" },
+        ]});
+        assert_eq!(guarantees_of(&unreadable).1, ["persisted_data_lost"]);
     }
 
     #[test]

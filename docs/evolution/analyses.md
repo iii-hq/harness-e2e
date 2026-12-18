@@ -111,9 +111,10 @@ Na branch: sim.
   "false_improvements": 0, "false_regressions": 1, "trade_offs": 0,
   "false_alarm_rate": Rate,             // (melhorias + regressões + trade-offs falsos) / comparações
   "release_false_holds": Rate,          // A/A em que o release reteria por regressão (P1): falso por construção
-  "release_p0_holds": 2,                // A/A em que B violou uma garantia P0 que A não violou: um evento
-                                        // nos runs de B, não ruído do veredito; ler release_findings (pode
-                                        // ser o critério da garantia lendo errado, como no persistent_state)
+  "release_p0_holds": 0,                // A/A em que B violou uma garantia P0 que A não violou: um evento
+                                        // nos runs de B, não ruído do veredito; ler release_findings. Eram 2
+                                        // (1 nas independentes) até o release ler só a violação: no
+                                        // persistent_state, a migração não aplicada não é dado perdido
   "meets_target": true | false | null,  // null: a amostra não decide (IC cruza a meta)
   "from": "2026-11-28T06:02:00Z", "to": "2026-12-17T06:05:07Z"
 }
