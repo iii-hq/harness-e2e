@@ -3374,6 +3374,7 @@
         "structured_output",
         "ask_handshake",
         "long_transcript_tail",
+        "context_engineering",
         "subtree_deletion",
         "session_continuity",
         "steer_and_stop",
