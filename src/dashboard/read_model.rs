@@ -2607,7 +2607,10 @@ mod tests {
         assert_eq!(current.observations[0].execution_id, "local-current");
         assert_eq!(current.series[0].execution_count, 1);
         let row = model
-            .tests_list(TestsListRequest::default())
+            .tests_list(TestsListRequest {
+                query: Some("direct_answer".into()),
+                ..TestsListRequest::default()
+            })
             .unwrap()
             .rows
             .into_iter()
@@ -2671,7 +2674,10 @@ mod tests {
         .unwrap();
         let row = |model: &DashboardReadModel| {
             model
-                .tests_list(TestsListRequest::default())
+                .tests_list(TestsListRequest {
+                    query: Some("direct_answer".into()),
+                    ..TestsListRequest::default()
+                })
                 .unwrap()
                 .rows
                 .into_iter()
