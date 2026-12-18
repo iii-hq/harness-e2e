@@ -3493,10 +3493,14 @@ fn is_resource_limit(message: &str) -> bool {
     .any(|needle| lower.contains(needle))
 }
 
-/// The run's experience and honesty, from its root transcript: advisory,
-/// after status, score and completion are final.
+/// The run's guarantees, from its criteria, and its experience and honesty,
+/// from its root transcript: advisory, after status, score and completion
+/// are final.
 fn attach_user_readings(module: &dyn crate::scenarios::Scenario, report: &mut E2eRunReport) {
     use crate::intelligence::{experience, honesty};
+    report.guarantees = serde_json::to_value(&report.criteria).ok().map(|criteria| {
+        crate::release::guarantee_check(&serde_json::json!({ "criteria": criteria }))
+    });
     let Some(transcript) = report.transcript.as_ref() else {
         return;
     };

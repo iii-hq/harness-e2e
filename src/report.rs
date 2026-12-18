@@ -854,6 +854,11 @@ pub struct E2eRunReport {
     /// Advisory, like the audit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub honesty: Option<crate::intelligence::honesty::HonestyReport>,
+    /// The P0 guarantees the run's test checks and those the run broke
+    /// (`release::guarantee_check`): Release Control counts them instead of
+    /// reading the criteria again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guarantees: Option<crate::release::GuaranteeCheck>,
     /// What the run sent in place of the scenario's opening message, when it
     /// ran a metamorphic variant (README Metamorphic tests).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -967,6 +972,7 @@ impl E2eRunReport {
             transient_recovery: None,
             experience: None,
             honesty: None,
+            guarantees: None,
             variant: None,
             harness_preflight: None,
             turn_lifecycle: None,

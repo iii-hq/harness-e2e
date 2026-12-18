@@ -590,6 +590,26 @@
       },
       "additionalProperties": false
     },
+    "BrokenGuarantee": {
+      "type": "object",
+      "required": [
+        "detail",
+        "id",
+        "title"
+      ],
+      "properties": {
+        "detail": {
+          "description": "The criterion that showed it and its reason.",
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      }
+    },
     "Capability": {
       "description": "What a scenario needs from the engine, the runner host or a fixture to run. The closed list keeps the catalog honest: a new need is a new variant, and every id is spelled once.",
       "type": "string",
@@ -1047,6 +1067,17 @@
           "items": {
             "$ref": "#/definitions/FailureRecord"
           }
+        },
+        "guarantees": {
+          "description": "The P0 guarantees the run's test checks and those the run broke (`release::guarantee_check`): Release Control counts them instead of reading the criteria again.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/GuaranteeCheck"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "harness_preflight": {
           "description": "The Harness configuration and routing the run started from.",
@@ -1859,6 +1890,28 @@
               "$ref": "#/definitions/RunStatus"
             }
           ]
+        }
+      }
+    },
+    "GuaranteeCheck": {
+      "description": "The P0 guarantees one run's test checks, and those the run broke.",
+      "type": "object",
+      "required": [
+        "broken",
+        "checked"
+      ],
+      "properties": {
+        "broken": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/BrokenGuarantee"
+          }
+        },
+        "checked": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       }
     },

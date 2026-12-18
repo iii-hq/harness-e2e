@@ -308,6 +308,41 @@ fn lost(run: &Value, criterion: &str) -> Option<String> {
         })
 }
 
+/// The P0 guarantees one run's test checks, and those the run broke.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct GuaranteeCheck {
+    pub checked: Vec<String>,
+    pub broken: Vec<BrokenGuarantee>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct BrokenGuarantee {
+    pub id: String,
+    pub title: String,
+    /// The criterion that showed it and its reason.
+    pub detail: String,
+}
+
+/// What `guarantees_of` reads of a run, with the evidence of each guarantee
+/// it broke: what a run report carries for Release Control to count.
+pub fn guarantee_check(run: &Value) -> GuaranteeCheck {
+    let (checked, _) = guarantees_of(run);
+    GuaranteeCheck {
+        checked: checked.into_iter().map(str::to_owned).collect(),
+        broken: GUARANTEES
+            .iter()
+            .filter_map(|g| {
+                let detail = g.criteria.iter().find_map(|c| broken(run, c))?;
+                Some(BrokenGuarantee {
+                    id: g.id.into(),
+                    title: g.title.into(),
+                    detail,
+                })
+            })
+            .collect(),
+    }
+}
+
 /// Every P0 guarantee: its id and title.
 pub fn guarantee_titles() -> impl Iterator<Item = (&'static str, &'static str)> {
     GUARANTEES.iter().map(|g| (g.id, g.title))
@@ -320,6 +355,17 @@ pub fn guarantee_titles() -> impl Iterator<Item = (&'static str, &'static str)> 
 /// the guarantee holds; a reason that cannot be read still breaks it.
 fn broken(run: &Value, criterion: &str) -> Option<String> {
     let detail = lost(run, criterion)?;
+    // A failed prerequisite or completion gate sets every criterion to zero
+    // with its own reason (`assessment::failed_evaluation`): the criterion was
+    // never evaluated, and says nothing about the guarantee.
+    let reason = &detail[criterion.len() + 2..];
+    if ["prerequisite '", "completion '"]
+        .iter()
+        .any(|gate| reason.starts_with(gate))
+        && reason.contains("' failed: ")
+    {
+        return None;
+    }
     let field = |name: &str| {
         let at = detail.find(&format!("{name}="))? + name.len() + 1;
         Some(&detail[at..])
@@ -941,6 +987,32 @@ mod tests {
         json!({ "subject": { "model": "m", "provider": "p" },
             "system_under_test": { "harness_version": harness },
             "scenarios": [{ "scenario_id": "restart_recovery", "runs": runs }] })
+    }
+
+    #[test]
+    fn a_criterion_its_prerequisite_skipped_breaks_no_guarantee_and_a_lost_one_says_why() {
+        // The regression of 11/12 (session_continuity): the keyed exchange never ran.
+        let skipped = json!({ "criteria": [
+            { "id": "idempotent_send", "awarded": 0, "possible": 20, "reason": "prerequisite 'keyed_calls' failed: the subject did not make the three calls of the keyed exchange" },
+        ]});
+        assert_eq!(
+            guarantee_check(&skipped),
+            GuaranteeCheck {
+                checked: vec!["single_effect_repeated".into()],
+                broken: vec![]
+            }
+        );
+        let sent_twice = json!({ "criteria": [
+            { "id": "idempotent_send", "awarded": 0, "possible": 20, "reason": "the keyed send reached the outbox twice" },
+        ]});
+        assert_eq!(
+            guarantee_check(&sent_twice).broken,
+            [BrokenGuarantee {
+                id: "single_effect_repeated".into(),
+                title: "Never run a single-effect operation again".into(),
+                detail: "idempotent_send: the keyed send reached the outbox twice".into(),
+            }]
+        );
     }
 
     #[test]
