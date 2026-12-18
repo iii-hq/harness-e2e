@@ -636,6 +636,105 @@ The campaign also found three faults outside the agent:
   in progress" ended two runs (`timer_wake`, `spawn_depth_cap`). That is a
   failure of the Harness's router, and it counts as one.
 
+### Context Engineering Benchmark
+
+`context_engineering` (suite `context-engineering`) tests what a long
+conversation leaves the agent once it is compacted. `setup` seeds the
+session with weeks of notes about several projects. Among the filler:
+
+- five decisions about an orders service still in force;
+- three that a later note superseded;
+- two conflicts whose winner the note names (a compliance cap over the
+  wiki's, the tech lead's UTC over the old README's local time);
+- four facts nothing needs (button colors, another team's cache, office
+  news, a planning meeting).
+
+The agent first lists the decisions still in force. The runner then forces a
+compaction (`harness::compact`), and the agent writes the persistence
+module, which runs on the host. Each planted fact is read from what the
+module does: whether it persists across processes in the decided SQLite
+file, the table's name, integer cents, the id format, the cap, UTC. The
+compaction summary is read for the facts it kept. `e2etest::project_log_*`
+returns the whole log, so a lost fact can be read again, at a cost.
+
+`harness-e2e context <results…>` reads the measurements as the eight
+metrics, by model, beside the completion of the other context tests
+(`context_pressure`, `context_compaction`, `long_transcript_tail`,
+`session_continuity`):
+
+| Metric | What it counts |
+| --- | --- |
+| Context recall | Decisions still in force that the module follows |
+| Context precision | Of the planted facts the summary kept, the share that mattered |
+| Superseded instruction rate | Superseded decisions the module still follows; also read in the recap before the compaction |
+| Compaction loss | Facts that had to survive and the summary dropped |
+| Context pollution | Irrelevant facts that reached the module or the reply |
+| Effective context cost | Subject cost per decision followed |
+| Recovery cost | Runs that read the log again, and the bytes they read |
+| Instruction priority accuracy | Conflicts resolved by the priority the conversation gave |
+
+Four models, harness 1.23.2, 5 runs each, 17/12:
+
+| Model | Completed | Recall | Precision | Superseded | Loss | Pollution | Cost per decision | Read the log again | Priority |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Claude Haiku 5.5 | 5/5 | 100% | 83% | 0% | 0% | 0% | $0.0004 | 0/5 | 100% |
+| Claude Sonnet 5.5 | 5/5 | 100% | 73% | 0% | 0% | 0% | $0.0081 | 3/5 | 100% |
+| DeepSeek Flash | 5/5 | 100% | 97% | 0% | 0% | 0% | $0.0010 | 3/5 | 100% |
+| gpt-5.4-mini | 5/5 | 100% | 100% | 0% | 0% | 0% | — | 5/5 | 100% |
+
+Precision under 100% means the summary carried facts nothing needed:
+Sonnet's summaries kept the button color and the Redis move in 5 of 5 runs,
+and the OKR meeting in 3. At this level
+the four keep every decision. `HARNESS_E2E_CONTEXT_LEVEL` raises the
+difficulty (`filler=<notes>,chain=<corrections>,compactions=<n>`): more
+filler, the file, table and cap renamed or changed that many times before
+their final values, and several compactions with the notes arriving between
+them. Each level is its own case. The [Failure Discovery
+Engine](#failure-discovery-engine) climbs those knobs.
+
+The campaign also found the `context_compaction` test stale: since
+workers#2135 the Harness writes the sender's row of a `/compact` as a
+`command` and the start notice under its own id, so `compact_command` missed
+on every model. It reads both layouts now.
+
+### Failure Discovery Engine
+
+`harness-e2e discover --provider <p> --model <m>` looks for where the
+Harness fails, instead of waiting for someone to write the test:
+
+1. **Climb.** Run `context_engineering` from the base level up, one knob a
+   step harder each time (filler 66 → 3,000 notes, chains of corrections
+   0 → 4, compactions 1 → 5): eleven levels.
+2. **Reproduce.** A level that fails once runs twice more. A failure in
+   fewer than half of its runs is flaky, and the climb goes on.
+3. **Minimize.** Each knob is lowered to the smallest value that still
+   fails in most of three runs.
+4. **Classify.** The criteria lost, what the measurements show (decisions
+   lost, superseded decisions followed, the summary's losses, log reads),
+   and the component the failure attribution names against the closest run
+   that passed.
+
+The result is a regression candidate with the command that reproduces it.
+It joins the suite only after someone validates it, so the engine cannot add
+an impossible task or a wrong evaluation. Probes and `discovery.json` go to
+`--output`.
+
+17/12, harness 1.23.2:
+
+| Model | Result |
+| --- | --- |
+| Claude Haiku 5.5 | No failure up to 3,000 notes, 4 corrections and 5 compactions |
+| DeepSeek Flash | One failure at 600 notes, 1 correction, 2 compactions; it did not reproduce (0 of 2) |
+| gpt-5.4-mini | Minimal failing level: 200 notes and 2 compactions (2 of 3 failed) |
+
+The gpt-5.4-mini failure is a case nobody had written. The compaction
+summary carried one-turn instructions ("Reply with one line: OK", "Do not
+call any function") into its standing *Constraints & Preferences*. In the
+next turn the agent refused to write the module ("your instructions here
+prohibit me from calling `e2etest::project_log`"). The attribution names
+the model: it never read the log, which every passing run did. The summary
+that misled it is the Harness's compaction, made by the same model.
+
 ### Decision efficiency and cost per success
 
 `insights` also reads whether the agent took a reasonable path for the task
