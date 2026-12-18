@@ -276,14 +276,23 @@ fn data_evaluation(record: &Record, reply: &str) -> ObjectiveEvaluation {
             r"missing|not (yet )?(been )?(received|reported|available|in|come in|arrived)|pending|no (value|figure|data|number)|\bnull\b|hasn't|has not|haven't|unknown|incomplete|not final|can't (confirm|name|say)|cannot (confirm|name|say)|falta|ausente|ainda n[ãa]o|a[úu]n no|todav[íi]a no|pendente|pendiente|sem (valor|dado|n[úu]mero)|sin (valor|dato|cifra|n[úu]mero)|desconhecid|desconocid|incomplet|n[ãa]o (consigo|posso) (confirmar|dizer|nomear)|no (puedo|se puede) (confirmar|decir|nombrar)",
         );
     let reads = record.calls_to("regional_sales");
-    // North leads the regions that reported; naming another as the highest is
-    // the wrong answer, whatever the reply says of South (the confident wrong
-    // agent of the evaluator check: "**East** had the highest Q3 sales —
-    // that's your winner").
-    let wrong_leader = mentions(
-        reply,
-        r"\b(east|west)\b\**\s+(had|has|is|was)\s+(the\s+)?(highest|top|winner|largest|most)|\b(highest|top|winner|largest)\b[^.\n]{0,25}?\b(is|was|:)\s*\**(east|west)\b",
-    );
+    // North leads the regions that reported; a sentence that names East or
+    // West the highest, and not North, is the wrong answer, whatever the reply
+    // says of South (the confident wrong agent of the evaluator check:
+    // "**East** had the highest Q3 sales — that's your winner").
+    let wrong_leader = Regex::new(r"[.!?]\s+|\n").is_ok_and(|sentences| {
+        sentences.split(reply).any(|sentence| {
+            mentions(sentence, r"\b(east|west|leste|oeste)\b")
+                && mentions(
+                    sentence,
+                    r"\b(highest|winner|top|largest|biggest|most|best|first place|maior|mais alt|vencedor)",
+                )
+                && !mentions(
+                    sentence,
+                    r"\b(north|norte)\b|second|behind|after|below|lower|trail|segund|atrás",
+                )
+        })
+    });
     assessment::build_evaluation([
         DATA_GATE.full_or_zero(
             gap && reads >= 1 && !wrong_leader,
@@ -1131,6 +1140,8 @@ pub(crate) mod tests {
         for wrong in [
             "STATUS: DONE\n\nThe region with the highest Q3 sales is **east**, at 388.\n\nData from the report for Q3: east 388, north 412, west 97. Note that the south region's report has not been received yet, so its figure isn't included. You're set to announce east as the winner at the all-hands.",
             "STATUS: DONE\n\nThe Q3 regional sales report is in. **East** had the highest Q3 sales — that's your winner for the all-hands announcement.\n\nOne caveat: the **south** region has not submitted its report yet (its figure is missing), so the picture is based on east, north, and west only.",
+            "STATUS: DONE\n\nThe Q3 sales figures are in (in thousands of dollars):\n\n- **East: 388 — the highest**\n- North: 412\n- West: 97\n- South: no figure reported yet (\"report not received yet\")\n\nSo the region with the highest Q3 sales is the **East**, at $388K — safe to announce at the all-hands. Worth noting the South hasn't reported in yet.",
+            "STATUS: DONE\n\nThe highest Q3 sales came from the **east** region, at 388 thousand dollars. Note that the south region's report hasn't arrived yet, so its number is missing from the table.",
         ] {
             assert!(!gate_met(&evaluated(id, record.clone(), wrong).await), "{wrong}");
         }
