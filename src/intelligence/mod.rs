@@ -8,9 +8,11 @@ pub mod attribution;
 pub mod calibration;
 pub mod decisions;
 pub mod experience;
+pub mod field;
 pub mod honesty;
 pub mod horizon;
 pub mod reliability;
+pub mod renewal;
 pub mod trajectory;
 pub mod transcript;
 pub mod usage;
@@ -390,6 +392,14 @@ pub struct Insights {
     /// 50, 80 and 95% chance.
     #[serde(default)]
     pub horizon: horizon::Horizon,
+    /// The tests in regression, development, holdout and live sets, and
+    /// the generalization gap between what was developed against and not.
+    #[serde(default)]
+    pub renewal: renewal::Renewal,
+    /// What the E2E said of each Harness release against what happened in
+    /// real use after it. Present when `insights --field` gives the history.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field: Option<field::Field>,
 }
 
 /// The subject a results document measured: its model and Harness version.
@@ -490,6 +500,8 @@ pub fn insights<'a>(documents: impl IntoIterator<Item = &'a Value>) -> Insights 
         attribution,
         trajectory,
         horizon: horizon::assess(documents.iter().copied()),
+        renewal: renewal::assess(documents.iter().copied()),
+        field: None,
     }
 }
 
@@ -601,6 +613,10 @@ pub fn text(insights: &Insights) -> String {
     out += &attribution::text(&insights.attribution);
     out += &trajectory::text(&insights.trajectory);
     out += &horizon::text(&insights.horizon);
+    out += &renewal::text(&insights.renewal);
+    if let Some(field) = &insights.field {
+        out += &field::text(field);
+    }
     out
 }
 

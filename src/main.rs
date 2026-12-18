@@ -214,6 +214,9 @@ struct InsightsArgs {
     /// Failures of known component, a JSON object of attempt id to product, model, provider, infrastructure, evaluator or undetermined, to validate the attribution against (with the runs of agents of known poor quality, which are the model's).
     #[arg(long)]
     attribution_truth: Vec<PathBuf>,
+    /// The history of Harness releases with what happened in real use after each (scripts/field_history.py), to read the E2E against.
+    #[arg(long)]
+    field: Option<PathBuf>,
 }
 
 #[derive(Debug, Args)]
@@ -416,6 +419,13 @@ fn insights(args: InsightsArgs) -> Result<()> {
     insights.calibration = Some(harness_e2e::intelligence::calibration::assess(
         &documents, &rule,
     ));
+    if let Some(path) = &args.field {
+        let history = serde_json::from_slice(&std::fs::read(path)?)
+            .with_context(|| format!("reading {}", path.display()))?;
+        insights.field = Some(harness_e2e::intelligence::field::assess(
+            &documents, &history, &rule,
+        ));
+    }
     let mut truth = harness_e2e::intelligence::attribution::known_from_agents(&documents);
     let mut sources = if truth.is_empty() {
         Vec::new()

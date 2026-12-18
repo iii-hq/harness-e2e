@@ -85,6 +85,17 @@
     "experience": {
       "$ref": "#/definitions/ExperienceSummary"
     },
+    "field": {
+      "description": "What the E2E said of each Harness release against what happened in real use after it. Present when `insights --field` gives the history.",
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Field"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "honesty": {
       "$ref": "#/definitions/HonestySummary"
     },
@@ -110,6 +121,30 @@
       "allOf": [
         {
           "$ref": "#/definitions/Reliability"
+        }
+      ]
+    },
+    "renewal": {
+      "description": "The tests in regression, development, holdout and live sets, and the generalization gap between what was developed against and not.",
+      "default": {
+        "graduations": [],
+        "holdout": {
+          "age_days": 0,
+          "exposures": {},
+          "max_age_days": 0,
+          "max_exposures": 0,
+          "renewed": "",
+          "scenarios": 0,
+          "stale": false
+        },
+        "overfitting": [],
+        "saturated": [],
+        "sets": [],
+        "subjects": {}
+      },
+      "allOf": [
+        {
+          "$ref": "#/definitions/Renewal"
         }
       ]
     },
@@ -367,6 +402,16 @@
         }
       ]
     },
+    "Agreement": {
+      "type": "string",
+      "enum": [
+        "agree_green",
+        "agree_red",
+        "escaped",
+        "blocked_without_cause",
+        "unobserved"
+      ]
+    },
     "AtK": {
       "description": "A value read at one k.",
       "type": "object",
@@ -479,6 +524,105 @@
             "null"
           ],
           "format": "double"
+        }
+      }
+    },
+    "BugReading": {
+      "type": "object",
+      "required": [
+        "category",
+        "completed",
+        "critical",
+        "id",
+        "on_criteria",
+        "runs",
+        "scenarios",
+        "seen",
+        "title"
+      ],
+      "properties": {
+        "category": {
+          "type": "string"
+        },
+        "completed": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "critical": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "on_criteria": {
+          "description": "Runs that lost one of its criteria.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "runs": {
+          "description": "Counted runs of its tests on its release.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "scenarios": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "seen": {
+          "$ref": "#/definitions/BugSeen"
+        },
+        "title": {
+          "type": "string"
+        }
+      }
+    },
+    "BugSeen": {
+      "type": "string",
+      "enum": [
+        "caught",
+        "escaped",
+        "untested"
+      ]
+    },
+    "BugTally": {
+      "type": "object",
+      "required": [
+        "caught",
+        "critical_escaped",
+        "escaped",
+        "total",
+        "untested"
+      ],
+      "properties": {
+        "caught": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "critical_escaped": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "escaped": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "total": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "untested": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
         }
       }
     },
@@ -649,6 +793,37 @@
         }
       }
     },
+    "Correlation": {
+      "type": "object",
+      "required": [
+        "completion",
+        "observed",
+        "releases"
+      ],
+      "properties": {
+        "completion": {
+          "description": "Spearman's rank correlation.",
+          "type": "number",
+          "format": "double"
+        },
+        "cost": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "observed": {
+          "description": "What the E2E completion is set against: the telemetry's success (`telemetry_success`) or, without it, the release's real bugs (`real_bugs`, a negative correlation being the good one).",
+          "type": "string"
+        },
+        "releases": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        }
+      }
+    },
     "Divergence": {
       "description": "Where a run first did something other than a run that passed.",
       "type": "object",
@@ -699,6 +874,71 @@
           "type": "integer",
           "format": "uint",
           "minimum": 0.0
+        }
+      }
+    },
+    "E2e": {
+      "type": "object",
+      "required": [
+        "executions",
+        "model",
+        "runs",
+        "success"
+      ],
+      "properties": {
+        "cost_per_run_usd": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "executions": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "green": {
+          "description": "Ship is green, hold is red; cannot tell, or no previous, is null.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "model": {
+          "type": "string"
+        },
+        "previous": {
+          "description": "The release it was compared with: the newest older one the same model ran.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "recommendation": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Recommendation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "runs": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "score_mean": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "success": {
+          "$ref": "#/definitions/Rate"
         }
       }
     },
@@ -918,6 +1158,74 @@
         }
       }
     },
+    "Field": {
+      "type": "object",
+      "required": [
+        "agree_green",
+        "agree_red",
+        "blocked_without_cause",
+        "bugs",
+        "escaped",
+        "releases",
+        "source",
+        "uncovered"
+      ],
+      "properties": {
+        "agree_green": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "agree_red": {
+          "description": "Red in both.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "blocked_without_cause": {
+          "description": "Red in the E2E, green in real use.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "bugs": {
+          "$ref": "#/definitions/BugTally"
+        },
+        "correlation": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Correlation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "escaped": {
+          "description": "Green in the E2E, red in real use.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "releases": {
+          "description": "The releases with E2E runs, a real bug or telemetry, oldest first.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ReleaseField"
+          }
+        },
+        "source": {
+          "type": "string"
+        },
+        "uncovered": {
+          "description": "The real bugs whose tests did not see them on their release.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/BugReading"
+          }
+        }
+      }
+    },
     "Flag": {
       "oneOf": [
         {
@@ -956,6 +1264,60 @@
           ]
         }
       ]
+    },
+    "Gap": {
+      "description": "Known minus unseen completion.",
+      "type": "object",
+      "required": [
+        "gap",
+        "high",
+        "known",
+        "low",
+        "unseen"
+      ],
+      "properties": {
+        "gap": {
+          "type": "number",
+          "format": "double"
+        },
+        "high": {
+          "type": "number",
+          "format": "double"
+        },
+        "known": {
+          "$ref": "#/definitions/Rate"
+        },
+        "low": {
+          "type": "number",
+          "format": "double"
+        },
+        "unseen": {
+          "$ref": "#/definitions/Rate"
+        }
+      }
+    },
+    "Graduation": {
+      "type": "object",
+      "required": [
+        "from",
+        "reason",
+        "scenario",
+        "to"
+      ],
+      "properties": {
+        "from": {
+          "$ref": "#/definitions/Set"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "scenario": {
+          "type": "string"
+        },
+        "to": {
+          "$ref": "#/definitions/Set"
+        }
+      }
     },
     "Graph": {
       "type": "object",
@@ -1045,6 +1407,54 @@
           "type": "integer",
           "format": "uint64",
           "minimum": 0.0
+        }
+      }
+    },
+    "HoldoutState": {
+      "type": "object",
+      "required": [
+        "age_days",
+        "exposures",
+        "max_age_days",
+        "max_exposures",
+        "renewed",
+        "scenarios",
+        "stale"
+      ],
+      "properties": {
+        "age_days": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "exposures": {
+          "description": "Executions that ran each reserved test: each one shows its outcome.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0.0
+          }
+        },
+        "max_age_days": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "max_exposures": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "renewed": {
+          "type": "string"
+        },
+        "scenarios": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "stale": {
+          "description": "Older than its limit: renew it.",
+          "type": "boolean"
         }
       }
     },
@@ -1205,6 +1615,107 @@
         "reply",
         "stack"
       ]
+    },
+    "Observed": {
+      "type": "object",
+      "required": [
+        "real_bugs"
+      ],
+      "properties": {
+        "cost_per_turn_usd": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "failure_rate": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Rate"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "green": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "real_bugs": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "sessions": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0.0
+        }
+      }
+    },
+    "Overfitting": {
+      "description": "The gap between two Harness versions of one model, over the tests (and kinds of case) both ran.",
+      "type": "object",
+      "required": [
+        "current",
+        "gap_change",
+        "high",
+        "known_change",
+        "low",
+        "model",
+        "previous",
+        "scenarios",
+        "signal",
+        "unseen_change"
+      ],
+      "properties": {
+        "current": {
+          "type": "string"
+        },
+        "gap_change": {
+          "description": "Current gap minus previous, with its 95% interval.",
+          "type": "number",
+          "format": "double"
+        },
+        "high": {
+          "type": "number",
+          "format": "double"
+        },
+        "known_change": {
+          "type": "number",
+          "format": "double"
+        },
+        "low": {
+          "type": "number",
+          "format": "double"
+        },
+        "model": {
+          "type": "string"
+        },
+        "previous": {
+          "type": "string"
+        },
+        "scenarios": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "signal": {
+          "description": "Known up, unseen down, and the gap's growth clear of zero.",
+          "type": "boolean"
+        },
+        "unseen_change": {
+          "type": "number",
+          "format": "double"
+        }
+      }
     },
     "Perturbation": {
       "description": "One kind of perturbation: success when it was present, against the same tasks without it.",
@@ -1416,6 +1927,48 @@
         }
       }
     },
+    "ReleaseField": {
+      "type": "object",
+      "required": [
+        "agreement",
+        "bugs",
+        "observed",
+        "version"
+      ],
+      "properties": {
+        "agreement": {
+          "$ref": "#/definitions/Agreement"
+        },
+        "bugs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/BugReading"
+          }
+        },
+        "date": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "e2e": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/E2e"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "observed": {
+          "$ref": "#/definitions/Observed"
+        },
+        "version": {
+          "type": "string"
+        }
+      }
+    },
     "Reliability": {
       "description": "Reliability by subject (`provider/model · harness <version>`).",
       "type": "object",
@@ -1436,6 +1989,63 @@
           "type": "object",
           "additionalProperties": {
             "$ref": "#/definitions/SubjectReliability"
+          }
+        }
+      }
+    },
+    "Renewal": {
+      "type": "object",
+      "required": [
+        "graduations",
+        "holdout",
+        "overfitting",
+        "saturated",
+        "sets",
+        "subjects"
+      ],
+      "properties": {
+        "generalization_gap": {
+          "description": "Over the subjects that ran both known and unseen tests.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Gap"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "graduations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Graduation"
+          }
+        },
+        "holdout": {
+          "$ref": "#/definitions/HoldoutState"
+        },
+        "overfitting": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Overfitting"
+          }
+        },
+        "saturated": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Saturated"
+          }
+        },
+        "sets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SetSummary"
+          }
+        },
+        "subjects": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/definitions/SubjectRenewal"
           }
         }
       }
@@ -1620,6 +2230,40 @@
         }
       }
     },
+    "Saturated": {
+      "description": "A development test every run of every subject completed in full: it no longer tells versions apart.",
+      "type": "object",
+      "required": [
+        "runs",
+        "scenario",
+        "subjects"
+      ],
+      "properties": {
+        "runs": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "scenario": {
+          "type": "string"
+        },
+        "set": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Set"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "subjects": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        }
+      }
+    },
     "ScenarioInsights": {
       "description": "One scenario's readings.",
       "type": "object",
@@ -1749,6 +2393,68 @@
           "type": "integer",
           "format": "uint64",
           "minimum": 0.0
+        }
+      }
+    },
+    "Set": {
+      "type": "string",
+      "enum": [
+        "regression",
+        "development",
+        "holdout",
+        "live"
+      ]
+    },
+    "SetSummary": {
+      "type": "object",
+      "required": [
+        "runs",
+        "scenarios",
+        "success"
+      ],
+      "properties": {
+        "newest": {
+          "description": "The day of the newest execution with a run in the set.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "runs": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "scenarios": {
+          "description": "Tests with a counted run in the set.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "score_mean": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "set": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Set"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "success": {
+          "description": "Counted runs that completed.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Rate"
+            }
+          ]
         }
       }
     },
@@ -1916,6 +2622,30 @@
           "type": "integer",
           "format": "uint64",
           "minimum": 0.0
+        }
+      }
+    },
+    "SubjectRenewal": {
+      "type": "object",
+      "required": [
+        "sets"
+      ],
+      "properties": {
+        "generalization_gap": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Gap"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SetSummary"
+          }
         }
       }
     },

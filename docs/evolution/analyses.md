@@ -336,35 +336,98 @@ nele ainda chega ao nível: o horizonte é pelo menos isso.
 
 ## 6. `renewal`: renovação contínua
 
+`config/benchmark-sets.json` define os conjuntos. Cada run contado cai em um:
+
+- **holdout**: o teste está reservado no arquivo (oito testes que nenhuma
+  suíte roda, então nenhuma mudança do Harness foi ajustada contra eles) ou o
+  caso veio de uma semente rotativa (`--rotating-seed`), uma instância que
+  ninguém viu durante o desenvolvimento;
+- **live**: uma suíte live roda o teste (`usage-regressions`: problemas achados
+  em sessões reais);
+- **regression**: uma suíte de regressão roda o teste (`regression`,
+  `regression-x11`, `pr`, `after-release`);
+- **development**: o resto.
+
+Um teste de `src/intelligence/renewal.rs` falha se uma suíte passar a rodar
+um teste reservado: ele vira development, e outro entra no lugar.
+
+O generalization gap é conhecido (regression + development) menos inédito
+(holdout), em conclusão, com IC de Newcombe. O nível mistura dificuldade com
+overfitting. A mudança entre duas versões do Harness do mesmo modelo, nos
+testes (e tipos de caso) que as duas rodaram, separa os dois: conhecido sobe,
+inédito cai e o aumento do gap fica acima de zero no IC (MOVER) é o sinal de
+ajuste ao benchmark.
+
 ```jsonc
 "renewal": {
   "sets": [{"set": "regression" | "development" | "holdout" | "live",
-            "scenarios": 21, "runs": 231, "success": Rate, "score_mean": 95.1,
-            "newest": "2026-12-17", "freshness_days": 0}],
+            "scenarios": 22, "runs": 5038, "success": Rate, "score_mean": 95.1,
+            "newest": "2026-12-17"}],              // dia da execução mais nova com run no conjunto
   "generalization_gap": {"known": Rate, "unseen": Rate,
-                         "gap": 0.18, "low": 0.1, "high": 0.25} | null,  // known − unseen, IC de Newcombe
-  "subjects": {"...": {"sets": [...], "generalization_gap": {...}}},
-  "overfitting": {"previous": "...", "current": "...",
-                  "known_change": 0.03, "unseen_change": -0.05, "signal": true} | null,
-  "graduations": [{"scenario": "...", "from": "live", "to": "regression", "reason": "..."}]
+                         "gap": -0.014, "low": -0.067, "high": 0.076} | null,
+                                        // só os sujeitos que rodaram os dois lados
+  "subjects": {"deepseek/deepseek-flash · harness 1.23.2": {"sets": [...], "generalization_gap": {...} | null}},
+  "overfitting": [{"model": "deepseek/deepseek-flash", "previous": "1.22.0", "current": "1.23.2",
+                   "scenarios": 23,                // testes × tipo de caso em comum
+                   "known_change": 0.03, "unseen_change": -0.05,
+                   "gap_change": 0.08, "low": 0.01, "high": 0.15,
+                   "signal": true}],               // o par de versões mais novo de cada modelo
+  "holdout": {"renewed": "2026-12-17", "age_days": 1, "max_age_days": 90, "max_exposures": 10,
+              "scenarios": 8, "exposures": {"insert_record": 1},   // execuções que rodaram cada reservado
+              "stale": false},                     // mais velho que o limite: renovar
+  "graduations": [{"scenario": "...", "from": "holdout", "to": "development",
+                   "reason": "read in 10 executions: ..."}],
+                                        // holdout → development: lido em max_exposures execuções;
+                                        // live → regression: 5+ runs, todos concluídos, em 2+ versões
+  "saturated": [{"scenario": "...", "set": "development", "runs": 240, "subjects": 9}]
+                                        // development com 30+ runs de 2+ sujeitos, todos com 100: não mede
+                                        // mais melhora (uma regressão existe para passar, então fica de fora)
 }
 ```
 
 ## 7. `field`: verde × uso real depois de cada release
 
+`scripts/field_history.py <checkout de iii-hq/workers> <saída>` lista cada
+release do Harness (as tags `harness/v*`, com data e próxima release) e os
+bugs reais que ela certamente teve: os de `config/lab/historical-regressions.json`
+cuja correção saiu na release seguinte. `--observed <arquivo>` acrescenta a
+telemetria do produto por versão, exportada do PostHog:
+`{"1.23.1": {"sessions": n, "turns": n, "failed_turns": n, "cost_usd": x}}`.
+`insights --field <saída>` lê os E2E contra esse histórico:
+
+- **E2E da release**: a recomendação de release (`release::assess`) contra a
+  release anterior que o mesmo modelo rodou; ship é verde, hold é vermelho,
+  cannot tell fica nulo;
+- **cada bug** na sua release: `caught` se um run dos seus testes perdeu um
+  dos seus critérios (qualquer falha, quando ele não nomeia nenhum),
+  `escaped` se os testes rodaram e nenhum perdeu, `untested` se não rodaram
+  nessa release;
+- **observado vermelho**: a release teve um bug real, ou a taxa de falha da
+  telemetria subiu acima do IC da release anterior. **Verde** só com
+  telemetria e sem nenhum dos dois. Sem telemetria, uma release sem bug
+  registrado é `unobserved`, nunca verde.
+
 ```jsonc
-"field": {
-  "releases": [{
-    "version": "1.23.1",
-    "e2e": {"executions": 1, "runs": 231, "success": Rate, "score_mean": 94.0, "green": true},
-    "observed": {"sessions": 1200, "turns": 9000, "failure_rate": Rate,
-                 "cost_per_turn_usd": 0.004, "green": true} | null,
+"field": {                              // presente com insights --field
+  "source": "iii-hq/workers harness tags and config/lab/historical-regressions.json",
+  "releases": [{                        // as que têm run de E2E, bug real ou telemetria
+    "version": "1.11.5", "date": "2026-12-02",
+    "e2e": {"model": "deepseek/deepseek-flash", "executions": 5, "runs": 273, "success": Rate,
+            "score_mean": 97.1, "cost_per_run_usd": 0.01,
+            "previous": "1.11.3", "recommendation": "ship" | "hold" | "cannot_tell",
+            "green": true | false | null} | null,
+    "bugs": [{"id": "description-ends-turn", "title": "...", "critical": true,
+              "category": "false_success", "scenarios": ["persistent_state", "shell_coder_sandbox"],
+              "runs": 22, "completed": 22, "on_criteria": 0,
+              "seen": "caught" | "escaped" | "untested"}],
+    "observed": {"real_bugs": 4, "sessions": 1200, "failure_rate": Rate,   // os três últimos só com telemetria
+                 "cost_per_turn_usd": 0.004, "green": false | true | null},
     "agreement": "agree_green" | "agree_red" | "escaped" | "blocked_without_cause" | "unobserved"
   }],
-  "escaped": 1,                         // verde no E2E, vermelho no uso real
-  "blocked_without_cause": 0,           // vermelho no E2E, verde no uso real
-  "correlation": {"completion_vs_success": 0.6, "cost_vs_cost": 0.4, "releases": 12},
-  "uncovered": [{"problem": "harness_turn_failed: provider_timeout", "sessions": 40,
-                 "versions": ["1.22.0"], "covered_by": null}]
+  "escaped": 1, "agree_red": 1, "agree_green": 0, "blocked_without_cause": 0,
+  "bugs": {"total": 18, "caught": 0, "escaped": 5, "untested": 13, "critical_escaped": 4},
+  "correlation": {"observed": "real_bugs" | "telemetry_success",   // Spearman
+                  "completion": -0.02, "cost": 0.4 | null, "releases": 20} | null,
+  "uncovered": [ /* os bugs com seen = escaped */ ]
 }
 ```

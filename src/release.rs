@@ -401,7 +401,7 @@ fn area(scenario: &str) -> Area {
 }
 
 /// Current minus previous with the Newcombe (Wilson score) 95% interval.
-fn difference(previous: &Rate, current: &Rate) -> Option<(f64, f64, f64)> {
+pub(crate) fn difference(previous: &Rate, current: &Rate) -> Option<(f64, f64, f64)> {
     let (p1, l1, u1) = (previous.rate?, previous.low?, previous.high?);
     let (p2, l2, u2) = (current.rate?, current.low?, current.high?);
     let d = p2 - p1;

@@ -458,7 +458,17 @@ history across Harness versions. Each run is also read as a causal graph
 which were waste (repeated, dead ends, overwritten, failed, or a turn later
 than needed). The Autonomy Horizon reads how long a task, in a human's
 minutes (`config/human-minutes.json`), each subject finishes with 50, 80 and
-95% chance (`horizon.rs`). `--attribution-truth <file>` validates the
+95% chance (`horizon.rs`). The tests fall in regression, development,
+holdout and live sets (`config/benchmark-sets.json`, `renewal.rs`): the
+generalization gap is the completion on what was developed against minus the
+completion on reserved tests and cases drawn from rotating seeds, and the
+known results rising while the unseen fall between two Harness versions is
+the sign of tuning to the benchmark. `--field <file>` reads each Harness
+release's E2E against what happened in real use after it (`field.rs`; the
+history from `scripts/field_history.py`: the real bugs each release had, and
+the product's telemetry when exported): which real bugs the tests caught on
+their release, which escaped, and which releases were green in one and red in
+the other. `--attribution-truth <file>` validates the
 attribution against failures of known component; `scripts/attribution_faults.py`
 makes such failures from real runs that passed. Release Control test
 executions (`scripts/rc_executions.py`) are read as they are. Formats:

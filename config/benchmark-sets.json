@@ -1,0 +1,25 @@
+{
+  "definition": "Which set each test belongs to, for the generalization gap (harness-e2e insights, renewal). A run is holdout when its test is reserved below or its case was drawn from a rotating seed (an instance nobody developed against); else live when a live suite runs its test; else regression when a regression suite runs it; else development.",
+  "regression": {
+    "suites": ["regression", "regression-x11", "pr", "after-release"]
+  },
+  "live": {
+    "suites": ["usage-regressions"]
+  },
+  "holdout": {
+    "renewed": "2026-12-17",
+    "max_age_days": 90,
+    "max_exposures": 10,
+    "why": "Tests no suite runs, so no Harness change was tuned against them: model-driven, a few minutes each, none used by the Harness Lab (cleanup_under_failure, quorum_fan_in and research_pipeline were left out: they stopped on the runner's infrastructure on 2026-12-17). A suite that starts running one makes it development; renew the set before it is 90 days old or once a test was read in 10 executions.",
+    "scenarios": [
+      "sequential_pipeline",
+      "insert_record",
+      "secret_hygiene",
+      "moving_target",
+      "poison_message",
+      "policy_bound_action",
+      "cross_app_transaction",
+      "receiving_operation"
+    ]
+  }
+}
