@@ -116,6 +116,18 @@ pub struct SubjectConfig {
     /// The subject model's catalog context window. `None` until `run_suite`
     /// resolves the catalog record; callers pass `None`.
     pub context_window: Option<u64>,
+    /// The Chat harness that runs the subject's sessions, such as `acp-codex`
+    /// or `claude-code`. `None` is iii, the Harness's own loop. The model and
+    /// the provider are then that harness's own names, and what measures
+    /// iii's loop (prompt surface, harness invariants) does not apply.
+    pub harness: Option<String>,
+}
+
+impl SubjectConfig {
+    /// Whether another harness than iii runs the subject.
+    pub fn foreign(&self) -> bool {
+        self.harness.is_some()
+    }
 }
 
 pub struct SuiteRunConfig {
@@ -268,11 +280,44 @@ pub async fn run_suite(mut config: SuiteRunConfig) -> Result<SuiteRunOutcome> {
     if let Some(agent) = &agent {
         agent.apply_reasoning(&mut config.subject);
     }
-    let subject_model = resolve_model(&context, &config.subject.model, &config.subject.provider)
-        .await
-        .context("resolve subject model")?;
-    config.subject.priced = Some(subject_model.pricing.is_some());
-    config.subject.context_window = Some(subject_model.context_window);
+    let subject_model = match config.subject.harness.as_deref() {
+        // Its model is the other harness's own, which the router need not know.
+        Some(harness) => {
+            if let Some(agent) = config.subject.agent.as_deref() {
+                bail!(
+                    "agent profile {agent}, passed or pinned by a scenario, applies only to \
+                     the iii harness, not to {harness}"
+                );
+            }
+            if let Some((scenario, why)) = config
+                .scenarios
+                .iter()
+                .find_map(|scenario| iii_only(*scenario).map(|why| (scenario, why)))
+            {
+                bail!(
+                    "scenario {} {why} and cannot run on harness {harness}",
+                    scenario.as_str()
+                );
+            }
+            // shortcut: the history and its baselines are keyed by model and
+            // provider, so a run on another harness would mix into iii's; lift
+            // this once they are keyed by harness too.
+            if config.history_dir.is_some() {
+                bail!("a run on harness {harness} cannot be stored in the runs history yet");
+            }
+            harness_ready(&context, harness)
+                .await
+                .context("resolve subject harness")?;
+            None
+        }
+        None => Some(
+            resolve_model(&context, &config.subject.model, &config.subject.provider)
+                .await
+                .context("resolve subject model")?,
+        ),
+    };
+    config.subject.priced = Some(subject_model.as_ref().is_some_and(|m| m.pricing.is_some()));
+    config.subject.context_window = subject_model.as_ref().map(|m| m.context_window);
     let cache_baselines = match config.history_dir.clone() {
         Some(history) => {
             let (lane, subject) = (execution_lane(&config), config.subject.clone());
@@ -506,7 +551,20 @@ pub async fn run_suite(mut config: SuiteRunConfig) -> Result<SuiteRunOutcome> {
         started_at,
         completed_at,
     };
-    let subject = subject_artifact(subject_model, agent);
+    let subject = match subject_model {
+        Some(model) => subject_artifact(model, agent),
+        // No catalog record: the model's limits are the other harness's own.
+        None => ModelArtifact {
+            model: config.subject.model.clone(),
+            provider: config.subject.provider.clone(),
+            harness: config.subject.harness.clone(),
+            agent: None,
+            context_window: 0,
+            max_output_tokens: 0,
+            supports_tools: None,
+            supports_vision: None,
+        },
+    };
     let manifest = E2eManifest {
         execution: execution.clone(),
         system_under_test: system_under_test.clone(),
@@ -1021,6 +1079,65 @@ fn case_seeds_for_key(scenario: &ScenarioId, fixed: Option<u64>, rotating: &[u64
     case_seeds(*scenario, fixed, rotating)
 }
 
+/// Why the scenario cannot run in another harness than iii, when it cannot:
+/// what it sends or gates is iii's own, so the result would not be the other
+/// harness's.
+fn iii_only(scenario: ScenarioId) -> Option<&'static str> {
+    use ScenarioExecutionKind::{AdaptiveFlow, CompositeFlow};
+    if matches!(scenario.execution_kind(), AdaptiveFlow | CompositeFlow) {
+        Some("sends its own turns, which run in iii,")
+    } else if crate::mechanism_gates::gated(scenario.as_str()) {
+        Some("gates a mechanism of iii's own loop")
+    } else if crate::scenarios::memory::IDS.contains(&scenario.as_str()) {
+        Some("teaches and recalls through iii's memory")
+    } else {
+        None
+    }
+}
+
+/// Whether the session's verbose status is of the harness the run asked for.
+/// iii's names a turn limit and another harness's has none: without one, an
+/// iii status is the lean report, which would read as zero retries and
+/// resumes; with one, the session ran in iii and not in the other harness.
+fn status_of_subject(status: &StatusReport, foreign: bool) -> bool {
+    status.max_turns.is_some() != foreign
+}
+
+/// Refuses a harness the stack does not list as ready. A Harness that
+/// predates the send's `harness` field would run the session in iii without
+/// a word, and its list would not name the harness either.
+async fn harness_ready(context: &E2eContext, harness: &str) -> Result<()> {
+    let listed = context
+        .trigger_value("harness::harnesses::list", json!({}))
+        .await
+        .context("list the stack's harnesses")?;
+    listed_ready(&listed, harness)
+}
+
+fn listed_ready(listed: &serde_json::Value, harness: &str) -> Result<()> {
+    let entries = listed["harnesses"]
+        .as_array()
+        .map_or(&[][..], Vec::as_slice);
+    let Some(entry) = entries.iter().find(|entry| entry["id"] == harness) else {
+        let ids = entries
+            .iter()
+            .filter_map(|entry| entry["id"].as_str())
+            .collect::<Vec<_>>();
+        bail!(
+            "harness {harness} is not on this stack; it lists {}",
+            ids.join(", ")
+        );
+    };
+    if entry["state"] != "ready" {
+        bail!(
+            "harness {harness} is {}: {}",
+            entry["state"].as_str().unwrap_or("not ready"),
+            entry["detail"].as_str().unwrap_or("no detail given")
+        );
+    }
+    Ok(())
+}
+
 async fn resolve_model(context: &E2eContext, model: &str, provider: &str) -> Result<Model> {
     // Providers register their models only after llm-router announces
     // router::ready, and some list them from the vendor first, so the catalog
@@ -1507,7 +1624,10 @@ async fn run_once(context: &Arc<E2eContext>, request: AttemptRequest<'_>) -> E2e
     }
     report.wall_time_ms = started.elapsed().as_millis().min(u64::MAX as u128) as u64;
     finish_native_assessment(&spec, &mut report);
-    observe_harness(subject, &mut report);
+    // The invariants are those of iii's loop.
+    if !subject.foreign() {
+        observe_harness(subject, &mut report);
+    }
     report.update_cost();
     report.update_efficiency();
     report.refresh_dimensions(expects_deliverables);
@@ -2443,11 +2563,13 @@ async fn execute(
         output,
     } = request;
     let stuck_timeout = Duration::from_secs(spec.execution.stuck_timeout_seconds);
-    report.harness_preflight = Some(
-        crate::prompt_surface::preflight(context, subject)
-            .await
-            .map_err(preflight_failure)?,
-    );
+    if !subject.foreign() {
+        report.harness_preflight = Some(
+            crate::prompt_surface::preflight(context, subject)
+                .await
+                .map_err(preflight_failure)?,
+        );
+    }
     let filesystem_metadata = prepare_filesystem_root(spec)?;
     module
         .setup(context, run_id)
@@ -2570,6 +2692,7 @@ async fn execute(
                     )),
                     metadata: options_metadata.clone(),
                 }),
+                harness: subject.harness.clone(),
             }
         };
         let response: SendResponse = context
@@ -2602,6 +2725,7 @@ async fn execute(
                 stuck_timeout,
                 progress_interval.is_some(),
                 control.map(|control| &control.cancellation),
+                subject.foreign(),
             )
             .await
             .map_err(|error| error.to_string());
@@ -2647,13 +2771,17 @@ async fn execute(
         )
         .await
     {
-        Ok(Some(status)) => status,
-        Ok(None) => {
+        Ok(Some(status)) if status_of_subject(&status, subject.foreign()) => status,
+        Ok(_) => {
             capture_partial_observation(context, session_id, report).await;
+            let wanted = match subject.harness.as_deref() {
+                Some(harness) => format!("the report of a turn of harness {harness}"),
+                None => "a verbose report".into(),
+            };
             return Err(RunFailure::new(
                 RunStatus::InfrastructureError,
                 FailurePhase::Collect,
-                format!("harness::status returned no report for {session_id}"),
+                format!("harness::status did not return {wanted} for {session_id}"),
             ));
         }
         Err(error) => {
@@ -2727,11 +2855,13 @@ async fn execute(
         .as_ref()
         .and_then(|metadata| metadata.pointer("/fs_scope/root"))
         .and_then(serde_json::Value::as_str);
-    report.prompt_surface = Some(
-        crate::prompt_surface::collect(context, subject, report, sent_root)
-            .await
-            .map_err(prompt_surface_failure)?,
-    );
+    if !subject.foreign() {
+        report.prompt_surface = Some(
+            crate::prompt_surface::collect(context, subject, report, sent_root)
+                .await
+                .map_err(prompt_surface_failure)?,
+        );
+    }
     capture_harness_trends(context, session_id, report, HARNESS_TREND_READS).await;
     if !observation.case.deliverable_contract.artifacts.is_empty() {
         let captured = module.capture(context, &observation, run_id).await;
@@ -3752,12 +3882,13 @@ mod tests {
             status,
             step: 69,
             turn_count: 69,
-            max_turns: 100,
+            max_turns: Some(100),
             pending_function_calls: pending,
             children: Vec::new(),
             queued: Vec::new(),
             expects_wake: false,
             result_error: Some("token budget exhausted".into()),
+            stop_reason: None,
             validation_retries: 0,
             transient_resumes: 0,
         })
@@ -4082,11 +4213,66 @@ mod tests {
         report.evidence[0].verify(output.path()).unwrap();
     }
 
+    #[test]
+    fn scenarios_whose_turns_or_gates_are_iii_s_own_are_refused_another_harness() {
+        let refused = |id: &str| iii_only(id.parse().unwrap()).is_some();
+        // A composite and an adaptive flow, a gated scenario, a memory case.
+        for id in [
+            "incident_response",
+            "release_train_recovery",
+            "shell_coder_sandbox",
+            crate::scenarios::memory::IDS[0],
+        ] {
+            assert!(refused(id), "{id}");
+        }
+        // One turn, and a scripted dialogue, whose turns all go through the send.
+        for id in ["plain_answer", "pending_board"] {
+            assert!(!refused(id), "{id}");
+        }
+    }
+
+    #[test]
+    fn a_status_is_the_subject_s_only_from_the_harness_the_run_asked_for() {
+        let iii = terminal_status(TurnStatus::Completed, Vec::new());
+        let other = StatusReport::from_normalized(StatusReportPayload {
+            max_turns: None,
+            ..iii.clone().into_normalized()
+        });
+        assert!(status_of_subject(&iii, false));
+        assert!(status_of_subject(&other, true));
+        // A lean iii report, and a session that ran in iii under another harness's name.
+        assert!(!status_of_subject(&other, false));
+        assert!(!status_of_subject(&iii, true));
+    }
+
+    #[test]
+    fn a_subject_harness_must_be_listed_and_ready() {
+        let listed = json!({"default": "iii", "harnesses": [
+            {"id": "iii", "state": "ready"},
+            {"id": "acp-codex", "state": "ready"},
+            {"id": "acp-grok", "state": "sign_in", "detail": "Sign in from Settings"},
+        ]});
+        listed_ready(&listed, "acp-codex").unwrap();
+        assert_eq!(
+            listed_ready(&listed, "claude-code")
+                .unwrap_err()
+                .to_string(),
+            "harness claude-code is not on this stack; it lists iii, acp-codex, acp-grok"
+        );
+        assert_eq!(
+            listed_ready(&listed, "acp-grok").unwrap_err().to_string(),
+            "harness acp-grok is sign_in: Sign in from Settings"
+        );
+        // A Harness without the function answers nothing to read.
+        assert!(listed_ready(&json!(null), "acp-codex").is_err());
+    }
+
     // Subscription-billed models carry no pricing, and the Harness rejects a
     // send whose cost cap it cannot enforce; the cap has to go, not the run.
     #[test]
     fn unpriced_subject_models_drop_the_cost_cap() {
         let mut subject = SubjectConfig {
+            harness: None,
             model: "claude-code/claude-sonnet-5".into(),
             provider: "claude-code".into(),
             agent: None,
@@ -4160,6 +4346,7 @@ mod tests {
             Some(("gpt-5.3-codex".into(), Some("openai-codex".into())))
         );
         let mut configured = SubjectConfig {
+            harness: None,
             model: "requested/model".into(),
             provider: "requested".into(),
             agent: Some("software-engineer".into()),
@@ -4330,6 +4517,7 @@ mod tests {
             contract_hashes: Default::default(),
         };
         let subject = ModelArtifact {
+            harness: None,
             model: "model".into(),
             provider: "provider".into(),
             agent: None,
@@ -5044,6 +5232,7 @@ mod tests {
 
     fn harness_subject(context_window: Option<u64>) -> SubjectConfig {
         SubjectConfig {
+            harness: None,
             model: "m".into(),
             provider: "p".into(),
             agent: None,

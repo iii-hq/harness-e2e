@@ -79,6 +79,22 @@ impl Run<'_> {
     }
 }
 
+/// Whether the scenario has gates of its own (the arms of `violations`):
+/// they read iii's hooks and session state, which another harness has not.
+pub fn gated(scenario: &str) -> bool {
+    [
+        context_pressure::ID,
+        contention_ledger::ID,
+        timer_wake::ID,
+        tool_contract_recovery::ID,
+        validation_self_repair::ID,
+        persistent_state::ID,
+        shell_coder_sandbox::ID,
+        onboarding::ID,
+    ]
+    .contains(&scenario)
+}
+
 /// The broken gates of the run's scenario.
 pub fn violations(report: &E2eRunReport) -> Vec<HarnessViolation> {
     let Some(evidence) = report.mechanism_evidence.as_ref() else {

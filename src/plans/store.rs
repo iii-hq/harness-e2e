@@ -2318,6 +2318,7 @@ pub(crate) mod tests {
                 "1.8.0"
             });
             let model = |model: String, provider: String| ModelArtifact {
+                harness: None,
                 model,
                 provider,
                 agent: None,

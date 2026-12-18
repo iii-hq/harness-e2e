@@ -767,6 +767,7 @@ fn teacher_send(
             metadata: Some(json!({"memory_bank": bank})),
             ..SendOptions::default()
         }),
+        harness: None,
     }
 }
 
@@ -839,6 +840,7 @@ async fn teach(
                     TEACHER_WAIT,
                     false,
                     None,
+                    false,
                 )
                 .await
                 .with_context(|| format!("teacher turn {index}"))?;

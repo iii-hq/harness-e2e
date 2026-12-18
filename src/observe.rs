@@ -321,6 +321,14 @@ fn totals_changed(
     changed
 }
 
+fn settled(metrics: SessionMetricsResponse, at_turn_end: bool) -> SessionMetricsResponse {
+    if at_turn_end {
+        metrics.complete_at_turn_end()
+    } else {
+        metrics
+    }
+}
+
 #[async_trait]
 pub(crate) trait TreeObserver: Send + Sync {
     async fn next_turn_completed(&self, timeout: Duration) -> Option<TurnCompletedEvent>;
@@ -337,6 +345,9 @@ pub(crate) struct WaitOptions<'a> {
     pub expected_turn_id: Option<&'a str>,
     /// How the root's turns are meant to end (`Scenario::expected_root_outcome`).
     pub expected_outcome: TurnStatus,
+    /// Another harness runs the session (`SubjectConfig::harness`): the tree
+    /// is complete when the awaited root turn has ended as expected.
+    pub foreign: bool,
 }
 
 pub(crate) async fn wait_until_complete<O: TreeObserver>(
@@ -352,6 +363,7 @@ pub(crate) async fn wait_until_complete<O: TreeObserver>(
         cancellation,
         expected_turn_id,
         expected_outcome,
+        foreign,
     } = options;
     let started = tokio::time::Instant::now();
     let mut last_progress = started;
@@ -406,6 +418,15 @@ pub(crate) async fn wait_until_complete<O: TreeObserver>(
                     // The operator's stop ends the turn too: the cancellation,
                     // not the turn it stopped, is the cause.
                     ensure_not_cancelled(cancellation.as_ref())?;
+                    // Another harness's turn says why it failed in its status alone.
+                    if foreign && event.result_error.is_none() {
+                        let status = observer.pull_root_status(root_session_id).await;
+                        if let Some(reason) =
+                            status.ok().flatten().and_then(|s| s.stop_reason.clone())
+                        {
+                            bail!("turn ended as {:?}: {reason}", event.status);
+                        }
+                    }
                     bail!("{message}")
                 }
                 EventKind::Progress => {
@@ -413,12 +434,13 @@ pub(crate) async fn wait_until_complete<O: TreeObserver>(
                     match observer.pull_metrics(root_session_id).await {
                         Ok(metrics) => {
                             let _ = totals_changed(&mut previous_metrics, &metrics);
-                            if metrics.complete {
+                            let ended = foreign && event.status == expected_outcome;
+                            if metrics.complete || ended {
                                 // An expected cancellation may be the operator's stop.
                                 if event.status == TurnStatus::Cancelled {
                                     ensure_not_cancelled(cancellation.as_ref())?;
                                 }
-                                return Ok(metrics);
+                                return Ok(settled(metrics, ended));
                             }
                         }
                         Err(error) => tracing::debug!(
@@ -460,12 +482,12 @@ pub(crate) async fn wait_until_complete<O: TreeObserver>(
                         .expected_turn_id
                         .as_deref()
                         .is_some_and(|expected| status.turn_id.as_deref() != Some(expected));
-                if let Some(message) = unexpected_outcome(
-                    status.status,
-                    status.result_error.as_deref(),
-                    expected_outcome,
-                )
-                .filter(|_| !older_completed)
+                let reason = status
+                    .result_error
+                    .as_deref()
+                    .or(status.stop_reason.as_deref().filter(|_| foreign));
+                if let Some(message) = unexpected_outcome(status.status, reason, expected_outcome)
+                    .filter(|_| !older_completed)
                 {
                     bail!("{message}");
                 }
@@ -504,8 +526,9 @@ pub(crate) async fn wait_until_complete<O: TreeObserver>(
                 "could not sample E2E root status"
             ),
         }
-        if metrics.complete && current_turn_observed {
-            return Ok(metrics);
+        // `current_turn_observed` holds only once the awaited turn ended as expected.
+        if (metrics.complete || foreign) && current_turn_observed {
+            return Ok(settled(metrics, foreign));
         }
         if totals_changed(&mut previous_metrics, &metrics) {
             last_progress = tokio::time::Instant::now();
@@ -632,12 +655,13 @@ mod tests {
             status: turn_status,
             step: 1,
             turn_count: 1,
-            max_turns: 100,
+            max_turns: Some(100),
             pending_function_calls: Vec::new(),
             children: Vec::new(),
             queued: Vec::new(),
             expects_wake,
             result_error: result_error.map(str::to_string),
+            stop_reason: None,
             validation_retries: 0,
             transient_resumes: 0,
         })
@@ -660,6 +684,7 @@ mod tests {
                 cancellation,
                 expected_turn_id: None,
                 expected_outcome: TurnStatus::Completed,
+                foreign: false,
             },
         )
         .await
@@ -808,6 +833,7 @@ mod tests {
                 cancellation: None,
                 expected_turn_id: Some("turn-1"),
                 expected_outcome: TurnStatus::Completed,
+                foreign: false,
             },
         );
         let drive = async {
@@ -909,9 +935,65 @@ mod tests {
                 cancellation: None,
                 expected_turn_id: Some("turn-1"),
                 expected_outcome,
+                foreign: false,
             },
         )
         .await
+    }
+
+    async fn wait_foreign(observer: &Injected) -> Result<SessionMetricsResponse> {
+        wait_until_complete(
+            observer,
+            "plain_answer",
+            "root",
+            WaitOptions {
+                stuck_timeout: Duration::from_millis(200),
+                sample_interval: Duration::from_millis(20),
+                log_heartbeat: false,
+                cancellation: None,
+                expected_turn_id: Some("turn-1"),
+                expected_outcome: TurnStatus::Completed,
+                foreign: true,
+            },
+        )
+        .await
+    }
+
+    /// The metrics never read complete for a session another harness runs:
+    /// the end of its awaited turn, from the event or from the status, ends
+    /// the wait, and an older turn's end does not.
+    #[tokio::test]
+    async fn a_foreign_session_is_complete_when_its_awaited_turn_ends() {
+        let observer = Injected::new(metrics(false, 1, 0), status(TurnStatus::Completed, false));
+        observer.push(event("root", "turn-1", TurnStatus::Completed, true, None));
+        assert!(wait_foreign(&observer).await.unwrap().complete);
+
+        let polled = Injected::new(metrics(false, 1, 0), status(TurnStatus::Completed, false));
+        assert!(wait_foreign(&polled).await.unwrap().complete);
+
+        let older = root_status("turn-0", TurnStatus::Completed, false, None);
+        let older = Injected::new(metrics(false, 1, 0), older);
+        let error = wait_foreign(&older).await.unwrap_err().to_string();
+        assert!(error.contains("no observable progress"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn a_foreign_turn_that_failed_names_the_reason_its_status_gives() {
+        let failed = || {
+            let status = root_status("turn-1", TurnStatus::Failed, false, None);
+            StatusReport::from_normalized(StatusReportPayload {
+                stop_reason: Some("Codex has no model \"o9\".".into()),
+                ..status.into_normalized()
+            })
+        };
+        let observer = Injected::new(metrics(false, 1, 0), failed());
+        observer.push(event("root", "turn-1", TurnStatus::Failed, true, None));
+        let error = wait_foreign(&observer).await.unwrap_err().to_string();
+        assert_eq!(error, "turn ended as Failed: Codex has no model \"o9\".");
+
+        let polled = Injected::new(metrics(false, 1, 0), failed());
+        let error = wait_foreign(&polled).await.unwrap_err().to_string();
+        assert_eq!(error, "turn ended as Failed: Codex has no model \"o9\".");
     }
 
     /// A scenario that drives the root turn into a failure on purpose reads
@@ -1194,6 +1276,7 @@ mod tests {
                 cancellation: Some(&receiver),
                 expected_turn_id: Some("turn-1"),
                 expected_outcome: TurnStatus::Cancelled,
+                foreign: false,
             },
         )
         .await
