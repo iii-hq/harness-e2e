@@ -64,7 +64,7 @@
       "fix": "63055ae9a", "pr": "workers#2093", "date": "2026-12-05",
       "bug_title": "A call to an unknown function went through the approval gate before being refused",
       "category": "dispatch_contract", "critical": false,
-      "scenarios": ["dispatch_pipeline"], "criteria": ["denials"],
+      "scenarios": ["router_fault_contract"], "criteria": ["call_pairing"],
       "expected": "covered"
     },
     {
@@ -80,32 +80,32 @@
       "fix": "c46ead4ff", "pr": "workers#1250", "date": "2026-09-25",
       "bug_title": "A compaction anchor off the conversation's path opened an empty context",
       "category": "compaction_loses_context", "critical": false,
-      "scenarios": ["context_compaction"], "criteria": ["compaction_record", "outcome_record", "live_turn_safety"],
-      "expected": "blind_spot"
+      "scenarios": ["context_compaction"], "criteria": ["empty_and_busy"],
+      "expected": "covered"
     },
     {
       "id": "observers-silent-after-dispose",
       "fix": "9745def34", "pr": "workers#1670", "date": "2026-11-09",
       "bug_title": "Wakes and observers went silent after the engine disposed them while the Harness was away",
       "category": "agent_does_not_wake", "critical": false,
-      "scenarios": ["restart_recovery"], "criteria": ["bindings_rearmed"],
-      "expected": "blind_spot"
+      "scenarios": ["restart_recovery"], "criteria": ["bindings_outlive_absence"],
+      "expected": "covered"
     },
     {
       "id": "running-turn-without-step",
       "fix": "1b680005a", "pr": "workers#1253", "date": "2026-09-28",
       "bug_title": "A turn left Running without a queued step (after a restart or a failed enqueue) never ended",
       "category": "agent_does_not_wake", "critical": false,
-      "scenarios": ["restart_recovery"], "criteria": ["held_turn_recovers", "status_done"],
-      "expected": "blind_spot"
+      "scenarios": ["restart_recovery"], "criteria": ["unscheduled_turn_fails"],
+      "expected": "covered"
     },
     {
       "id": "reused-child-ignores-root",
       "fix": "8136029de", "pr": "workers#1794", "date": "2026-11-24",
       "bug_title": "A reused sub-agent ignored the folder its parent spawned it in",
       "category": "subagent_loses_parent_context", "critical": false,
-      "scenarios": ["spawn_depth_cap"], "criteria": [],
-      "expected": "blind_spot"
+      "scenarios": ["spawn_depth_cap"], "criteria": ["reused_child_root"],
+      "expected": "covered"
     },
     {
       "id": "description-ends-turn",
@@ -129,7 +129,7 @@
       "bug_title": "Transient provider failures were counted per turn, never reset, and resumed without delay",
       "category": "excessive_tokens", "critical": false,
       "scenarios": ["router_fault_contract"], "criteria": ["midstream_resume"],
-      "expected": "blind_spot"
+      "expected": "covered"
     },
     {
       "id": "agent-forges-harness-events",
