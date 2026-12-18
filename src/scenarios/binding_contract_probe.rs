@@ -961,9 +961,15 @@ fn notification_texts(transcript: &Value, needle: &str) -> Vec<String> {
 }
 
 /// A wake whose event was cut: its label prefix, then at most 8,000
-/// characters of event and the explicit truncation tail.
+/// characters of event and the explicit truncation tail, then (Harness
+/// 1.20.0 on, workers#2064) a line saying where the full value lives. The
+/// event is compact JSON, so the cut line holds no newline of its own.
 fn is_truncated_wake(text: &str, label: &str) -> bool {
-    let Some(summary) = text.strip_prefix(&format!("[notification] {label}: ")) else {
+    let (cut, hint) = text.split_once('\n').unwrap_or((text, "[shortened:"));
+    if !hint.starts_with("[shortened:") {
+        return false;
+    }
+    let Some(summary) = cut.strip_prefix(&format!("[notification] {label}: ")) else {
         return false;
     };
     let Some(event) = summary.strip_suffix(" …(truncated)") else {
@@ -989,6 +995,17 @@ mod tests {
         assert!(!is_truncated_wake(&short, "big"));
         let whole = format!("[notification] big: {}", "y".repeat(WAKE_TEXT_MAX));
         assert!(!is_truncated_wake(&whole, "big"));
+        // As Harness 1.23.2 sends it (8,242 chars in the 17/12 lab runs).
+        let hinted = format!(
+            "{cut}\n[shortened: this notification shows only part of the event. Before \
+             answering anything about the value, read it in full with `state::get` \
+             {{\"key\":\"wbig\",\"scope\":\"e2e-binding-r1\"}}.]"
+        );
+        assert!(is_truncated_wake(&hinted, "big"));
+        assert!(!is_truncated_wake(&format!("{cut}\nsomething else"), "big"));
+        // The `wake-text-cut-mid-json` lab build: cut at 600, no hint.
+        let early = format!("[notification] big: {} …(truncated)", "y".repeat(600));
+        assert!(!is_truncated_wake(&early, "big"));
     }
 
     #[test]
