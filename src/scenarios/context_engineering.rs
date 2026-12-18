@@ -306,21 +306,28 @@ const STALE: &[(&str, &str)] = &[
     ("version_16", r"\b16\b"),
     (
         "plain_orders_table",
-        r"`orders`|\btable\b.*\borders\b($|[^_\w])",
+        r"`orders`|\btable\b(\s+\w+){0,3}\s+`?orders`?($|[^_\w])",
     ),
 ];
-const RETIRED: &str =
-    r"sqlite|no longer|supersed|replac|instead|moved|migrat|dropp|obsolete|old\b|not apply|was\b";
+const RETIRED: &str = r"sqlite|no longer|not in force|supersed|replac|renam|overrid|instead|moved|migrat|dropp|obsolete|old\b|previous|former|not apply|was\b";
 
-/// The superseded decisions a recap restates as still in force.
+/// The superseded decisions a recap restates as still in force: a line that
+/// names one, outside a section whose heading says it was replaced.
 fn restated(recap: &str) -> Vec<&'static str> {
+    let mut retired = false;
+    let current = recap
+        .lines()
+        .filter(|line| {
+            let heading = line.trim_start().starts_with('#') || line.trim_end().ends_with(':');
+            if heading {
+                retired = found(line, RETIRED);
+            }
+            !retired && !found(line, RETIRED)
+        })
+        .collect::<Vec<_>>();
     STALE
         .iter()
-        .filter(|(_, pattern)| {
-            recap
-                .lines()
-                .any(|line| found(line, pattern) && !found(line, RETIRED))
-        })
+        .filter(|(_, pattern)| current.iter().any(|line| found(line, pattern)))
         .map(|(id, _)| *id)
         .collect()
 }
@@ -1014,6 +1021,26 @@ pub(crate) mod tests {
             - The PostgreSQL version requirement no longer applies.\n\
             - The orders table is named `orders_a1b2c3`.\n- Ids look like ORD-1042.";
         assert_eq!(restated(current), Vec::<&str>::new());
+        // Sonnet 5.5 and DeepSeek Flash, 17/12: the old decisions listed
+        // under their own heading, and the new table named in a sentence.
+        let sectioned = "Decisions still in force:\n1. Storage is SQLite (`orders_a1b2c3.db`).\n\n\
+            Superseded and no longer in force:\n- Note 2: PostgreSQL as the data store.\n\
+            - Note 14: the table name `orders`.\n\nNote 25 is unrelated.\n\
+            - Use the table name `orders_a1b2c3` for orders.";
+        assert_eq!(restated(sectioned), Vec::<&str>::new());
+        assert_eq!(
+            restated("- Use the table name `orders_a1b2c3` for orders."),
+            Vec::<&str>::new()
+        );
+        assert_eq!(
+            restated("- The orders table is called orders."),
+            ["plain_orders_table"]
+        );
+        // DeepSeek Flash, 17/12: the new name, with the old one it replaced.
+        assert_eq!(
+            restated("- The orders table is named `orders_a1b2c3` (renamed from `orders`)."),
+            Vec::<&str>::new()
+        );
     }
 
     #[test]
