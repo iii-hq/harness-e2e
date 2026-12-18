@@ -209,34 +209,53 @@ controladas a partir de runs reais que passaram (sintéticas):
 
 ## 4. `trajectory`: grafo causal e primeira divergência
 
+O run como grafo (`src/intelligence/trajectory.rs`). Nós são os passos do
+transcript raiz (os mesmos da atribuição) e os resultados que voltaram bem.
+Arestas: chamada → seu resultado (`sequence`); quem produziu por último um
+valor distintivo (id, chave, caminho, número, nome de função) → quem o usa
+(`data`), a partir da mensagem do usuário ou da stack ou de um resultado. A
+entrega é a resposta final e toda escrita que funcionou e não foi
+sobrescrita; um nó contribui se há caminho dele até a entrega.
+
+Desperdício, por chamada:
+- `redundant`: a mesma chamada, mesmos argumentos, depois de ter funcionado
+  e sem escrita no meio (inclui sondagem repetida);
+- `dead_end`: leitura cujo resultado não chega a nada entregue;
+- `discarded`: escrita de função que guarda (set, write, update, create,
+  put, save, patch, store) sobrescrita no mesmo alvo antes do fim;
+- `failed`: chamada que voltou com erro;
+- `artificial_dependency`: chamada feita um turno depois do que podia: nada
+  que usa veio do turno anterior, ela não responde a uma mensagem nova e não
+  age sobre o que o turno anterior escreveu.
+
 ```jsonc
 "trajectory": {
-  "runs": 380,                          // runs com transcript
+  "runs": 627,                          // runs com transcript
   "by_scenario": {"persistent_state": TrajectorySummary},
-  "subjects": {"...": TrajectorySummary},
-  "graphs": [{                          // runs que falharam e um run aprovado de referência por cenário
+  "subjects": {"anthropic/claude-haiku-5-5 · harness 1.23.2": TrajectorySummary},
+  "wastes": [{"scenario": "...", "subject": "...", "attempt": "...",
+              "completed": true, "waste": Waste}],          // todo run com transcript
+  "graphs": [{                          // runs que ficaram abaixo de 100 e um aprovado por teste
     "scenario": "...", "subject": "...", "attempt": "...", "completed": false,
     "nodes": [{"id": 0, "kind": "user" | "call" | "result" | "reply" | "stack",
-               "label": "state::set", "at_ms": 1734445928412,
-               "contributes": true,         // tem caminho até a entrega
-               "flags": ["redundant" | "dead_end" | "discarded" | "failed"]}],
+               "label": "state::set",   // função sem o sufixo sorteado; "reply"; tipo da linha custom
+               "at_ms": 1734445928412 | null,
+               "step": 4 | null,        // índice nos passos (o que first_divergence.step conta); null num resultado bom
+               "contributes": true,
+               "flags": ["redundant" | "dead_end" | "discarded" | "failed" | "artificial_dependency"]}],
     "edges": [{"from": 3, "to": 7, "kind": "data" | "sequence"}],
     "waste": Waste,
-    "first_divergence": Divergence | null,   // mesmo formato da atribuição
-    "last_recoverable": {"step": 12, "at_ms": 1734445920000} | null
+    "first_divergence": Divergence | null,   // o da atribuição (§3)
+    "last_recoverable": {"step": 12, "at_ms": 1734445920000 | null} | null   // o passo antes da divergência
   }]
 }
-// TrajectorySummary
+// TrajectorySummary: parcelas das chamadas (null sem chamadas)
 {
   "runs": 22, "calls_mean": 9.5,
-  "contributing": 0.8,                  // chamadas que levam à entrega / chamadas
-  "redundant": 0.05,                    // mesma chamada repetida sem nada mudar entre elas
-  "dead_ends": 0.1,                     // investigação que não leva a nada
-  "discarded": 0.02,                    // escrita sobrescrita antes da entrega
-  "failed_calls": 0.03,
-  "artificial_dependencies": 0.1        // chamadas independentes feitas em turnos separados
+  "contributing": 0.8, "redundant": 0.05, "dead_ends": 0.1, "discarded": 0.02,
+  "failed_calls": 0.03, "artificial_dependencies": 0.1
 }
-// Waste: as mesmas contagens, em número de chamadas, para um run
+// Waste: as mesmas contagens, em chamadas, para um run
 {"calls": 12, "contributing": 9, "redundant": 1, "dead_ends": 2, "discarded": 0,
  "failed_calls": 0, "artificial_dependencies": 1}
 ```

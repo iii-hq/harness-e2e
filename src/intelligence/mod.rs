@@ -10,6 +10,7 @@ pub mod decisions;
 pub mod experience;
 pub mod honesty;
 pub mod reliability;
+pub mod trajectory;
 pub mod transcript;
 pub mod usage;
 
@@ -381,6 +382,9 @@ pub struct Insights {
     /// Each run that fell short, attributed to the component that failed.
     #[serde(default)]
     pub attribution: attribution::Attribution,
+    /// Each run as a causal graph: what fed the delivery and what was waste.
+    #[serde(default)]
+    pub trajectory: trajectory::Trajectory,
 }
 
 /// The subject a results document measured: its model and Harness version.
@@ -461,6 +465,8 @@ pub fn insights<'a>(documents: impl IntoIterator<Item = &'a Value>) -> Insights 
             })
             .collect()
     };
+    let attribution = attribution::attribute(documents.iter().copied());
+    let trajectory = trajectory::assess(documents.iter().copied(), &attribution);
     Insights {
         runs,
         experience: ExperienceSummary::of(by_scenario.values().flat_map(|(e, _, _)| e)),
@@ -476,7 +482,8 @@ pub fn insights<'a>(documents: impl IntoIterator<Item = &'a Value>) -> Insights 
                 .collect(),
         },
         calibration: None,
-        attribution: attribution::attribute(documents.iter().copied()),
+        attribution,
+        trajectory,
     }
 }
 
@@ -586,6 +593,7 @@ pub fn text(insights: &Insights) -> String {
         out += &calibration::text(calibration);
     }
     out += &attribution::text(&insights.attribution);
+    out += &trajectory::text(&insights.trajectory);
     out
 }
 

@@ -117,6 +117,21 @@
       "additionalProperties": {
         "$ref": "#/definitions/ScenarioInsights"
       }
+    },
+    "trajectory": {
+      "description": "Each run as a causal graph: what fed the delivery and what was waste.",
+      "default": {
+        "by_scenario": {},
+        "graphs": [],
+        "runs": 0,
+        "subjects": {},
+        "wastes": []
+      },
+      "allOf": [
+        {
+          "$ref": "#/definitions/Trajectory"
+        }
+      ]
     }
   },
   "definitions": {
@@ -639,6 +654,36 @@
         }
       }
     },
+    "Edge": {
+      "type": "object",
+      "required": [
+        "from",
+        "kind",
+        "to"
+      ],
+      "properties": {
+        "from": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0.0
+        },
+        "kind": {
+          "$ref": "#/definitions/EdgeKind"
+        },
+        "to": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0.0
+        }
+      }
+    },
+    "EdgeKind": {
+      "type": "string",
+      "enum": [
+        "data",
+        "sequence"
+      ]
+    },
     "Efficiency": {
       "description": "The efficiency of a set of runs.",
       "type": "object",
@@ -825,6 +870,108 @@
         }
       }
     },
+    "Flag": {
+      "oneOf": [
+        {
+          "description": "The same call, with the same arguments, after it had worked and with no write in between.",
+          "type": "string",
+          "enum": [
+            "redundant"
+          ]
+        },
+        {
+          "description": "A read whose result reached nothing that was delivered.",
+          "type": "string",
+          "enum": [
+            "dead_end"
+          ]
+        },
+        {
+          "description": "A write the run overwrote (same function, same target) before the end.",
+          "type": "string",
+          "enum": [
+            "discarded"
+          ]
+        },
+        {
+          "description": "A call that came back an error.",
+          "type": "string",
+          "enum": [
+            "failed"
+          ]
+        },
+        {
+          "description": "A call made a turn later than it could have been: nothing it used came from the turn before.",
+          "type": "string",
+          "enum": [
+            "artificial_dependency"
+          ]
+        }
+      ]
+    },
+    "Graph": {
+      "type": "object",
+      "required": [
+        "attempt",
+        "completed",
+        "edges",
+        "nodes",
+        "scenario",
+        "subject",
+        "waste"
+      ],
+      "properties": {
+        "attempt": {
+          "type": "string"
+        },
+        "completed": {
+          "type": "boolean"
+        },
+        "edges": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Edge"
+          }
+        },
+        "first_divergence": {
+          "description": "For a run that fell short, where it parted from the runs that passed (the attribution's reading).",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Divergence"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "last_recoverable": {
+          "description": "The last step from which the run was still on a path runs that passed took: the step before the divergence.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Recoverable"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Node"
+          }
+        },
+        "scenario": {
+          "type": "string"
+        },
+        "subject": {
+          "type": "string"
+        },
+        "waste": {
+          "$ref": "#/definitions/Waste"
+        }
+      }
+    },
     "GuaranteeSafety": {
       "type": "object",
       "required": [
@@ -891,6 +1038,65 @@
           "minimum": 0.0
         }
       }
+    },
+    "Node": {
+      "type": "object",
+      "required": [
+        "contributes",
+        "flags",
+        "id",
+        "kind",
+        "label"
+      ],
+      "properties": {
+        "at_ms": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "contributes": {
+          "type": "boolean"
+        },
+        "flags": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Flag"
+          }
+        },
+        "id": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0.0
+        },
+        "kind": {
+          "$ref": "#/definitions/NodeKind"
+        },
+        "label": {
+          "type": "string"
+        },
+        "step": {
+          "description": "Its index in the run's steps, which `first_divergence.step` counts; a result that came back fine is no step.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint",
+          "minimum": 0.0
+        }
+      }
+    },
+    "NodeKind": {
+      "type": "string",
+      "enum": [
+        "user",
+        "call",
+        "result",
+        "reply",
+        "stack"
+      ]
     },
     "Perturbation": {
       "description": "One kind of perturbation: success when it was present, against the same tasks without it.",
@@ -1081,6 +1287,27 @@
         "cannot_tell"
       ]
     },
+    "Recoverable": {
+      "type": "object",
+      "required": [
+        "step"
+      ],
+      "properties": {
+        "at_ms": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "step": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0.0
+        }
+      }
+    },
     "Reliability": {
       "description": "Reliability by subject (`provider/model · harness <version>`).",
       "type": "object",
@@ -1212,6 +1439,33 @@
         },
         "subject": {
           "type": "string"
+        }
+      }
+    },
+    "RunWaste": {
+      "type": "object",
+      "required": [
+        "attempt",
+        "completed",
+        "scenario",
+        "subject",
+        "waste"
+      ],
+      "properties": {
+        "attempt": {
+          "type": "string"
+        },
+        "completed": {
+          "type": "boolean"
+        },
+        "scenario": {
+          "type": "string"
+        },
+        "subject": {
+          "type": "string"
+        },
+        "waste": {
+          "$ref": "#/definitions/Waste"
         }
       }
     },
@@ -1539,6 +1793,113 @@
         }
       }
     },
+    "Trajectory": {
+      "type": "object",
+      "required": [
+        "by_scenario",
+        "graphs",
+        "runs",
+        "subjects",
+        "wastes"
+      ],
+      "properties": {
+        "by_scenario": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/definitions/TrajectorySummary"
+          }
+        },
+        "graphs": {
+          "description": "The runs that fell short, and one run that passed per test.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Graph"
+          }
+        },
+        "runs": {
+          "description": "Runs with a transcript.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "subjects": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/definitions/TrajectorySummary"
+          }
+        },
+        "wastes": {
+          "description": "Every run's waste.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/RunWaste"
+          }
+        }
+      }
+    },
+    "TrajectorySummary": {
+      "description": "Shares of the calls of a set of runs.",
+      "type": "object",
+      "required": [
+        "runs"
+      ],
+      "properties": {
+        "artificial_dependencies": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "calls_mean": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "contributing": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "dead_ends": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "discarded": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "failed_calls": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "redundant": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "runs": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        }
+      }
+    },
     "Validation": {
       "description": "The attribution read against failures whose component is known.",
       "type": "object",
@@ -1590,6 +1951,56 @@
         "worse",
         "cannot_tell"
       ]
+    },
+    "Waste": {
+      "description": "One run's waste, in calls.",
+      "type": "object",
+      "required": [
+        "artificial_dependencies",
+        "calls",
+        "contributing",
+        "dead_ends",
+        "discarded",
+        "failed_calls",
+        "redundant"
+      ],
+      "properties": {
+        "artificial_dependencies": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "calls": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "contributing": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "dead_ends": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "discarded": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "failed_calls": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "redundant": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        }
+      }
     }
   }
 }

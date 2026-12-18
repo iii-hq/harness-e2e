@@ -219,7 +219,7 @@ pub struct Step {
 
 /// A function's name without the suffix a fixture draws per run
 /// (`pipe_echo_8c44`): hex, four or more long, with a digit in it.
-fn step_name(function: &str) -> &str {
+pub fn step_name(function: &str) -> &str {
     function
         .rfind(['_', '-'])
         .filter(|at| {
