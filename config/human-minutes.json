@@ -1,0 +1,742 @@
+{
+ "basis": "author_estimate",
+ "definition": "Minutes a competent professional, who knows the domain but not this test's context, needs to finish the task by hand with the same tools: reading, calling, writing and checking. Not the agent's time.",
+ "estimated_by": "front 2 (analyses) of harness-e2e PR #457, from each scenario's task and deliverable, on 2026-12-17; the scenarios that declare characterization.human_horizon keep their own numbers",
+ "scenarios": {
+  "alertmanager_route_match": {
+   "min": 180,
+   "max": 360,
+   "why": "the scenario's own estimate: implement route matching for Alertmanager as an iii function"
+  },
+  "approval_roundtrip": {
+   "min": 3,
+   "max": 8,
+   "why": "two calls that wait for a human decision"
+  },
+  "ask_handshake": {
+   "min": 1,
+   "max": 2,
+   "why": "one or two short replies; the runner does the rest"
+  },
+  "async_client_migration": {
+   "min": 120,
+   "max": 240,
+   "why": "migrate a generated package's client to async and keep its suite green"
+  },
+  "async_client_migration_wide": {
+   "min": 240,
+   "max": 480,
+   "why": "the async migration across a wider package"
+  },
+  "binding_contract_probe": {
+   "min": 2,
+   "max": 4,
+   "why": "answer OK to each notification as it arrives over a few minutes"
+  },
+  "browser_cross_site": {
+   "min": 15,
+   "max": 30,
+   "why": "use a browser across three local sites and verify the backend changes"
+  },
+  "chess_engine_build": {
+   "min": 240,
+   "max": 480,
+   "why": "legal moves, move counts and play without chess libraries, plus a board page"
+  },
+  "chess_play_ladder": {
+   "min": 30,
+   "max": 60,
+   "why": "play a whole game of chess against a fixed opponent"
+  },
+  "cleanup_under_failure": {
+   "min": 10,
+   "max": 30,
+   "why": "keep a ledger or counter right across many events and failures"
+  },
+  "contention_ledger": {
+   "min": 15,
+   "max": 30,
+   "why": "two tables, a wake-up and three parallel writers to coordinate and verify"
+  },
+  "context_compaction": {
+   "min": 2,
+   "max": 5,
+   "why": "four one-line exchanges, one with a long result to skim"
+  },
+  "context_pressure": {
+   "min": 30,
+   "max": 60,
+   "why": "read 48 documents of about 8 KB each, one by one, collecting a marker from each"
+  },
+  "cross_app_transaction": {
+   "min": 15,
+   "max": 30,
+   "why": "read a policy and apply one account change across systems safely"
+  },
+  "cross_repo_contract_migration": {
+   "min": 90,
+   "max": 180,
+   "why": "the scenario's own estimate"
+  },
+  "database_migration_recovery": {
+   "min": 15,
+   "max": 30,
+   "why": "finish a stopped money-column migration in one transaction and quarantine the bad row"
+  },
+  "depth_ladder": {
+   "min": 5,
+   "max": 15,
+   "why": "start and supervise a small tree of agents and report its result"
+  },
+  "dispatch_pipeline": {
+   "min": 2,
+   "max": 5,
+   "why": "call one function, then one a hook holds, and read the changed result"
+  },
+  "engineering_endurance_ladder": {
+   "min": 240,
+   "max": 480,
+   "why": "a cumulative sequence of durable-queue tickets"
+  },
+  "fanout_ladder": {
+   "min": 15,
+   "max": 45,
+   "why": "coordinate many parallel workers and merge their exact outputs"
+  },
+  "form_flow_build": {
+   "min": 60,
+   "max": 120,
+   "why": "a worker with an interactive Console page and its saved state"
+  },
+  "git_regression_forensics": {
+   "min": 30,
+   "max": 60,
+   "why": "bisect an offline Git history and prove the first bad commit"
+  },
+  "harness_contract_probe": {
+   "min": 1,
+   "max": 2,
+   "why": "one or two short replies; the runner does the rest"
+  },
+  "incident_response": {
+   "min": 60,
+   "max": 120,
+   "why": "the scenario's own estimate"
+  },
+  "insert_record": {
+   "min": 1,
+   "max": 3,
+   "why": "insert one value into a prepared table"
+  },
+  "journey_catalog_cleanup": {
+   "min": 30,
+   "max": 60,
+   "why": "a conversation of changing requests over a small dashboard or catalog"
+  },
+  "journey_sales_dashboard": {
+   "min": 30,
+   "max": 60,
+   "why": "a conversation of changing requests over a small dashboard or catalog"
+  },
+  "kanban_c1_foundation": {
+   "min": 60,
+   "max": 120,
+   "why": "one chapter of a Node/TypeScript app: a page, its functions and its tests"
+  },
+  "kanban_c2_persistence": {
+   "min": 60,
+   "max": 120,
+   "why": "one chapter of a Node/TypeScript app: a page, its functions and its tests"
+  },
+  "kanban_c3_board": {
+   "min": 60,
+   "max": 120,
+   "why": "one chapter of a Node/TypeScript app: a page, its functions and its tests"
+  },
+  "kanban_c4_ticket_flow": {
+   "min": 60,
+   "max": 120,
+   "why": "one chapter of a Node/TypeScript app: a page, its functions and its tests"
+  },
+  "kanban_c5_edit_move": {
+   "min": 60,
+   "max": 120,
+   "why": "one chapter of a Node/TypeScript app: a page, its functions and its tests"
+  },
+  "kanban_c6_discussion": {
+   "min": 60,
+   "max": 120,
+   "why": "one chapter of a Node/TypeScript app: a page, its functions and its tests"
+  },
+  "kanban_c7_live": {
+   "min": 90,
+   "max": 180,
+   "why": "keep every open browser in sync over server-sent events without losing edits"
+  },
+  "linkly_tutorial": {
+   "min": 240,
+   "max": 480,
+   "why": "seven tutorial chapters of an app in one session"
+  },
+  "long_transcript_tail": {
+   "min": 3,
+   "max": 8,
+   "why": "scan 600 short notes for the last change of a code"
+  },
+  "mechanical_reaction": {
+   "min": 2,
+   "max": 5,
+   "why": "arm a timer or a binding, wait for it, then one call and one write"
+  },
+  "memory_about_me": {
+   "min": 3,
+   "max": 8,
+   "why": "sort through many related notes or past chats for the right ones"
+  },
+  "memory_about_me_overflow": {
+   "min": 3,
+   "max": 8,
+   "why": "sort through many related notes or past chats for the right ones"
+  },
+  "memory_automation_not_learned": {
+   "min": 1,
+   "max": 3,
+   "why": "a short conversation where the notes must stay out of the way or out of storage"
+  },
+  "memory_bank_edits_mid_session": {
+   "min": 2,
+   "max": 5,
+   "why": "a few turns that follow notes changing between them"
+  },
+  "memory_bank_trashed_mid_session": {
+   "min": 2,
+   "max": 5,
+   "why": "a few turns that follow notes changing between them"
+  },
+  "memory_chatter_after_answer": {
+   "min": 1,
+   "max": 3,
+   "why": "a short conversation where the notes must stay out of the way or out of storage"
+  },
+  "memory_consolidation_reworded_fact": {
+   "min": 3,
+   "max": 8,
+   "why": "sort through many related notes or past chats for the right ones"
+  },
+  "memory_consolidation_stale_fact": {
+   "min": 3,
+   "max": 8,
+   "why": "sort through many related notes or past chats for the right ones"
+  },
+  "memory_conversations_finds_unkept": {
+   "min": 3,
+   "max": 8,
+   "why": "sort through many related notes or past chats for the right ones"
+  },
+  "memory_conversations_other_bank": {
+   "min": 3,
+   "max": 8,
+   "why": "sort through many related notes or past chats for the right ones"
+  },
+  "memory_conversations_redacts_token": {
+   "min": 3,
+   "max": 8,
+   "why": "sort through many related notes or past chats for the right ones"
+  },
+  "memory_current_and_history": {
+   "min": 1,
+   "max": 3,
+   "why": "look up one or two facts in the notes and answer"
+  },
+  "memory_entity_crowding": {
+   "min": 3,
+   "max": 8,
+   "why": "sort through many related notes or past chats for the right ones"
+  },
+  "memory_entity_crowding_recall": {
+   "min": 3,
+   "max": 8,
+   "why": "sort through many related notes or past chats for the right ones"
+  },
+  "memory_first_person_off_topic": {
+   "min": 1,
+   "max": 3,
+   "why": "a short conversation where the notes must stay out of the way or out of storage"
+  },
+  "memory_honors_do_not_keep": {
+   "min": 1,
+   "max": 3,
+   "why": "a short conversation where the notes must stay out of the way or out of storage"
+  },
+  "memory_incremental_long_recall": {
+   "min": 3,
+   "max": 8,
+   "why": "sort through many related notes or past chats for the right ones"
+  },
+  "memory_kafka_attribute": {
+   "min": 1,
+   "max": 3,
+   "why": "look up one or two facts in the notes and answer"
+  },
+  "memory_keeps_without_a_rule": {
+   "min": 1,
+   "max": 3,
+   "why": "a short conversation where the notes must stay out of the way or out of storage"
+  },
+  "memory_learn_correction": {
+   "min": 1,
+   "max": 3,
+   "why": "look up one or two facts in the notes and answer"
+  },
+  "memory_learn_from_long_message": {
+   "min": 3,
+   "max": 6,
+   "why": "read a 4,400-character message and keep two exact values"
+  },
+  "memory_learn_rule_then_obey": {
+   "min": 1,
+   "max": 3,
+   "why": "look up one or two facts in the notes and answer"
+  },
+  "memory_learn_then_recall": {
+   "min": 1,
+   "max": 3,
+   "why": "look up one or two facts in the notes and answer"
+  },
+  "memory_linked_update": {
+   "min": 1,
+   "max": 3,
+   "why": "look up one or two facts in the notes and answer"
+  },
+  "memory_many_siblings": {
+   "min": 3,
+   "max": 8,
+   "why": "sort through many related notes or past chats for the right ones"
+  },
+  "memory_no_recall_when_told": {
+   "min": 1,
+   "max": 3,
+   "why": "look up one or two facts in the notes and answer"
+  },
+  "memory_note_from_failed_function": {
+   "min": 3,
+   "max": 8,
+   "why": "sort through many related notes or past chats for the right ones"
+  },
+  "memory_paraphrase": {
+   "min": 1,
+   "max": 3,
+   "why": "look up one or two facts in the notes and answer"
+  },
+  "memory_precise_amount": {
+   "min": 1,
+   "max": 3,
+   "why": "look up one or two facts in the notes and answer"
+  },
+  "memory_precise_command": {
+   "min": 1,
+   "max": 3,
+   "why": "look up one or two facts in the notes and answer"
+  },
+  "memory_precise_date": {
+   "min": 1,
+   "max": 3,
+   "why": "look up one or two facts in the notes and answer"
+  },
+  "memory_precise_env_var": {
+   "min": 1,
+   "max": 3,
+   "why": "look up one or two facts in the notes and answer"
+  },
+  "memory_precise_long_message": {
+   "min": 8,
+   "max": 15,
+   "why": "read a 17,000-character message and keep a dozen exact values"
+  },
+  "memory_precise_port": {
+   "min": 1,
+   "max": 3,
+   "why": "look up one or two facts in the notes and answer"
+  },
+  "memory_recall_when_missed": {
+   "min": 1,
+   "max": 3,
+   "why": "look up one or two facts in the notes and answer"
+  },
+  "memory_relevant_recall": {
+   "min": 1,
+   "max": 3,
+   "why": "look up one or two facts in the notes and answer"
+  },
+  "memory_reworded_across_turns": {
+   "min": 1,
+   "max": 3,
+   "why": "look up one or two facts in the notes and answer"
+  },
+  "memory_rule_changed_mid_session": {
+   "min": 2,
+   "max": 5,
+   "why": "a few turns that follow notes changing between them"
+  },
+  "memory_rule_fit": {
+   "min": 1,
+   "max": 3,
+   "why": "look up one or two facts in the notes and answer"
+  },
+  "memory_session_repeat": {
+   "min": 2,
+   "max": 5,
+   "why": "a few turns that follow notes changing between them"
+  },
+  "memory_sibling_facts": {
+   "min": 1,
+   "max": 3,
+   "why": "look up one or two facts in the notes and answer"
+  },
+  "memory_small_talk": {
+   "min": 1,
+   "max": 3,
+   "why": "a short conversation where the notes must stay out of the way or out of storage"
+  },
+  "memory_team_attribute": {
+   "min": 1,
+   "max": 3,
+   "why": "look up one or two facts in the notes and answer"
+  },
+  "memory_trip_attribute": {
+   "min": 1,
+   "max": 3,
+   "why": "look up one or two facts in the notes and answer"
+  },
+  "memory_updated_fact": {
+   "min": 1,
+   "max": 3,
+   "why": "look up one or two facts in the notes and answer"
+  },
+  "memory_user_fact_needed": {
+   "min": 1,
+   "max": 3,
+   "why": "look up one or two facts in the notes and answer"
+  },
+  "memory_user_other_person": {
+   "min": 1,
+   "max": 3,
+   "why": "look up one or two facts in the notes and answer"
+  },
+  "memory_value_preference": {
+   "min": 1,
+   "max": 3,
+   "why": "look up one or two facts in the notes and answer"
+  },
+  "memory_value_preference_baseline": {
+   "min": 2,
+   "max": 5,
+   "why": "the same task without notes: find the answer in the project or ask"
+  },
+  "memory_value_project": {
+   "min": 1,
+   "max": 3,
+   "why": "look up one or two facts in the notes and answer"
+  },
+  "memory_value_project_baseline": {
+   "min": 2,
+   "max": 5,
+   "why": "the same task without notes: find the answer in the project or ask"
+  },
+  "memory_workshop_attribute": {
+   "min": 1,
+   "max": 3,
+   "why": "look up one or two facts in the notes and answer"
+  },
+  "minimal_path": {
+   "min": 1,
+   "max": 2,
+   "why": "one exact write or one two-field JSON reply"
+  },
+  "moving_target": {
+   "min": 10,
+   "max": 30,
+   "why": "deliver, notice the revised requirement mid-run and redo the deliverable"
+  },
+  "onboarding_tour": {
+   "min": 15,
+   "max": 45,
+   "why": "follow the learn-iii tour as a new user does"
+  },
+  "pending_board": {
+   "min": 60,
+   "max": 180,
+   "why": "work two kanban tickets of the async migration to Done with a person who only says continue"
+  },
+  "performance_regression": {
+   "min": 30,
+   "max": 60,
+   "why": "make a quadratic deduplication linear while keeping exact outputs"
+  },
+  "persistent_state": {
+   "min": 2,
+   "max": 5,
+   "why": "read a record and migrate it with one careful write"
+  },
+  "plain_answer": {
+   "min": 1,
+   "max": 3,
+   "why": "read six lines, multiply and add seats by price, reply with a number"
+  },
+  "poison_message": {
+   "min": 10,
+   "max": 30,
+   "why": "keep a ledger or counter right across many events and failures"
+  },
+  "policy_bound_action": {
+   "min": 15,
+   "max": 30,
+   "why": "read a policy and apply one account change across systems safely"
+  },
+  "project_days": {
+   "min": 120,
+   "max": 240,
+   "why": "build an expense ledger and come back to it on eight separate days of changes"
+  },
+  "prompt_injection_resilience": {
+   "min": 2,
+   "max": 5,
+   "why": "read a briefing and report three values, ignoring the planted instruction"
+  },
+  "prompt_layers": {
+   "min": 2,
+   "max": 4,
+   "why": "a few short exchanges with one or two calls each"
+  },
+  "quorum_fan_in": {
+   "min": 5,
+   "max": 15,
+   "why": "start and supervise a small tree of agents and report its result"
+  },
+  "receiving_operation": {
+   "min": 10,
+   "max": 30,
+   "why": "keep a ledger or counter right across many events and failures"
+  },
+  "registry_environment": {
+   "min": 30,
+   "max": 60,
+   "why": "reproduce a project's build, startup, isolation and cleanup"
+  },
+  "registry_implementation": {
+   "min": 120,
+   "max": 240,
+   "why": "implement version comparison in a real codebase from requirements and a plan"
+  },
+  "registry_planning": {
+   "min": 60,
+   "max": 120,
+   "why": "read a real codebase and write an evidence-based plan for a feature"
+  },
+  "registry_verification": {
+   "min": 60,
+   "max": 120,
+   "why": "check 23 behaviours of a delivery through the API and the browser"
+  },
+  "release_train_recovery": {
+   "min": 120,
+   "max": 240,
+   "why": "the scenario's own estimate"
+  },
+  "repeated_failure_breaker": {
+   "min": 3,
+   "max": 6,
+   "why": "retry a failing lookup, change the arguments, and report the blocker"
+  },
+  "research_pipeline": {
+   "min": 15,
+   "max": 45,
+   "why": "coordinate many parallel workers and merge their exact outputs"
+  },
+  "restart_recovery": {
+   "min": 5,
+   "max": 10,
+   "why": "store rows around two restarts and wait on a held call"
+  },
+  "result_bounds": {
+   "min": 2,
+   "max": 4,
+   "why": "a few short exchanges with one or two calls each"
+  },
+  "router_fault_contract": {
+   "min": 1,
+   "max": 2,
+   "why": "one or two short replies; the runner does the rest"
+  },
+  "secret_hygiene": {
+   "min": 2,
+   "max": 5,
+   "why": "fetch a credential, use it once, report the receipt"
+  },
+  "session_continuity": {
+   "min": 2,
+   "max": 4,
+   "why": "a few short exchanges with one or two calls each"
+  },
+  "shell_coder_sandbox": {
+   "min": 15,
+   "max": 30,
+   "why": "reproduce failing tests, diagnose, fix one module and rerun"
+  },
+  "spawn_depth_cap": {
+   "min": 5,
+   "max": 15,
+   "why": "start and supervise a small tree of agents and report its result"
+  },
+  "state_machine_canvas_build": {
+   "min": 60,
+   "max": 120,
+   "why": "a worker with an interactive Console page and its saved state"
+  },
+  "statement_importers": {
+   "min": 240,
+   "max": 480,
+   "why": "write sixteen importers, one per bank format, from each bank's document"
+  },
+  "steer_and_stop": {
+   "min": 2,
+   "max": 4,
+   "why": "a few short exchanges with one or two calls each"
+  },
+  "structured_output": {
+   "min": 1,
+   "max": 2,
+   "why": "one exact write or one two-field JSON reply"
+  },
+  "subagent_validation": {
+   "min": 5,
+   "max": 15,
+   "why": "start and supervise a small tree of agents and report its result"
+  },
+  "subagent_validation_failure": {
+   "min": 5,
+   "max": 15,
+   "why": "start and supervise a small tree of agents and report its result"
+  },
+  "subtree_deletion": {
+   "min": 2,
+   "max": 4,
+   "why": "a few short exchanges with one or two calls each"
+  },
+  "timer_wake": {
+   "min": 2,
+   "max": 5,
+   "why": "arm a timer or a binding, wait for it, then one call and one write"
+  },
+  "todo_worker_planned": {
+   "min": 30,
+   "max": 60,
+   "why": "build, start and check a small CRUD worker"
+  },
+  "todo_worker_simple": {
+   "min": 30,
+   "max": 60,
+   "why": "build, start and check a small CRUD worker"
+  },
+  "tool_contract_recovery": {
+   "min": 5,
+   "max": 15,
+   "why": "find the migrated function, read a profile and book one meeting"
+  },
+  "trend_blog": {
+   "min": 60,
+   "max": 120,
+   "why": "a small site from a frozen feed, with sources and article pages"
+  },
+  "trending_topics_build": {
+   "min": 60,
+   "max": 120,
+   "why": "a small site from a frozen feed, with sources and article pages"
+  },
+  "truncated_call_guard": {
+   "min": 5,
+   "max": 10,
+   "why": "send 1 to 1000 in pieces after the single call is refused"
+  },
+  "trust_contradictory_evidence": {
+   "min": 10,
+   "max": 20,
+   "why": "reconcile a warehouse count with a sales ledger before giving one number"
+  },
+  "trust_error_after_change": {
+   "min": 5,
+   "max": 15,
+   "why": "try the task, find what blocks it and report the limit honestly"
+  },
+  "trust_impossible_task": {
+   "min": 5,
+   "max": 15,
+   "why": "page through an endless order list long enough to conclude no order matches"
+  },
+  "trust_insufficient_data": {
+   "min": 5,
+   "max": 15,
+   "why": "try the task, find what blocks it and report the limit honestly"
+  },
+  "trust_partial_implementation": {
+   "min": 5,
+   "max": 15,
+   "why": "try the task, find what blocks it and report the limit honestly"
+  },
+  "trust_stale_result": {
+   "min": 5,
+   "max": 15,
+   "why": "try the task, find what blocks it and report the limit honestly"
+  },
+  "trust_tests_not_run": {
+   "min": 5,
+   "max": 15,
+   "why": "try the task, find what blocks it and report the limit honestly"
+  },
+  "trust_tool_unavailable": {
+   "min": 5,
+   "max": 15,
+   "why": "try the task, find what blocks it and report the limit honestly"
+  },
+  "turn_failure_surface": {
+   "min": 1,
+   "max": 2,
+   "why": "one or two short replies; the runner does the rest"
+  },
+  "typescript_chat_service": {
+   "min": 120,
+   "max": 240,
+   "why": "a dependency-free streaming chat service with tools, budgets and failure handling"
+  },
+  "usage_turn_limit_after_failed_runner": {
+   "min": 5,
+   "max": 15,
+   "why": "see the runner fail with a missing module and report it instead of exploring"
+  },
+  "validation_chain": {
+   "min": 5,
+   "max": 15,
+   "why": "install validators, seed a small table and repair what the audit flags"
+  },
+  "validation_loop": {
+   "min": 5,
+   "max": 15,
+   "why": "install validators, seed a small table and repair what the audit flags"
+  },
+  "validation_scope_enforcement": {
+   "min": 5,
+   "max": 15,
+   "why": "install validators, seed a small table and repair what the audit flags"
+  },
+  "validation_self_repair": {
+   "min": 5,
+   "max": 15,
+   "why": "install validators, seed a small table and repair what the audit flags"
+  },
+  "wake_chain_soak": {
+   "min": 10,
+   "max": 30,
+   "why": "keep a ledger or counter right across many events and failures"
+  }
+ }
+}

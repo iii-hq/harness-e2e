@@ -262,17 +262,36 @@ Desperdício, por chamada:
 
 ## 5. `horizon`: Autonomy Horizon
 
+Cada teste tem o tempo, em minutos, que uma pessoa competente (que conhece a
+área, não o contexto do teste) leva para fazê-lo à mão:
+`config/human-minutes.json`, mínimo e máximo com o porquê, estimativa do
+autor; os cenários que declaram `characterization.human_horizon` ficam com o
+deles (um teste confere). O ponto é a média geométrica da faixa.
+
+Por sujeito: regressão logística da conclusão de cada run que conta sobre
+log2 dos minutos, cada teste pesando um, com uma crista leve. H50, H80 e
+H95 são os minutos em que a chance cai a 50, 80 e 95%. O intervalo vem de
+1.000 reamostragens dos testes (semente fixa). Só há horizonte quando a
+queda é clara: 97,5% das reamostragens com inclinação negativa. Sem queda
+clara, `minutes` é null e `low` é o teste mais longo quando a conclusão
+nele ainda chega ao nível: o horizonte é pelo menos isso.
+
 ```jsonc
 "horizon": {
-  "source": "config/human-minutes.json",   // minutos de um humano experiente, por cenário
-  "subjects": {"...": {
-    "runs": 300, "tasks": 30,
-    "slope": -0.8, "intercept": 3.1,       // logística: sucesso ~ log2(minutos)
-    "h50": {"minutes": 47.0, "low": 30.0, "high": 80.0, "extrapolated": false},
-    "h80": {...}, "h95": {...},            // minutes null quando o ajuste não existe
-    "buckets": [{"label": "1 min", "max_minutes": 1, "runs": 40, "success": Rate}, ...]
+  "source": "config/human-minutes.json",
+  "subjects": {"deepseek/deepseek-flash · harness 1.23.2": {
+    "runs": 378, "tasks": 36,
+    "shortest_minutes": 1.4, "longest_minutes": 339.4,
+    "slope": 0.30, "intercept": 2.1,    // log-odds de concluir por dobra do tamanho; null se o ajuste falha
+    "h50": {"minutes": null,             // minutos humanos em que a chance cai a 50%
+            "low": 339.4,                 // IC 95% (ou, sem queda clara, "pelo menos")
+            "high": null,
+            "extrapolated": false},       // fora da faixa testada
+    "h80": HorizonPoint, "h95": HorizonPoint,
+    "buckets": [{"from_minutes": 0, "to_minutes": 2, "tasks": 4, "runs": 62, "success": Rate}]
+                                          // faixas 0–2, 2–8, 8–30, 30–120, 120–480, 480+
   }},
-  "missing": ["scenario sem estimativa", ...]
+  "missing": ["context_engineering"]      // testes nos documentos sem estimativa
 }
 ```
 

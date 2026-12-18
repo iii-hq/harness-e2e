@@ -456,7 +456,9 @@ cause, else by the first step no passing run of the test took, else by the
 history across Harness versions. Each run is also read as a causal graph
 (`trajectory.rs`): which step fed which, which calls reach the delivery, and
 which were waste (repeated, dead ends, overwritten, failed, or a turn later
-than needed). `--attribution-truth <file>` validates the
+than needed). The Autonomy Horizon reads how long a task, in a human's
+minutes (`config/human-minutes.json`), each subject finishes with 50, 80 and
+95% chance (`horizon.rs`). `--attribution-truth <file>` validates the
 attribution against failures of known component; `scripts/attribution_faults.py`
 makes such failures from real runs that passed. Release Control test
 executions (`scripts/rc_executions.py`) are read as they are. Formats:

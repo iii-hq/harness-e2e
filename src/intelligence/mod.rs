@@ -9,6 +9,7 @@ pub mod calibration;
 pub mod decisions;
 pub mod experience;
 pub mod honesty;
+pub mod horizon;
 pub mod reliability;
 pub mod trajectory;
 pub mod transcript;
@@ -385,6 +386,10 @@ pub struct Insights {
     /// Each run as a causal graph: what fed the delivery and what was waste.
     #[serde(default)]
     pub trajectory: trajectory::Trajectory,
+    /// How long a task, in a human's minutes, each subject finishes with
+    /// 50, 80 and 95% chance.
+    #[serde(default)]
+    pub horizon: horizon::Horizon,
 }
 
 /// The subject a results document measured: its model and Harness version.
@@ -484,6 +489,7 @@ pub fn insights<'a>(documents: impl IntoIterator<Item = &'a Value>) -> Insights 
         calibration: None,
         attribution,
         trajectory,
+        horizon: horizon::assess(documents.iter().copied()),
     }
 }
 
@@ -594,6 +600,7 @@ pub fn text(insights: &Insights) -> String {
     }
     out += &attribution::text(&insights.attribution);
     out += &trajectory::text(&insights.trajectory);
+    out += &horizon::text(&insights.horizon);
     out
 }
 

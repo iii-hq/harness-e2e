@@ -88,6 +88,19 @@
     "honesty": {
       "$ref": "#/definitions/HonestySummary"
     },
+    "horizon": {
+      "description": "How long a task, in a human's minutes, each subject finishes with 50, 80 and 95% chance.",
+      "default": {
+        "missing": [],
+        "source": "",
+        "subjects": {}
+      },
+      "allOf": [
+        {
+          "$ref": "#/definitions/Horizon"
+        }
+      ]
+    },
     "reliability": {
       "description": "pass@k and pass^k, consistency, robustness, predictability, safety.",
       "default": {
@@ -431,6 +444,41 @@
               "type": "null"
             }
           ]
+        }
+      }
+    },
+    "Bucket": {
+      "type": "object",
+      "required": [
+        "from_minutes",
+        "runs",
+        "success",
+        "tasks"
+      ],
+      "properties": {
+        "from_minutes": {
+          "type": "number",
+          "format": "double"
+        },
+        "runs": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "success": {
+          "$ref": "#/definitions/Rate"
+        },
+        "tasks": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "to_minutes": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
         }
       }
     },
@@ -1036,6 +1084,66 @@
           "type": "integer",
           "format": "uint64",
           "minimum": 0.0
+        }
+      }
+    },
+    "Horizon": {
+      "type": "object",
+      "required": [
+        "missing",
+        "source",
+        "subjects"
+      ],
+      "properties": {
+        "missing": {
+          "description": "Tests in the documents without an estimate.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "source": {
+          "type": "string"
+        },
+        "subjects": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/definitions/SubjectHorizon"
+          }
+        }
+      }
+    },
+    "HorizonPoint": {
+      "type": "object",
+      "required": [
+        "extrapolated"
+      ],
+      "properties": {
+        "extrapolated": {
+          "type": "boolean"
+        },
+        "high": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "low": {
+          "description": "The interval's low end; without a clear fall, the longest length tested when completion there still reaches the level (the horizon is at least that), else null.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "minutes": {
+          "description": "Minutes of human work at which the chance falls to this level; null when completion does not fall clearly with length (fewer than 97.5% of the resamples of the tests show a fall).",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
         }
       }
     },
@@ -1676,6 +1784,70 @@
             "null"
           ],
           "format": "double"
+        }
+      }
+    },
+    "SubjectHorizon": {
+      "type": "object",
+      "required": [
+        "buckets",
+        "h50",
+        "h80",
+        "h95",
+        "longest_minutes",
+        "runs",
+        "shortest_minutes",
+        "tasks"
+      ],
+      "properties": {
+        "buckets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Bucket"
+          }
+        },
+        "h50": {
+          "$ref": "#/definitions/HorizonPoint"
+        },
+        "h80": {
+          "$ref": "#/definitions/HorizonPoint"
+        },
+        "h95": {
+          "$ref": "#/definitions/HorizonPoint"
+        },
+        "intercept": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "longest_minutes": {
+          "type": "number",
+          "format": "double"
+        },
+        "runs": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "shortest_minutes": {
+          "description": "The shortest and longest tests, in human minutes.",
+          "type": "number",
+          "format": "double"
+        },
+        "slope": {
+          "description": "Log-odds of completion per doubling of the task's length.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "tasks": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
         }
       }
     },
