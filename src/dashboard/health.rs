@@ -106,9 +106,9 @@ pub(super) struct Health {
     /// evaluator --json` in the lab folder) when there is one, else over the
     /// calibration executions and the labs' runs; none without either.
     pub evaluator: Option<EvaluatorCheck>,
-    /// What the evaluator's check reads.
+    /// The evaluator campaign the check reads, when it reads one.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub evaluator_source: Option<String>,
+    pub evaluator_campaign: Option<String>,
     pub investigating: Vec<Investigation>,
     pub blind_spots: Vec<BlindSpot>,
 }
@@ -221,6 +221,10 @@ pub(super) struct Inputs<'a> {
     pub lab: BTreeMap<String, Value>,
     /// Where the A/A comparisons came from, and how many each gave.
     pub aa_sources: Vec<(String, u64)>,
+    /// The candidates of the calibration executions read, attempt id to
+    /// reading (`<lab>/readings.json`, as `harness-e2e evaluator --readings`
+    /// takes them); an evaluator campaign carries its own.
+    pub readings: BTreeMap<String, evaluator_check::Reading>,
 }
 
 /// Adds the A/A comparisons of every file in `dir` (`harness-e2e insights
@@ -379,6 +383,7 @@ pub(super) fn health(inputs: Inputs<'_>) -> Health {
             .ok()
             .map(|check| (check, at))
     });
+    let campaign_read = campaign.is_some();
     let (evaluator, evaluator_source) = match campaign {
         Some((check, at)) => {
             let runs = check.roles.iter().map(|role| role.runs).sum::<u64>();
@@ -390,10 +395,14 @@ pub(super) fn health(inputs: Inputs<'_>) -> Health {
                 )),
             )
         }
-        None if !inputs.calibration.is_empty() => (
-            Some(evaluator_check::check(inputs.documents, &BTreeMap::new())),
-            Some("this Console's calibration executions and the labs' runs".to_owned()),
-        ),
+        None if !inputs.calibration.is_empty() => {
+            let mut check = evaluator_check::check(inputs.documents, &BTreeMap::new());
+            evaluator_check::confirm(&mut check, &inputs.readings);
+            (
+                Some(check),
+                Some("this Console's calibration executions and the labs' runs".to_owned()),
+            )
+        }
         None => (None, None),
     };
     let calibrated = evaluator
@@ -661,8 +670,8 @@ pub(super) fn health(inputs: Inputs<'_>) -> Health {
         indicators,
         lab: lab_summaries,
         calibration: inputs.calibration,
+        evaluator_campaign: evaluator_source.filter(|_| campaign_read),
         evaluator,
-        evaluator_source,
         investigating,
         blind_spots,
     }
@@ -734,5 +743,54 @@ mod tests {
         );
         assert!(lab_rate(&lab, "mutations", "critical").is_none());
         assert!(lab_summaries(&dir.path().join("missing")).is_empty());
+    }
+    #[test]
+    fn the_a_a_counts_every_comparison_once_whatever_read_it() {
+        let comparison = |kind: &str, a: &str, alarm: Option<&str>| {
+            json!({"kind": kind, "subject": "m", "a": a, "b": format!("{a}'"),
+                "runs_a": 10, "runs_b": 10, "verdict": "no_difference", "alarm": alarm,
+                "reasons": [], "release": "ship", "release_findings": []})
+        };
+        let mut own = Calibration {
+            comparisons: vec![serde_json::from_value(comparison("split", "x", None)).unwrap()],
+            ..Calibration::default()
+        };
+        let dir = tempfile::tempdir().unwrap();
+        // Release Control's, as `insights --json` writes it: one the Console
+        // already read, one new.
+        std::fs::write(
+            dir.path().join("rc.json"),
+            json!({"calibration": {"comparisons": [
+                comparison("split", "x", None),
+                comparison("independent", "y", Some("false_regression")),
+            ]}})
+            .to_string(),
+        )
+        .unwrap();
+        // A campaign's calibration alone.
+        std::fs::write(
+            dir.path().join("campaign.json"),
+            json!({"comparisons": [comparison("split", "z", None)]}).to_string(),
+        )
+        .unwrap();
+        std::fs::write(dir.path().join("broken.json"), "{").unwrap();
+        let sources = with_aa_files(&mut own, dir.path());
+        assert_eq!(
+            sources,
+            [
+                ("this Console's executions".to_owned(), 1),
+                ("campaign.json".to_owned(), 1),
+                ("rc.json".to_owned(), 1),
+            ]
+        );
+        assert_eq!(own.comparisons.len(), 3);
+        assert_eq!(own.split.comparisons, 2);
+        assert_eq!(
+            (
+                own.independent.false_alarm_rate.k,
+                own.independent.false_alarm_rate.n
+            ),
+            (1, 1)
+        );
     }
 }

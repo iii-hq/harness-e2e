@@ -384,6 +384,10 @@ pub(super) fn view(
         release: release.as_ref(),
         lab: health::lab_summaries(lab_dir),
         aa_sources,
+        readings: std::fs::read(lab_dir.join("readings.json"))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default(),
     });
 
     IntelligenceView {

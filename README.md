@@ -537,6 +537,18 @@ claimed for the partial one), and the share that did is shown. It reports:
   incomplete one at 90 or more) and, given a JSON object of attempt id to a
   human verdict, against people.
 
+Each completed one is a candidate until someone reads it. `--readings
+readings.json` (attempt id to `{"confirmed": bool, "why": "..."}`) gives what
+the reading found: the false success then counts the confirmed errors and the
+candidates not read yet, and a cleared candidate leaves the runs read, its
+delivery not being wrong. `--json` adds `kind: "evaluator"` and
+`generated_at`: dropped in the Console's `<runs_dir>/lab/`, it is the
+evaluator campaign the Benchmark Health reads, over the Console's own
+calibration executions (whose candidates `<runs_dir>/lab/readings.json`
+reads). The Console's A/A also counts the comparisons of each file in
+`<runs_dir>/aa/` (`harness-e2e insights --json` of an A/A campaign or of
+Release Control's executions), each comparison once.
+
 ### Deliberately defective deliveries
 
 An evaluator earns the same distrust as the agent. For the project kept over
