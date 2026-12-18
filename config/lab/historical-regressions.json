@@ -64,7 +64,7 @@
       "fix": "63055ae9a", "pr": "workers#2093", "date": "2026-12-05",
       "bug_title": "A call to an unknown function went through the approval gate before being refused",
       "category": "dispatch_contract", "critical": false,
-      "scenarios": ["router_fault_contract"], "criteria": ["call_pairing"],
+      "scenarios": ["router_fault_contract"], "criteria": ["call_pairing"], "model_free": true,
       "expected": "covered"
     },
     {
@@ -80,7 +80,7 @@
       "fix": "c46ead4ff", "pr": "workers#1250", "date": "2026-09-25",
       "bug_title": "A compaction anchor off the conversation's path opened an empty context",
       "category": "compaction_loses_context", "critical": false,
-      "scenarios": ["context_compaction"], "criteria": ["empty_and_busy"],
+      "scenarios": ["context_compaction"], "criteria": ["empty_and_busy"], "model_free": true,
       "expected": "covered"
     },
     {
@@ -88,7 +88,7 @@
       "fix": "9745def34", "pr": "workers#1670", "date": "2026-11-09",
       "bug_title": "Wakes and observers went silent after the engine disposed them while the Harness was away",
       "category": "agent_does_not_wake", "critical": false,
-      "scenarios": ["restart_recovery"], "criteria": ["bindings_outlive_absence"],
+      "scenarios": ["restart_recovery"], "criteria": ["bindings_outlive_absence"], "model_free": true,
       "expected": "covered"
     },
     {
@@ -96,7 +96,7 @@
       "fix": "1b680005a", "pr": "workers#1253", "date": "2026-09-28",
       "bug_title": "A turn left Running without a queued step (after a restart or a failed enqueue) never ended",
       "category": "agent_does_not_wake", "critical": false,
-      "scenarios": ["restart_recovery"], "criteria": ["unscheduled_turn_fails"],
+      "scenarios": ["restart_recovery"], "criteria": ["unscheduled_turn_fails"], "model_free": true,
       "expected": "covered"
     },
     {
@@ -104,7 +104,7 @@
       "fix": "8136029de", "pr": "workers#1794", "date": "2026-11-24",
       "bug_title": "A reused sub-agent ignored the folder its parent spawned it in",
       "category": "subagent_loses_parent_context", "critical": false,
-      "scenarios": ["spawn_depth_cap"], "criteria": ["reused_child_root"],
+      "scenarios": ["spawn_depth_cap"], "criteria": ["reused_child_root"], "model_free": true,
       "expected": "covered"
     },
     {
@@ -128,7 +128,7 @@
       "fix": "c95591d6c", "pr": "workers#2060", "date": "2026-12-03",
       "bug_title": "Transient provider failures were counted per turn, never reset, and resumed without delay",
       "category": "excessive_tokens", "critical": false,
-      "scenarios": ["router_fault_contract"], "criteria": ["midstream_resume"],
+      "scenarios": ["router_fault_contract"], "criteria": ["midstream_resume"], "model_free": true,
       "expected": "covered"
     },
     {

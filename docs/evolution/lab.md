@@ -59,6 +59,53 @@ Os quatro bugs são `model_free`. Nas duas mutações, o critério lê o transcr
 - **`wakes`, no `binding_contract_probe`.** O critério exigia que o texto do wake terminasse em ` …(truncated)`. Desde a 1.20.0 (workers#2064), um evento cortado no meio do JSON ganha uma linha `[shortened: ...]` com a dica de leitura. Por isso a 1.23.2 perdia `wakes` em todos os runs, como mostra `reference_red`. O critério agora lê a linha do corte e aceita só a dica depois dela. O corte de 8.000 caracteres que ele confere continua o mesmo.
 - **Prompt do `validation_loop`.** Ele pedia `engine::register_trigger`, que o engine não tem mais. Os modelos acabavam usando `harness::observe` depois de 11 a 13 passos de busca, e `validator_discipline` contava 0 registros. O prompt agora nomeia `harness::observe` com `harness::hook::on-post-turn`, e `validator_discipline` conta essas chamadas.
 
+## Critérios dos casos não críticos (rodada 3, frente 2)
+
+Os seis bugs não críticos que passaram na campanha de 17/12 ganharam um critério determinístico cada. Em todos eles, quem exercita o caminho é o runner, com um provedor roteirizado ou com chamadas próprias. Por isso os seis são `model_free`.
+
+| caso | cenário | critério | o que lê | como o caminho é exercitado |
+|---|---|---|---|---|
+| `running-turn-without-step` | `restart_recovery` | `unscheduled_turn_fails` (gate, 10) | o turno que não consegue enfileirar o primeiro passo termina `failed` com `harness.enqueue_failed`, e a mensagem seguinte da sessão conclui | o runner pausa o worker da fila com SIGSTOP e manda um `harness::send` numa sessão lateral |
+| `observers-silent-after-dispose` | `restart_recovery` | `bindings_outlive_absence` (gate, 10) | um binding de estado com `once` e prazo (`lifecycle.expires_in_ms`), armado antes de uma ausência, entrega uma vez depois dela | o runner pausa o Harness com SIGSTOP até o engine descartar os observadores dele (cerca de 90 s), solta e muda a chave |
+| `reused-child-ignores-root` | `spawn_depth_cap` | `reused_child_root` (10) | a sessão filha reaproveitada guarda a raiz do segundo spawn em `metadata.fs_scope.root` | o runner chama `harness::spawn` duas vezes com o mesmo `session_id` e duas raízes |
+| `unknown-function-hits-gate` | `router_fault_contract` | `call_pairing`, caso `gate` | um hook de pré-chamada ligado à sessão vê a chamada do fixture e nunca a do id que a política permite e nenhum worker registra | o provedor roteirizado pede as duas chamadas num passo |
+| `compaction-anchor-off-path` | `context_compaction` | `empty_and_busy`, sonda `off_path_boundary` | compactar depois de um registro cujo `tail_start_entry_id` está fora do caminho resume o caminho inteiro (`ok`), em vez de responder `empty` | o runner grava o registro com `session::append` e chama `harness::compact` |
+| `transient-resumes-never-reset` | `router_fault_contract` | `midstream_resume`, caso `streak` | o stream cai, o passo seguinte dá certo, e o stream cai três vezes mais: o sucesso devolve as três retomadas, e a primeira retomada espera o backoff (1,5 s ou mais) | o provedor roteirizado |
+
+**Pesos.**
+- **`restart_recovery`:** os dois gates novos tiraram 5 pontos de cada um destes critérios:
+  - `store_survives_restart`: de 15 para 10;
+  - `ready_once`: de 15 para 10;
+  - `held_turn_recovers`: de 30 para 25;
+  - `status_done`: de 15 para 10.
+- **`spawn_depth_cap`:** o novo critério tirou 5 pontos de dois critérios:
+  - `cap_enforced`: de 50 para 45;
+  - `chain_reaches_cap`: de 30 para 25.
+- **O total segue em 100.** O agente nulo continua com 0: as sondas só valem quando a parte do agente funcionou.
+
+**Onde a pausa funciona.**
+- O SIGSTOP só acontece quando o runner está na mesma máquina da stack. Antes de pausar, o runner confere que o `/proc/<pid>/cmdline` de cada processo bate com o comando que o `compose::ps` informa.
+- Em outra máquina, os dois gates ficam sem verificação.
+- A pausa acrescenta uns 5 minutos por run.
+
+**Por que o binding tem prazo.** Desde o iii-sdk 0.27.0, o próprio SDK refaz o `observe` de um handle sem `max_fires` nem `expires_in` quando o engine avisa que o observador caiu. Na primeira prova, o binding sem prazo entregou com a chave ligada em 3 de 3 runs. O binding de um agente tem prazo, e então só o Harness o rearma (`when_disposed_while_away`). Com prazo, o binding da sonda lê o mesmo caminho.
+
+**Por que o caso `unknown-function-hits-gate` mudou de cenário.**
+- A recusa antecipada (workers#2093) fica no laço do turno.
+- Uma chamada direta por `harness::function::call` não passa por ela. O engine responde `function_not_found` depois dos hooks, com ou sem a correção.
+- Por isso o critério saiu do `dispatch_pipeline` e foi para o `router_fault_contract`.
+
+**Prova no lab** (18/12, deepseek-flash, 3 runs por braço, 30 runs, US$ 0,14; resumo em [`results/historical-regressions-non-critical.json`](results/historical-regressions-non-critical.json), campanha em `~/tmp/analises/lab/campaigns/crit-nc3`):
+- **Chave desligada** (1.23.2 com o patch, sem chave): o critério novo passou em 3 de 3 runs nos seis casos, e todos os runs fecharam com nota 100.
+- **Chave ligada:** o critério novo caiu em 3 de 3 runs nos seis casos, e nenhum outro critério perdeu ponto. Detecção de 6 de 6 (Wilson 95%: 0,61 a 1,00). O motivo diz a propriedade quebrada:
+  - `status_with_queue_stopped=Some("running"), failure_code=None, next_message_status=None`;
+  - `stopped_ms=90067, binding_observed_again=false, deliveries=0`;
+  - `stored_root=Some(".../first")`, em vez de `.../second`;
+  - `pre_call_hook_saw=["e2etest::fault_effect_…", "e2etest::fault_unknown_…"]`;
+  - `off_path_boundary: ... "nothing to compact yet — the conversation still fits word for word."`;
+  - `streak: status="failed" stream_calls=5 gaps_ms=[45, 68, 43, 51] ... "outcome": "exhausted"`.
+- **Atribuição:** pôs no produto os runs vermelhos de cinco casos. No `reused-child-ignores-root`, ela pôs 2 dos 3 runs no modelo, pelo caminho da tarefa principal. Como o critério é `model_free`, isso não derruba a detecção.
+
 ## Convenções de todos os arquivos
 
 - **`Rate`**: `{k, n, rate, low, high}`, a proporção com o intervalo de Wilson de 95%, como em `analyses.md`. `rate`, `low` e `high` somem quando `n` é 0.
