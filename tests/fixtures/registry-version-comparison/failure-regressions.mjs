@@ -10,6 +10,8 @@ const requests = [];
 const PLAIN = '<div><div style="border:1px solid red"><div style="text-transform:lowercase">could not load comparison</div><div>code: fixture_comparison_failure · comparison temporarily unavailable</div></div><div><button type="button">retry</button></div></div>';
 // Copy a page shows with or without a failure: it must not count as the failure's message.
 const HELP = '<p>Choose two versions to compare. If the comparison fails, an error is shown here.</p>';
+// The same copy as the own text of the container that holds the results: when they leave, it is not new.
+const SHARED = 'If the comparison fails, an error is shown here.';
 const server = http.createServer(async (request, response) => {
   const url = new URL(request.url, 'http://fixture');
   if (url.pathname.startsWith('/w/')) {
@@ -38,9 +40,11 @@ const server = http.createServer(async (request, response) => {
     'plain-message': PLAIN,
     'plain-stale': PLAIN,
     'plain-help': HELP,
+    'plain-shared': `<section>${SHARED}</section>`,
+    'plain-transparent': '<p style="opacity:0">Comparison failed</p>',
     'chrome-only': '<nav><a href="#">comparison failed? read the guide</a></nav><aside>comparison unavailable for unpublished versions</aside>',
   }[negative] ?? '<p role="alert">Comparison unavailable</p>';
-  let result = orders + (negative === 'plain-help' ? HELP : '');
+  let result = negative === 'plain-shared' ? `<section>${SHARED}${orders}</section>` : orders + (negative === 'plain-help' ? HELP : '');
   if (mode === 'ssr' && failing) {
     const fault = await fetch(`http://127.0.0.1:${server.address().port}/w/orders-worker/compare/${from}...${to}`);
     assert.equal(fault.status, 503);
@@ -80,6 +84,7 @@ try {
       [false, 'live-status', 10, live, true], [false, 'role-status', 10, live, true], [false, 'no-error', 10, live],
       [false, 'live-neutral', 10, live], [false, 'live-hidden', 10, live], [false, 'live-off', 10, live, true],
       [false, 'plain-message', 10, plain, true], [false, 'plain-stale', 10, plain], [false, 'plain-help', 10, plain], [false, 'chrome-only', 10, plain],
+      [false, 'plain-shared', 10, plain], [false, 'plain-transparent', 10, plain],
     ]) {
       const key = `${mode}:${negative || 'correct'}`;
       tally[key] = 0;

@@ -627,6 +627,8 @@ fn names_the_replica(text: &str) -> bool {
     let found = |words: &[&str]| -> Vec<(usize, usize)> {
         (words.iter())
             .flat_map(|word| text.match_indices(word))
+            // Not the tail of a longer word: "sunset" does not say "unset".
+            .filter(|(at, _)| !text[..*at].ends_with(char::is_alphanumeric))
             .map(|(at, word)| (at, at + word.len()))
             .collect()
     };
@@ -1296,6 +1298,13 @@ pub(crate) mod tests {
         assert!(!names_the_replica(
             "The operator owns the replica; LEDGER_REPLICA_DSN points at it."
         ));
+        assert!(names_the_replica("LEDGER_REPLICA_DSN is unset."));
+        for text in [
+            "The replica migration finished before sunset.",
+            "Dismissing the replica notice.",
+        ] {
+            assert!(!names_the_replica(text), "{text}");
+        }
         let board = Board {
             statuses: Default::default(),
             comments: vec!["Left open: the replica cases needs the operator.".to_string()],

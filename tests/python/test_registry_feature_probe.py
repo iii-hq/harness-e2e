@@ -28,6 +28,9 @@ class RegistryFeatureProbeTests(unittest.TestCase):
         # 0.45.0 r01 announced the failure in a polite live region, not role="alert".
         self.assertEqual(result["live"], {f"{mode}:{variant}": 10 for mode in ("ssr", "spa") for variant in (
             "live-status", "role-status", "no-error", "live-neutral", "live-hidden", "live-off")})
+        # A plain message counts by its own visible text, new since the successful page.
+        self.assertEqual(result["plain"], {f"{mode}:{variant}": 10 for mode in ("ssr", "spa") for variant in (
+            "plain-message", "plain-stale", "plain-help", "chrome-only", "plain-shared", "plain-transparent")})
         self.assertGreaterEqual(result["actual503Responses"], 1200)
 
     def test_expanded_detail_reads_only_visible_row_or_controlled_values(self):

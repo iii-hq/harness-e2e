@@ -137,10 +137,11 @@ async function apiProbes() {
 const errorRegions = '[role="alert"], [role="status"], [aria-live]:not([aria-live="off"])';
 // Outside a region (the house StatusPanel is a plain div), a message counts only in main, not in its nav or side panels.
 const pageChrome = 'nav, aside, [role="navigation"], [role="complementary"]';
+// A message is its element's own text, so copy that stays while a result beside it leaves is not new.
 const plainMessages = page => page.evaluate(chrome => [...document.querySelectorAll('main *')].filter(node => !node.closest(chrome)
-  && node.checkVisibility() && /fail|error|unavailable|could not|unable/i.test([...node.childNodes]
-    .filter(child => child.nodeType === Node.TEXT_NODE).map(child => child.textContent).join(''))
-  && /compar/i.test(node.innerText)).map(node => node.innerText.trim()), pageChrome);
+  && node.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && /compar/i.test(node.innerText))
+  .map(node => [...node.childNodes].filter(child => child.nodeType === Node.TEXT_NODE).map(child => child.textContent).join('').trim())
+  .filter(text => /fail|error|unavailable|could not|unable/i.test(text)), pageChrome);
 
 async function comparisonFailure(page, baseUrl, mode, verdictTimeout = timeout, screenshotPath) {
   const errors = [];
@@ -182,9 +183,10 @@ async function comparisonFailure(page, baseUrl, mode, verdictTimeout = timeout, 
         && !document.body.innerText.toLowerCase().includes('orders::get')
         && ([...document.querySelectorAll(regions)].some(node => node.checkVisibility() && (node.matches('[role="alert"]')
           ? node.innerText.trim() : /fail|error|unavailable|could not|unable/i.test(node.innerText)))
-          || [...document.querySelectorAll('main *')].some(node => !node.closest(chrome) && node.checkVisibility()
+          || [...document.querySelectorAll('main *')].some(node => !node.closest(chrome)
+            && node.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
             && /fail|error|unavailable|could not|unable/i.test(own(node)) && /compar/i.test(node.innerText)
-            && !standing.includes(node.innerText.trim())));
+            && !standing.includes(own(node).trim())));
     }, { from: expectedFrom, to: expectedTo, regions: errorRegions, chrome: pageChrome, standing }, { timeout: verdictTimeout });
   } catch (failure) { error = String(failure); }
   try {
