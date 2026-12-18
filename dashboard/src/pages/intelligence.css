@@ -11,12 +11,11 @@
    a narrow pane instead of wrapping. */
 .in-areas ul {
   display: flex;
+  flex-wrap: wrap;
   gap: calc(var(--spacing) * 1);
   margin: 0;
   padding: 0;
-  overflow-x: auto;
   list-style: none;
-  scrollbar-width: none;
 }
 
 .in-area {
@@ -64,6 +63,10 @@
   gap: calc(var(--spacing) * 3);
 }
 
+.in-combination + .in-combination {
+  margin-top: calc(var(--spacing) * 4);
+}
+
 .in-block {
   display: flex;
   flex-direction: column;
@@ -79,18 +82,25 @@
   gap: calc(var(--spacing) * 2) calc(var(--spacing) * 3);
 }
 
-.in-h2,
-.in-h3 {
+.in-h2 {
   margin: 0;
   color: var(--color-ink);
   font-size: var(--ds-text-md, 0.875rem);
+  font-weight: 600;
+  line-height: calc(var(--spacing) * 5.5);
+}
+
+.in-h3 {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--ds-text-sm, 0.8125rem);
   font-weight: 600;
 }
 
 .in-h4 {
   margin: 0;
   color: var(--color-ink);
-  font-size: var(--ds-text-sm, 0.8125rem);
+  font-size: var(--text-xs);
   font-weight: 600;
 }
 
@@ -111,6 +121,7 @@
   margin: 0;
   padding-left: calc(var(--spacing) * 4);
   color: var(--color-ink);
+  list-style: disc;
   font-size: var(--ds-text-sm, 0.8125rem);
 }
 
@@ -195,9 +206,67 @@
   font-variant-numeric: tabular-nums;
 }
 
-.in-table td.in-wrap {
-  min-width: 14rem;
+/* The host table as the other pages set it: legacy.css styles bare th and
+   td (mono, lowercase, nowrap), not these; the host's row border has no
+   colour of its own. Every branch is written out: the bundle's scoping
+   prefixes each one. */
+.in-table th,
+.in-table td {
+  padding: calc(var(--spacing) * 1.5);
+  vertical-align: middle;
+  font-family: var(--font-sans);
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.in-table th {
+  height: calc(var(--spacing) * 9);
+  color: var(--color-ink-faint);
+  font-size: var(--text-xs);
+  font-weight: 500;
+}
+
+.in-table td {
+  color: var(--color-ink);
+  font-size: var(--ds-text-sm, 0.8125rem);
   white-space: normal;
+}
+
+.in-table td.in-num,
+.in-table td.in-mono {
+  font-family: var(--font-mono);
+}
+
+.in-table td.in-num {
+  white-space: nowrap;
+}
+
+/* Prose wraps, but no narrower than a few words: past that the table
+   scrolls inside its viewport. */
+.in-table td:not(.in-num) {
+  min-width: 8rem;
+}
+
+.in-table th:first-child,
+.in-table td:first-child {
+  padding-inline-start: calc(var(--spacing) * 2);
+}
+
+.in-table th:last-child,
+.in-table td:last-child {
+  padding-inline-end: calc(var(--spacing) * 2);
+}
+
+.in-table tr {
+  border-bottom: var(--ds-row-divider, 1px solid var(--color-edge));
+}
+
+.in-table tbody tr:last-child {
+  border-bottom: 0;
+}
+
+.in-table td.in-wrap {
+  min-width: 10rem;
 }
 
 .in-clamp {
@@ -224,7 +293,7 @@
 /* The executive view's areas: one background step, no border. */
 .in-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
   gap: calc(var(--spacing) * 2);
 }
 
@@ -242,15 +311,6 @@
 
 .in-card:hover {
   background: var(--color-surface-hover);
-}
-
-.in-eyebrow {
-  color: var(--color-ink-faint);
-  font-family: var(--font-mono);
-  font-size: var(--ds-text-label, 0.6875rem);
-  font-weight: 500;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
 }
 
 .in-card-value {

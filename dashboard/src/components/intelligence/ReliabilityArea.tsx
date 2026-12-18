@@ -29,29 +29,38 @@ function SubjectCell({ subject }: { subject: string }) {
 
 /** What the labs read: the executions, linked. */
 export function LabScope({ view }: { view: IntelligenceView }) {
+  const [open, setOpen] = useState(false)
   if (view.lab.length === 0) return null
   const runs = view.lab.reduce((total, execution) => total + execution.runs, 0)
   return (
-    <p className="in-lead" data-lab-scope>
-      The newest execution of each suite, model and profile of the last{' '}
-      {plural(view.window_days, 'day')}: {plural(runs, 'run')} in{' '}
-      {view.lab.map((execution, index) => (
-        <span key={execution.id}>
-          {index > 0 ? ', ' : ''}
-          <a className="in-link" href={hashForExecution(execution.id)}>
-            {execution.label || execution.suite}
-          </a>
-          <span className="in-faint">
-            {' '}
-            ({execution.model}, {formatDateTime(execution.started_at)})
-          </span>
-        </span>
-      ))}
-      {view.lab_left_out > 0
-        ? `; ${plural(view.lab_left_out, 'older series', 'older series')} left out`
-        : ''}
-      .
-    </p>
+    <DisclosureLayer
+      id="in-lab-scope"
+      label="Executions read"
+      scent={`${plural(runs, 'run')} in ${plural(view.lab.length, 'execution')}, the newest of each suite, model and profile of the last ${plural(view.window_days, 'day')}${view.lab_left_out > 0 ? `; ${view.lab_left_out} older left out` : ''}`}
+      open={open}
+      onToggle={setOpen}
+    >
+      <ReadingTable
+        caption="Executions read"
+        columns={['Execution', 'Model', 'Started', 'Runs']}
+        numeric={[3]}
+      >
+        {view.lab.map((execution) => (
+          <TableRow key={execution.id} data-lab-scope={execution.id}>
+            <TableCell>
+              <a className="in-link" href={hashForExecution(execution.id)}>
+                {execution.label || execution.suite}
+              </a>
+            </TableCell>
+            <TableCell className="in-mono in-small">
+              {execution.model}
+            </TableCell>
+            <TableCell>{formatDateTime(execution.started_at)}</TableCell>
+            <TableCell className="in-num">{execution.runs}</TableCell>
+          </TableRow>
+        ))}
+      </ReadingTable>
+    </DisclosureLayer>
   )
 }
 

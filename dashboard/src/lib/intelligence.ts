@@ -78,6 +78,24 @@ export type Insights = GroupInsights & {
   calibration?: AaCalibration | null
   /** Each run that fell short, attributed to the component that failed. */
   attribution: Attribution
+  /** Each run as a causal graph, summed: the Console leaves the graphs out. */
+  trajectory?: {
+    runs: number
+    subjects: Record<string, TrajectorySummary>
+    by_scenario: Record<string, TrajectorySummary>
+  }
+}
+
+/** Shares of a run's calls; null without calls. */
+export type TrajectorySummary = {
+  runs: number
+  calls_mean: number | null
+  contributing: number | null
+  redundant: number | null
+  dead_ends: number | null
+  discarded: number | null
+  failed_calls: number | null
+  artificial_dependencies: number | null
 }
 
 export type Component =
@@ -966,8 +984,10 @@ export function executiveChange(row: ExecutiveRow): {
   if (row.unit === 'rate')
     return { value: difference * 100, format: (m) => `${m.toFixed(1)} pp` }
   // A whole count moves by counts; a mean of counts moves by its share.
+  if (row.unit === 'pp')
+    return { value: difference, format: (m) => `${m.toFixed(1)} pp` }
   const whole = Number.isInteger(row.previous) && Number.isInteger(row.current)
-  if (row.unit === 'pp' || (row.unit === 'count' && whole))
+  if (row.unit === 'count' && whole)
     return {
       value: difference,
       format: (m) => (Number.isInteger(m) ? String(m) : m.toFixed(2)),

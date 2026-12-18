@@ -87,7 +87,7 @@ function AttributionSection({ view }: { view: IntelligenceView }) {
               <TableCell className="in-num">
                 {percent(runs / Math.max(attribution.failures, 1))}
               </TableCell>
-              <TableCell className="in-mono in-small">
+              <TableCell className="in-small">
                 {confidence(component)}
               </TableCell>
             </TableRow>
@@ -184,6 +184,7 @@ export function FailuresArea({ view }: { view: IntelligenceView }) {
     )
   }
   const efficiency = view.insights.efficiency
+  const trajectory = view.insights.trajectory
   return (
     <>
       <LabScope view={view} />
@@ -207,7 +208,7 @@ export function FailuresArea({ view }: { view: IntelligenceView }) {
                 <TableCell className="in-num">
                   {percent(count.runs / Math.max(failures.failed, 1))}
                 </TableCell>
-                <TableCell className="in-mono in-small">
+                <TableCell className="in-small">
                   {Object.entries(count.causes)
                     .sort((a, b) => b[1] - a[1])
                     .map(([cause, runs]) => `${causeLabel(cause)} ${runs}`)
@@ -269,7 +270,7 @@ export function FailuresArea({ view }: { view: IntelligenceView }) {
                   {test.example ? (
                     <span className="in-rate">
                       <a
-                        className="in-link in-mono in-small"
+                        className="in-link in-small"
                         href={hashForExecution(test.example.execution)}
                       >
                         {causeLabel(test.example.cause)}
@@ -311,6 +312,54 @@ export function FailuresArea({ view }: { view: IntelligenceView }) {
           ))}
         </ReadingTable>
       </AreaSection>
+
+      {trajectory && trajectory.runs > 0 ? (
+        <AreaSection
+          id="in-trajectory"
+          title="What fed the delivery"
+          lead={`Each run with a transcript as a causal graph (${plural(trajectory.runs, 'run')}): a call contributes when a path leads from it to the final answer or a write that stood. The rest is waste: the same call again after it worked, a read whose result led nowhere, a write overwritten before the end, a failed call, or a call made a turn later than it could have been.`}
+        >
+          <ReadingTable
+            caption="Share of calls by what they fed, per subject"
+            columns={[
+              'Subject',
+              'Runs',
+              'Calls per run',
+              'Contributed',
+              'Repeated',
+              'Dead ends',
+              'Discarded',
+              'Failed',
+              'A turn late',
+            ]}
+            numeric={[1, 2, 3, 4, 5, 6, 7, 8]}
+          >
+            {Object.entries(trajectory.subjects).map(([subject, read]) => (
+              <TableRow key={subject} data-trajectory={subject}>
+                <TableCell className="in-mono in-small">{subject}</TableCell>
+                <TableCell className="in-num">{read.runs}</TableCell>
+                <TableCell className="in-num">
+                  {read.calls_mean?.toFixed(1) ?? '—'}
+                </TableCell>
+                {(
+                  [
+                    'contributing',
+                    'redundant',
+                    'dead_ends',
+                    'discarded',
+                    'failed_calls',
+                    'artificial_dependencies',
+                  ] as const
+                ).map((key) => (
+                  <TableCell key={key} className="in-num">
+                    {read[key] == null ? '—' : percent(read[key])}
+                  </TableCell>
+                ))}
+              </TableRow>
+            ))}
+          </ReadingTable>
+        </AreaSection>
+      ) : null}
 
       <AreaSection
         id="in-problems"

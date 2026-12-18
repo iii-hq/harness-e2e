@@ -1,6 +1,8 @@
 import { Skeleton, TableCell, TableRow } from '@iii-dev/console-ui'
-import { useCallback, useEffect, useState } from 'react'
+import { Download } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DashboardPageActions } from '@/components/DashboardPageActions'
+import { GithubImportDialog } from '@/components/GithubImportDialog'
 import { ExperimentsArea } from '@/components/intelligence/ExperimentsArea'
 import { FailuresArea } from '@/components/intelligence/FailuresArea'
 import { HealthArea } from '@/components/intelligence/HealthArea'
@@ -12,13 +14,14 @@ import {
 } from '@/components/intelligence/parts'
 import { ReleaseArea } from '@/components/intelligence/ReleaseArea'
 import { ReliabilityArea } from '@/components/intelligence/ReliabilityArea'
+import { LocalRunnerDialog } from '@/components/LocalRunnerDialog'
+import type { HeaderAction } from '@/components/shell/HeaderActions'
 import { DeltaValue } from '@/design-system'
 import {
   hashForIntelligence,
   INTELLIGENCE_AREAS,
   type IntelligenceArea,
 } from '@/hooks/use-hash-route'
-import { useLatestRequest } from '@/hooks/use-latest-request'
 import { useRunChanges } from '@/hooks/use-run-changes'
 import {
   type DashboardDataBridge,
@@ -83,7 +86,7 @@ function AreaCard({
       href={hashForIntelligence(area)}
       data-area-card={area}
     >
-      <span className="in-eyebrow">{AREA_LABELS[area]}</span>
+      <span className="ds-label">{AREA_LABELS[area]}</span>
       <span className="in-card-value">{value}</span>
       <span className="in-card-detail">{detail}</span>
     </a>
@@ -200,10 +203,14 @@ function Overview({ view }: { view: IntelligenceView }) {
 
       <AreaSection
         id="in-intelligence"
-        title="Harness intelligence"
+        title={
+          release
+            ? `Harness ${releaseText(release.previous)} against ${releaseText(release.latest)}`
+            : 'The latest release against the previous one'
+        }
         lead={
           release
-            ? `The runs of both releases together, every suite, model and profile they share: ${release.previous_side.runs} runs before, ${release.current_side.runs} now.`
+            ? `The runs of both releases together, every suite, model and profile they share: ${release.previous_side.runs} runs before, ${release.current_side.runs} now. Harness Lift comes from the lab's matrix.`
             : 'Previous against current, once two releases ran.'
         }
       >
@@ -274,7 +281,9 @@ function Overview({ view }: { view: IntelligenceView }) {
       </section>
 
       <p className="in-lead in-faint" data-lab-cost>
-        Cost per success over the last {plural(view.window_days, 'day')}:{' '}
+        Over the newest execution of each series of the last{' '}
+        {plural(view.window_days, 'day')}, not only the two releases: cost per
+        success{' '}
         {efficiency.cost_per_success == null
           ? 'not priced'
           : formatCost(efficiency.cost_per_success)}{' '}
@@ -298,34 +307,69 @@ export function IntelligencePage({ area }: { area: IntelligenceArea }) {
   const [bridge, setBridge] = useState<DashboardDataBridge | null>(null)
   const [view, setView] = useState<IntelligenceView | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const begin = useLatestRequest()
+  // One reading at a time: it takes seconds, and while an execution runs
+  // every finished run asks again. Dropping the slower answer for the newer
+  // request would keep the page on its skeleton until the runs stop, so a
+  // change during a reading asks once more after it lands instead.
+  const reading = useRef(false)
+  const again = useRef(false)
 
-  const load = useCallback(async () => {
-    const pending = begin()
+  const load = useCallback(async (): Promise<void> => {
+    if (reading.current) {
+      again.current = true
+      return
+    }
+    reading.current = true
     try {
       const next = await getDashboardDataBridge()
-      if (!pending.isCurrent()) return
       setBridge(next)
-      const answer = await next.getIntelligence()
-      if (!pending.isCurrent()) return
-      setView(answer)
+      setView(await next.getIntelligence())
       setError(null)
     } catch (cause) {
-      if (pending.isCurrent())
-        setError(cause instanceof Error ? cause.message : String(cause))
+      setError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      reading.current = false
+      if (again.current) {
+        again.current = false
+        void load()
+      }
     }
-  }, [begin])
+  }, [])
 
   useEffect(() => {
     void load()
   }, [load])
   useRunChanges(bridge, load, 400, RELOAD_INTERVAL_MS)
+  const [runnerOpen, setRunnerOpen] = useState(false)
+  const [importOpen, setImportOpen] = useState(false)
+  // The same actions as the other pages: import CI runs, run tests.
+  const actions = useMemo(
+    (): HeaderAction[] | undefined =>
+      bridge
+        ? [
+            {
+              id: 'import',
+              label: 'Import from GitHub',
+              icon: Download,
+              onSelect: () => setImportOpen(true),
+            },
+            {
+              id: 'run',
+              label: 'Run tests',
+              primary: true,
+              onSelect: () => setRunnerOpen(true),
+            },
+          ]
+        : undefined,
+    [bridge],
+  )
 
   return (
     <div className="ds-root ex-page in-page" data-area={area}>
       <DashboardPageActions
         active="intelligence"
         actionsLabel="Intelligence actions"
+        actions={actions}
       />
       <header className="ex-header">
         <h1>{area === 'overview' ? 'Intelligence' : AREA_LABELS[area]}</h1>
@@ -357,6 +401,19 @@ export function IntelligencePage({ area }: { area: IntelligenceArea }) {
       ) : (
         <HealthArea view={view} />
       )}
+      <LocalRunnerDialog
+        bridge={bridge}
+        open={runnerOpen}
+        parameters={null}
+        label=""
+        onClose={() => setRunnerOpen(false)}
+      />
+      <GithubImportDialog
+        bridge={bridge}
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        onImported={() => void load()}
+      />
     </div>
   )
 }

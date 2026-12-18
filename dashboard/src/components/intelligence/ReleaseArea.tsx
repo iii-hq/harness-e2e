@@ -21,6 +21,15 @@ import {
   RecommendationLabel,
 } from './parts'
 
+/** A rate moves by points, as in the executive view; the rest relatively. */
+function impactChange(row: ImpactRow): number | null {
+  if (row.unit === 'percent')
+    return row.previous == null || row.current == null
+      ? null
+      : (row.current - row.previous) * 100
+  return row.change == null ? null : row.change * 100
+}
+
 function impactValue(row: ImpactRow, value: number | null) {
   if (value == null) return NOT_REPORTED
   if (row.unit === 'percent') return percent(value)
@@ -127,9 +136,11 @@ function CombinationReport({
               </TableCell>
               <TableCell className="in-num">
                 <DeltaValue
-                  value={row.change == null ? null : row.change * 100}
+                  value={impactChange(row)}
                   format={(magnitude) =>
-                    `${magnitude.toFixed(magnitude < 10 ? 1 : 0)}%`
+                    row.unit === 'percent'
+                      ? `${magnitude.toFixed(1)} pp`
+                      : `${magnitude.toFixed(magnitude < 10 ? 1 : 0)}%`
                   }
                   betterWhen={row.higher_is_better ? 'higher' : 'lower'}
                 />
@@ -233,7 +244,7 @@ function CombinationReport({
                 ) : capability.current.n === 0 ? (
                   <StatusLabel state="never_run" label="Not run" />
                 ) : (
-                  <StatusLabel state="never_run" label="Within the margin" />
+                  <span className="in-faint">Within the margin</span>
                 )}
               </TableCell>
             </TableRow>
@@ -278,7 +289,7 @@ export function ReleaseArea({ release }: { release: ReleaseView | null }) {
       <AreaSection
         id="in-release-summary"
         title={`Harness ${releaseText(release.previous)} → ${releaseText(release.latest)}`}
-        lead="Each suite, model and profile that ran on both releases, read as harness-e2e release reads two executions. One hold holds the release; one cannot-tell keeps it from shipping."
+        lead="Each suite, model and profile that ran on both releases, compared run by run with the calibrated verdict. One hold holds the release; one cannot-tell keeps it from shipping."
       >
         <ReadingTable
           caption="The release step, combination by combination"

@@ -310,7 +310,12 @@ pub(super) fn view(
         documents.extend(read.into_iter().map(|document| (id.to_owned(), document)));
     }
 
-    let insights = intelligence::insights(documents.iter().map(|(_, document)| document));
+    let mut insights = intelligence::insights(documents.iter().map(|(_, document)| document));
+    // ponytail: the Console shows the trajectory's summaries; each run's
+    // graph and waste stay with `harness-e2e insights`, a graph view if the
+    // Failures area needs one.
+    insights.trajectory.wastes.clear();
+    insights.trajectory.graphs.clear();
     let attempt_executions = attempt_executions(&documents, &insights.attribution);
     let failures = failures(&documents);
     let continuity = continuity(&documents);
@@ -335,7 +340,6 @@ pub(super) fn view(
         calibration.push(read_execution(summary, &read));
         documents.extend(read);
     }
-    let mut insights = insights;
     insights.calibration = Some({
         // ponytail: the earlier executions are read whole, then lose their
         // transcripts (A/A reads outcomes, scores and cost); a lighter reader

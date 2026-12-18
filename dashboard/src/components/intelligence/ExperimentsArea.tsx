@@ -1,4 +1,5 @@
 import { TableCell, TableRow } from '@iii-dev/console-ui'
+import type { ReactNode } from 'react'
 import { formatCost, formatDateTime, NOT_REPORTED, plural } from '@/lib/format'
 import type { IntelligenceView } from '@/lib/intelligence'
 import {
@@ -11,6 +12,10 @@ import {
   modelName,
 } from '@/lib/lab'
 import { AreaSection, NotMeasured, RateValue, ReadingTable } from './parts'
+
+function Faint({ children }: { children: ReactNode }) {
+  return <span className="in-faint">{children}</span>
+}
 
 function campaignText(campaign: Campaign | undefined, at?: string): string {
   const parts = []
@@ -74,7 +79,7 @@ function Ablation({ ablation }: { ablation: AblationSummary }) {
                     ? 'Everything on'
                     : `${config.off.join(' + ')} off`}
                 </span>
-                <span className="in-detail">
+                <span className="in-faint in-small">
                   {config.off.length === 0
                     ? 'the reference'
                     : config.off.map((id) => titles[id] ?? id).join('; ')}
@@ -90,9 +95,11 @@ function Ablation({ ablation }: { ablation: AblationSummary }) {
                   {config.summary.score?.toFixed(1) ?? NOT_REPORTED}
                 </TableCell>
                 <TableCell className="in-num">
-                  {config.summary.cost_usd == null
-                    ? 'not priced'
-                    : formatCost(config.summary.cost_usd)}
+                  {config.summary.cost_usd == null ? (
+                    <Faint>not priced</Faint>
+                  ) : (
+                    formatCost(config.summary.cost_usd)
+                  )}
                 </TableCell>
                 <TableCell className="in-num">
                   {config.effect ? (
@@ -101,7 +108,7 @@ function Ablation({ ablation }: { ablation: AblationSummary }) {
                       unit="pp"
                     />
                   ) : (
-                    'reference'
+                    <Faint>reference</Faint>
                   )}
                 </TableCell>
                 <TableCell className="in-num">
@@ -111,11 +118,11 @@ function Ablation({ ablation }: { ablation: AblationSummary }) {
                       unit="relative"
                     />
                   ) : (
-                    ''
+                    <Faint>{NOT_REPORTED}</Faint>
                   )}
                 </TableCell>
                 <TableCell className="in-small">
-                  {config.verdict?.verdict ?? ''}
+                  {config.verdict?.verdict ?? <Faint>{NOT_REPORTED}</Faint>}
                 </TableCell>
               </>
             ) : (
@@ -209,9 +216,11 @@ function Lift({ lift }: { lift: LiftSummary }) {
                 ) : null}
               </TableCell>
               <TableCell className="in-num">
-                {cell.summary?.cost_usd == null
-                  ? 'not priced'
-                  : formatCost(cell.summary.cost_usd)}
+                {cell.summary?.cost_usd == null ? (
+                  <Faint>not priced</Faint>
+                ) : (
+                  formatCost(cell.summary.cost_usd)
+                )}
               </TableCell>
               <TableCell className="in-num">
                 {cell.lift ? (
@@ -221,11 +230,13 @@ function Lift({ lift }: { lift: LiftSummary }) {
                 )}
               </TableCell>
               <TableCell className="in-small">
-                {frontier.has(cell.arm)
-                  ? 'on the frontier'
-                  : unpriced.has(cell.arm)
-                    ? 'unpriced'
-                    : ''}
+                {frontier.has(cell.arm) ? (
+                  'on the frontier'
+                ) : (
+                  <Faint>
+                    {unpriced.has(cell.arm) ? 'unpriced' : NOT_REPORTED}
+                  </Faint>
+                )}
               </TableCell>
             </TableRow>
           ))}
@@ -271,7 +282,7 @@ function Forking({ forking }: { forking: ForkingSummary }) {
             <TableCell className="in-wrap">
               <span className="in-rate">
                 <span>{variant.question}</span>
-                <span className="in-detail">
+                <span className="in-faint in-small">
                   {variant.id} · {variant.model}
                 </span>
               </span>
@@ -289,7 +300,9 @@ function Forking({ forking }: { forking: ForkingSummary }) {
                 <span className="in-faint">reference</span>
               )}
             </TableCell>
-            <TableCell className="in-small">{variant.answer ?? ''}</TableCell>
+            <TableCell className="in-small">
+              {variant.answer ?? <Faint>{NOT_REPORTED}</Faint>}
+            </TableCell>
           </TableRow>
         ))}
       </ReadingTable>

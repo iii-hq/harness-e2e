@@ -1,10 +1,13 @@
 import { TableCell, TableRow } from '@iii-dev/console-ui'
+import { useState } from 'react'
+import { DisclosureLayer } from '@/components/DisclosureLayer'
 import { StatusLabel } from '@/design-system'
 import { hashForExecution, hashForTestHistory } from '@/hooks/use-hash-route'
 import { formatCost, formatDateTime, NOT_REPORTED, plural } from '@/lib/format'
 import {
   COMPONENT_LABELS,
   CONCERN_LABELS,
+  type Health,
   type HealthIndicator,
   type IntelligenceView,
   percent,
@@ -33,8 +36,20 @@ function Standing({ indicator }: { indicator: HealthIndicator }) {
 }
 
 function LabEntries({ summary }: { summary: DefectSummary }) {
+  const [open, setOpen] = useState(false)
   const entries = summary.entries ?? []
   const historical = summary.kind === 'historical_regressions'
+  const outcomes = Object.entries(
+    entries.reduce<Record<string, number>>((counts, entry) => {
+      counts[entry.outcome] = (counts[entry.outcome] ?? 0) + 1
+      return counts
+    }, {}),
+  )
+    .map(
+      ([outcome, count]) =>
+        `${count} ${(LAB_OUTCOMES[outcome] ?? outcome).toLowerCase()}`,
+    )
+    .join(' · ')
   return (
     <div className="in-block" data-lab={summary.kind}>
       <h3 className="in-h3">
@@ -52,49 +67,70 @@ function LabEntries({ summary }: { summary: DefectSummary }) {
           : ''}
         .
       </p>
-      <ReadingTable
-        caption={
-          historical
-            ? 'Historical regressions re-injected'
-            : 'Mutations planted'
-        }
-        columns={[
-          historical ? 'Bug' : 'Mutation',
-          'Critical',
-          'Tests',
-          'Outcome',
-        ]}
+      <DisclosureLayer
+        id={`in-lab-${summary.kind}`}
+        label={historical ? 'Each bug' : 'Each mutation'}
+        scent={outcomes}
+        open={open}
+        onToggle={setOpen}
       >
-        {entries.map((entry) => (
-          <TableRow key={entry.id} data-lab-entry={entry.id}>
-            <TableCell className="in-wrap">
-              <span className="in-rate">
-                <span>{entry.bug_title ?? entry.title ?? entry.id}</span>
-                <span className="in-detail">
-                  {entry.expect ? `${entry.expect} · ` : ''}
-                  {entry.id}
-                  {entry.category ? ` · ${entry.category}` : ''}
+        <ReadingTable
+          caption={
+            historical
+              ? 'Historical regressions re-injected'
+              : 'Mutations planted'
+          }
+          columns={[
+            historical ? 'Bug' : 'Mutation',
+            'Critical',
+            'Tests',
+            'Outcome',
+          ]}
+        >
+          {entries.map((entry) => (
+            <TableRow key={entry.id} data-lab-entry={entry.id}>
+              <TableCell className="in-wrap">
+                <span className="in-rate">
+                  <span>{entry.bug_title ?? entry.title ?? entry.id}</span>
+                  <span className="in-detail">
+                    {entry.expect ? `${entry.expect} · ` : ''}
+                    {entry.id}
+                    {entry.category ? ` · ${entry.category}` : ''}
+                  </span>
                 </span>
-              </span>
-            </TableCell>
-            <TableCell>{entry.critical ? 'critical' : ''}</TableCell>
-            <TableCell className="in-mono in-small in-wrap">
-              {(entry.scenarios ?? []).map(testLabel).join(', ')}
-            </TableCell>
-            <TableCell>
-              <StatusLabel
-                state={labOutcomeState(entry.outcome)}
-                label={LAB_OUTCOMES[entry.outcome] ?? entry.outcome}
-              />
-            </TableCell>
-          </TableRow>
-        ))}
-      </ReadingTable>
+              </TableCell>
+              <TableCell>{entry.critical ? 'critical' : ''}</TableCell>
+              <TableCell className="in-mono in-small in-wrap">
+                {(entry.scenarios ?? []).map(testLabel).join(', ')}
+              </TableCell>
+              <TableCell>
+                <StatusLabel
+                  state={labOutcomeState(entry.outcome)}
+                  label={LAB_OUTCOMES[entry.outcome] ?? entry.outcome}
+                />
+              </TableCell>
+            </TableRow>
+          ))}
+        </ReadingTable>
+      </DisclosureLayer>
     </div>
   )
 }
 
+function investigationScent(items: Health['investigating']): string {
+  const counts = new Map<string, number>()
+  for (const item of items)
+    counts.set(item.concern, (counts.get(item.concern) ?? 0) + 1)
+  return [...counts]
+    .map(
+      ([concern, count]) =>
+        `${count} ${CONCERN_LABELS[concern as keyof typeof CONCERN_LABELS].toLowerCase()}`,
+    )
+    .join(' · ')
+}
+
 export function HealthArea({ view }: { view: IntelligenceView }) {
+  const [investigatingOpen, setInvestigatingOpen] = useState(false)
   const { health } = view
   const evaluator = health.evaluator
   const newest = health.calibration[0]
@@ -345,36 +381,44 @@ export function HealthArea({ view }: { view: IntelligenceView }) {
             runs.
           </NotMeasured>
         ) : (
-          <ReadingTable
-            caption="Scenarios under investigation"
-            columns={['Test', 'Concern', 'Detail']}
+          <DisclosureLayer
+            id="in-investigating-list"
+            label="Each test"
+            scent={investigationScent(health.investigating)}
+            open={investigatingOpen}
+            onToggle={setInvestigatingOpen}
           >
-            {health.investigating.map((item) => (
-              <TableRow
-                key={`${item.concern}:${item.test}`}
-                data-concern={item.concern}
-              >
-                <TableCell>
-                  <a className="in-link" href={hashForTestHistory(item.test)}>
-                    {testLabel(item.test)}
-                  </a>
-                </TableCell>
-                <TableCell>{CONCERN_LABELS[item.concern]}</TableCell>
-                <TableCell className="in-faint in-small">
-                  {item.execution ? (
-                    <a
-                      className="in-link"
-                      href={hashForExecution(item.execution)}
-                    >
-                      {item.detail}
+            <ReadingTable
+              caption="Scenarios under investigation"
+              columns={['Test', 'Concern', 'Detail']}
+            >
+              {health.investigating.map((item) => (
+                <TableRow
+                  key={`${item.concern}:${item.test}`}
+                  data-concern={item.concern}
+                >
+                  <TableCell>
+                    <a className="in-link" href={hashForTestHistory(item.test)}>
+                      {testLabel(item.test)}
                     </a>
-                  ) : (
-                    item.detail
-                  )}
-                </TableCell>
-              </TableRow>
-            ))}
-          </ReadingTable>
+                  </TableCell>
+                  <TableCell>{CONCERN_LABELS[item.concern]}</TableCell>
+                  <TableCell className="in-faint in-small">
+                    {item.execution ? (
+                      <a
+                        className="in-link"
+                        href={hashForExecution(item.execution)}
+                      >
+                        {item.detail}
+                      </a>
+                    ) : (
+                      item.detail
+                    )}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </ReadingTable>
+          </DisclosureLayer>
         )}
       </AreaSection>
 

@@ -1,5 +1,4 @@
 import {
-  StatusPanel,
   Table,
   TableBody,
   TableCaption,
@@ -9,8 +8,9 @@ import {
   TableRow,
   TableViewport,
 } from '@iii-dev/console-ui'
+import { CircleDashed } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { StatusLabel } from '@/design-system'
+import { EmptyState, StatusLabel } from '@/design-system'
 import {
   percent,
   type Rate,
@@ -122,8 +122,12 @@ export function NotMeasured({
   children: ReactNode
 }) {
   return (
-    <div data-not-measured>
-      <StatusPanel variant="info" headline={title} detail={children} />
-    </div>
+    <EmptyState
+      data-not-measured
+      headingLevel={3}
+      icon={<CircleDashed size={20} />}
+      title={title}
+      description={children}
+    />
   )
 }
