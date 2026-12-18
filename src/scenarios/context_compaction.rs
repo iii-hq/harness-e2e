@@ -445,10 +445,21 @@ fn transcript_checks(
         .into_iter()
         .filter(|(id, _)| *id == outcome_id)
         .collect();
+    // The sender's row: the start notice itself on Harness before the
+    // command rows (workers#2135), the `command` row since, with the notice
+    // at `e_<compaction>_started`.
     let notice_id = format!("e_idem_{}", mechanism::entry_safe(&compact_key(run_id)));
-    let notices = mechanism::customs(transcript, "notice")
+    let started_id = format!("e_{}_started", mechanism::entry_safe(compaction_id));
+    let commands = mechanism::customs(transcript, "command")
         .into_iter()
         .filter(|(id, data)| *id == notice_id && data["compaction_id"] == compaction_id)
+        .count();
+    let notices = mechanism::customs(transcript, "notice")
+        .into_iter()
+        .filter(|(id, data)| {
+            (*id == notice_id || (commands == 1 && *id == started_id))
+                && data["compaction_id"] == compaction_id
+        })
         .count();
     let record_ok = match records.as_slice() {
         [(_, data)] => {
@@ -520,7 +531,9 @@ fn transcript_checks(
         check(
             "start_notice",
             notices == 1,
-            format!("{notices} `{notice_id}` notice(s) for {compaction_id}"),
+            format!(
+                "{notices} notice(s) for {compaction_id} at `{notice_id}`, or at `{started_id}` under {commands} command row(s)"
+            ),
         ),
         check(
             "outcome_record",
@@ -793,6 +806,33 @@ mod tests {
     fn a_healthy_transcript_passes_every_check() {
         let (transcript, events) = healthy();
         assert_eq!(failing(&transcript, &events), Vec::<String>::new());
+    }
+
+    /// Since the command rows (workers#2135) the sender's row is a
+    /// `command` and the start notice has its own id; without the command
+    /// row, a notice at that id is not the sender's.
+    #[test]
+    fn the_start_notice_counts_under_the_command_row_too() {
+        let (mut transcript, events) = healthy();
+        let sender = format!("e_idem_{}", mechanism::entry_safe(&compact_key(RUN)));
+        let messages = transcript["messages"].as_array_mut().unwrap();
+        let at = messages
+            .iter()
+            .position(|entry| entry["entry_id"] == sender.as_str())
+            .unwrap();
+        messages[at]["entry_id"] = json!("e_cmp_1_started");
+        let command = custom(
+            &sender,
+            "command",
+            json!({ "compaction_id": "cmp_1", "name": "compact" }),
+        );
+        messages.insert(at, command);
+        assert_eq!(failing(&transcript, &events), Vec::<String>::new());
+        transcript["messages"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|entry| entry["entry_id"] != sender.as_str());
+        assert_eq!(failing(&transcript, &events), ["start_notice"]);
     }
 
     #[test]
