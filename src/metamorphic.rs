@@ -243,9 +243,17 @@ pub fn missing(original: &str, rewrite: &str) -> Vec<String> {
         .collect()
 }
 
-/// The protected byte ranges of `text`.
+/// The byte ranges a rule-made variant leaves alone: the protected spans,
+/// and every quoted span whatever its length (a long quote, such as a SQL
+/// statement, is not protected from a rewrite in words, but a typo inside it
+/// changes the task: the campaign saw `amount` become `aomunt` in one).
 fn protected_ranges(text: &str) -> Vec<std::ops::Range<usize>> {
-    PROTECTED.find_iter(text).map(|m| m.range()).collect()
+    static QUOTED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""[^"\n]*""#).unwrap());
+    PROTECTED
+        .find_iter(text)
+        .chain(QUOTED.find_iter(text))
+        .map(|m| m.range())
+        .collect()
 }
 
 const BEFORE: &str = "Some context you can ignore: the office moves to the third floor next \
@@ -293,9 +301,11 @@ fn typos(prompt: &str, seed: u64) -> String {
 fn split(prompt: &str) -> Option<[String; 2]> {
     static SENTENCE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[.!?:]\s+").unwrap());
     let middle = prompt.len() / 2;
+    let ranges = protected_ranges(prompt);
     let nearest = |cuts: Vec<usize>| {
         cuts.into_iter()
             .filter(|&cut| cut > 0 && cut < prompt.len())
+            .filter(|&cut| !ranges.iter().any(|r| r.start < cut && cut < r.end))
             .min_by_key(|&cut| cut.abs_diff(middle))
     };
     let cut = nearest(prompt.match_indices("\n\n").map(|(at, _)| at).collect())
@@ -717,6 +727,16 @@ mod tests {
         assert!(missing(PROMPT, &typed).is_empty(), "{typed}");
         assert_eq!(typed.len(), PROMPT.len());
         assert_ne!(typos(PROMPT, 0), typos(PROMPT, 1));
+        let sql =
+            "Run sql \"CREATE TABLE fixtest (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, \
+            amount INTEGER, created TEXT, updated TEXT, status TEXT, comment TEXT)\" first.";
+        for seed in 0..5 {
+            let typed = typos(sql, seed);
+            assert!(
+                typed.contains("name TEXT, amount INTEGER, created TEXT"),
+                "{typed}"
+            );
+        }
 
         let [first, second] = split(PROMPT).unwrap();
         assert!(first.ends_with("300 characters."));
