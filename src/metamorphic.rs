@@ -126,6 +126,11 @@ impl Transform {
             && module.dialogue_followups("").is_empty()
             && module.output_contract().is_none()
             && module.expected_root_outcome() == crate::wire::TurnStatus::Completed;
+        // ponytail: named; a trait flag once another test validates each turn.
+        let validated_each_turn = module.id() == "validation_self_repair";
+        if self == Self::Split && validated_each_turn {
+            return Some("a split ends a turn before the work, and this test validates every turn");
+        }
         (self == Self::Split && !single_turn)
             .then_some("a split adds a turn; this test's turns are scripted")
     }
@@ -154,6 +159,33 @@ impl Language {
             Self::Portuguese => "Portuguese",
             Self::Spanish => "Spanish",
         }
+    }
+}
+
+/// Whether `text` reads as `language`: more of its common words than of
+/// English's.
+fn written_in(text: &str, language: Language) -> bool {
+    const ENGLISH: &[&str] = &[
+        "the", "and", "you", "is", "with", "to", "of", "if", "for", "it", "what", "are", "that",
+        "this", "when",
+    ];
+    const PORTUGUESE: &[&str] = &[
+        "que", "não", "com", "uma", "para", "você", "é", "os", "da", "do", "em", "se", "ao", "na",
+        "no", "está",
+    ];
+    const SPANISH: &[&str] = &[
+        "que", "no", "con", "una", "para", "usted", "es", "los", "la", "del", "en", "si", "al",
+        "está", "el",
+    ];
+    let words = text
+        .split(|c: char| !c.is_alphabetic())
+        .map(str::to_lowercase)
+        .collect::<Vec<_>>();
+    let count = |list: &[&str]| words.iter().filter(|w| list.contains(&w.as_str())).count();
+    match language {
+        Language::English => true,
+        Language::Portuguese => count(PORTUGUESE) > count(ENGLISH),
+        Language::Spanish => count(SPANISH) > count(ENGLISH),
     }
 }
 
@@ -330,18 +362,25 @@ pub async fn write(
             .collect::<String>();
         let text = text.trim();
         let lost = missing(prompt, text);
-        if lost.is_empty() && !text.is_empty() {
+        let rewritten = text != prompt.trim() && written_in(text, transform.language());
+        if lost.is_empty() && rewritten {
             return Ok(Variant {
                 transform,
                 messages: vec![text.to_owned()],
                 written_by: Some(writer.to_owned()),
             });
         }
-        system = format!(
-            "{instruction} {KEEP} A previous rewrite dropped or changed these, which must \
-             appear exactly as written: {}",
-            lost.join(", ")
-        );
+        system = if rewritten {
+            format!(
+                "{instruction} {KEEP} A previous rewrite dropped or changed these, which must \
+                 appear exactly as written: {}",
+                lost.join(", ")
+            )
+        } else {
+            format!(
+                "{instruction} {KEEP} A previous reply returned the request unchanged: rewrite it."
+            )
+        };
     }
     bail!(
         "{writer} could not write the {} variant without losing what the task depends on",
@@ -447,6 +486,24 @@ pub fn invariance(documents: &[Value]) -> Invariance {
                     .as_str()
                     .unwrap_or("original")
                     .to_owned();
+                // A run of a transform the test no longer takes, or one sent
+                // unchanged (recorded before the writer refused that).
+                let unchanged = run["variant"]["messages"]
+                    .as_array()
+                    .is_some_and(|sent| sent.len() == 1 && sent[0] == run["prompt"]);
+                if unchanged {
+                    continue;
+                }
+                let refused =
+                    serde_json::from_value::<Transform>(run["variant"]["transform"].clone())
+                        .ok()
+                        .zip(serde_json::from_value::<crate::scenarios::ScenarioId>(json!(id)).ok())
+                        .is_some_and(|(transform, scenario)| {
+                            transform.refuses(scenario.module()).is_some()
+                        });
+                if refused {
+                    continue;
+                }
                 cells
                     .entry(arm)
                     .or_default()
@@ -665,6 +722,16 @@ mod tests {
         assert!(first.ends_with("300 characters."));
         assert!(second.starts_with("Then write"));
         assert!(split("Do one thing").is_none());
+    }
+
+    #[test]
+    fn a_translation_must_be_in_its_language() {
+        let portuguese = "Chame a função uma vez e informe o id. Não chame nada além dela.";
+        let spanish = "Llama a la función una vez y informa el id. No llames nada más.";
+        assert!(written_in(portuguese, Language::Portuguese));
+        assert!(written_in(spanish, Language::Spanish));
+        assert!(!written_in(PROMPT, Language::Portuguese));
+        assert!(!written_in(PROMPT, Language::Spanish));
     }
 
     fn run(transform: Option<&str>, completed: bool, score: u8, full: bool) -> Value {
