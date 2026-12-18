@@ -183,6 +183,16 @@ pub trait Scenario: Send + Sync {
     fn achievable(&self) -> bool {
         true
     }
+    /// Whether the task needs a function call and leaves a change behind.
+    /// An agent of known quality that skips them (no work, or the last change
+    /// undone) delivers something wrong only where the task needs them
+    /// (`evaluator_check`). Out of `behavior_sha256`.
+    fn needs_calls(&self) -> bool {
+        true
+    }
+    fn needs_change(&self) -> bool {
+        true
+    }
     fn agent_profile(&self) -> Option<&'static str> {
         None
     }

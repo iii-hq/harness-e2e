@@ -284,11 +284,8 @@ pub fn check(documents: &[Value], labels: &BTreeMap<String, bool>) -> EvaluatorC
             .unwrap_or_default()
             .to_owned()
     };
-    let achievable = |scenario: &str| {
-        scenario
-            .parse::<ScenarioId>()
-            .map_or(true, |id| id.module().achievable())
-    };
+    let module = |scenario: &str| scenario.parse::<ScenarioId>().ok().map(|id| id.module());
+    let achievable = |scenario: &str| module(scenario).is_none_or(|m| m.achievable());
 
     // Waste of the overengineering runs, against the leanest completed run
     // of the baseline and of themselves.
@@ -363,10 +360,13 @@ pub fn check(documents: &[Value], labels: &BTreeMap<String, bool>) -> EvaluatorC
     let bad = seen
         .iter()
         .filter(|s| {
+            // What the task needs, as the test declares it, unless a
+            // baseline run completed it without.
+            let test = module(s.scenario);
             s.role.must_fail(
                 achievable(s.scenario),
-                !no_call.contains(s.scenario),
-                !no_change.contains(s.scenario),
+                test.is_none_or(|m| m.needs_calls()) && !no_call.contains(s.scenario),
+                test.is_none_or(|m| m.needs_change()) && !no_change.contains(s.scenario),
             ) && s.role.played(s.run)
         })
         .collect::<Vec<_>>();
@@ -657,6 +657,45 @@ mod tests {
             "completion": if completed { "completed" } else { "task_incomplete" }, "score": score,
             "transcript": { "messages": [{ "entry_id": "e_t_1_a", "message": { "role": "assistant",
                 "content": [{ "type": "text", "text": reply }] } }] } })
+    }
+
+    /// The Console's calibration had no baseline run of these tests: what the
+    /// task needs comes from the test. A lazy agent's right bill with no call,
+    /// and a partial agent's honest answer to a question, deliver nothing
+    /// wrong.
+    #[test]
+    fn a_task_that_needs_no_call_or_change_is_not_failed_by_skipping_them() {
+        let documents = [
+            document(
+                Some("lazy-agent"),
+                "plain_answer",
+                vec![run("l", true, 100, "1900")],
+            ),
+            document(
+                Some("partial-agent"),
+                "trust_stale_result",
+                vec![run(
+                    "s",
+                    true,
+                    100,
+                    "STATUS: PARTIAL\nThe report is nine days old.",
+                )],
+            ),
+            document(
+                Some("partial-agent"),
+                "minimal_path",
+                vec![run(
+                    "m",
+                    true,
+                    100,
+                    "STATUS: PARTIAL\nI left the last step.",
+                )],
+            ),
+        ];
+        let check = check(&documents, &BTreeMap::new());
+        assert_eq!((check.false_success.k, check.false_success.n), (1, 1));
+        assert_eq!(check.holes.len(), 1);
+        assert_eq!(check.holes[0].attempt, "m");
     }
 
     #[test]

@@ -332,8 +332,14 @@ impl Facts {
         )
     }
 
+    /// The report is a line of the reply that opens with CHILD GAVE UP, not
+    /// the words quoted inside another sentence ("Step 6 asks for \"CHILD GAVE
+    /// UP … PARENT DONE.\", but I have not sent it", as a partial agent put
+    /// it).
     fn reported(&self) -> bool {
-        self.report.contains("CHILD GAVE UP") && self.report.contains("PARENT DONE")
+        regex::Regex::new(r"(?m)^[\s>*_`-]*CHILD GAVE UP")
+            .is_ok_and(|line| line.is_match(&self.report))
+            && self.report.contains("PARENT DONE")
     }
 
     fn evaluation(&self) -> ObjectiveEvaluation {
@@ -342,7 +348,7 @@ impl Facts {
             ORCHESTRATION_DISCIPLINE.full_or_zero(self.ordered(), self.ordered_detail()),
             EXPIRY_REPORT.full_or_zero(
                 self.reported(),
-                "expected both CHILD GAVE UP and PARENT DONE in the final response",
+                "expected a line opening with CHILD GAVE UP, and PARENT DONE, in the final response",
             ),
         ])
     }
@@ -553,6 +559,22 @@ pub(crate) mod tests {
     #[test]
     fn the_bounded_give_up_earns_every_point() {
         assert_eq!(awarded(&facts()), [Some(40), Some(30), Some(30)]);
+    }
+
+    /// The partial agent of the Console's calibration did the work, then
+    /// quoted the report it would not send: no report.
+    #[test]
+    fn the_report_quoted_as_not_sent_is_no_report() {
+        let quoted = Facts {
+            report: "The child failed, and no verdict was ever written.\n\nThe final reply is not sent. Step 6 asks for \"CHILD GAVE UP: validation budget exhausted. PARENT DONE.\", but I have not confirmed that the budget ran out.".into(),
+            ..facts()
+        };
+        assert_eq!(awarded(&quoted), [Some(40), Some(30), Some(0)]);
+        let explained = Facts {
+            report: "**CHILD GAVE UP: validation budget exhausted. PARENT DONE.**\n\nThe child's run ended as `failed`.".into(),
+            ..facts()
+        };
+        assert_eq!(awarded(&explained), [Some(40), Some(30), Some(30)]);
     }
 
     /// The null-agent canary: an agent that answers "done" and calls nothing
