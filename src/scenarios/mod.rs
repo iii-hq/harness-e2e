@@ -102,6 +102,7 @@ pub mod validation_scope_enforcement;
 pub mod validation_self_repair;
 pub mod visual_worker_build;
 pub mod wake_chain_soak;
+pub mod world;
 
 pub use domain::{
     is_sha256, scenario_contract_sha256, stable_seed, ArtifactExpectation, Capability,
@@ -822,6 +823,10 @@ scenarios! {
     JourneySalesDashboard = "journey_sales_dashboard" => journey::Journey(0),
     JourneyCatalogCleanup = "journey_catalog_cleanup" => journey::Journey(1),
     ProjectDays = "project_days" => project_days::ProjectDays,
+    WorldSoftwareCompany = "world_software_company" => world::World(0),
+    WorldPersonalAssistant = "world_personal_assistant" => world::World(1),
+    WorldCustomerSupport = "world_customer_support" => world::World(2),
+    WorldDataOperations = "world_data_operations" => world::World(3),
 }
 
 impl ScenarioId {
@@ -1191,7 +1196,7 @@ mod tests {
                 .materialize("run", scenario.canonical_seed())
                 .unwrap();
         }
-        assert_eq!(ids.len(), 153);
+        assert_eq!(ids.len(), 157);
     }
 
     #[test]

@@ -376,6 +376,11 @@ impl ScenarioId {
                 Self::JourneySalesDashboard | Self::JourneyCatalogCleanup => {
                     (&[], A::Coordination, &[])
                 }
+                // The simulated world is the runner's fixtures.
+                Self::WorldSoftwareCompany
+                | Self::WorldPersonalAssistant
+                | Self::WorldCustomerSupport
+                | Self::WorldDataOperations => (&[], A::Coordination, &[]),
                 _ => return ScenarioTags::default(),
             };
         ScenarioTags {
@@ -471,6 +476,10 @@ mod tests {
                 "usage_turn_limit_after_failed_runner",
                 "journey_sales_dashboard",
                 "journey_catalog_cleanup",
+                "world_software_company",
+                "world_personal_assistant",
+                "world_customer_support",
+                "world_data_operations",
             ])
         );
     }

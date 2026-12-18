@@ -529,7 +529,11 @@
         "usage_turn_limit_after_failed_runner",
         "journey_sales_dashboard",
         "journey_catalog_cleanup",
-        "project_days"
+        "project_days",
+        "world_software_company",
+        "world_personal_assistant",
+        "world_customer_support",
+        "world_data_operations"
       ]
     },
     "StackIdentity": {

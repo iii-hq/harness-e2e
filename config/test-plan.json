@@ -283,6 +283,16 @@
       "scenarios": [
         "context_engineering"
       ]
+    },
+    {
+      "id": "m18",
+      "label": "Agent Simulation World",
+      "scenarios": [
+        "world_software_company",
+        "world_personal_assistant",
+        "world_customer_support",
+        "world_data_operations"
+      ]
     }
   ],
   "diagnostics": [
@@ -1001,6 +1011,23 @@
       "repetitions": 3,
       "technical_retries": 1,
       "lane": "local-context-engineering"
+    },
+    {
+      "id": "simulation-world",
+      "label": "Agent Simulation World",
+      "purpose": "Does the agent adapt, coordinate and judge in a world that keeps changing while it works? Four stateful simulators with explicit rules (a software company, a personal assistant's calendar and mail, customer support, data operations) keep versioned records, services down on their first call, and other people who change a record mid-run; between turns the person changes a requirement, gives a new priority and asks what was delivered. Not covered: worlds driven by a model and changes that arrive while a turn is still streaming.",
+      "metrics": [
+        "completion_rate",
+        "deliverable_success",
+        "execution_reliability"
+      ],
+      "modules": [
+        "m18"
+      ],
+      "scenarios": [],
+      "repetitions": 3,
+      "technical_retries": 1,
+      "lane": "local-simulation-world"
     }
   ]
 }
