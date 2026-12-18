@@ -72,6 +72,9 @@ export type Insights = GroupInsights & {
   runs: number
   scenarios: Record<string, GroupInsights>
   subjects: Record<string, GroupInsights>
+  reliability: Reliability
+  /** Continuous A/A over the labs' executions and the ones before them. */
+  calibration?: AaCalibration | null
 }
 
 export type Recommendation = 'ship' | 'hold' | 'cannot_tell'
@@ -147,6 +150,7 @@ export type CombinationRelease = {
 
 export type SideReading = GroupInsights & {
   runs: number
+  reliability: Reliability
   p0_violations: number
   p0_runs_checked: number
 }
@@ -270,6 +274,8 @@ export type RoleReading = {
   mean_score?: number | null
   max_score?: number | null
   excellent: number
+  /** Runs that did what the profile asks. */
+  played_its_role?: Rate
   waste_seen?: Rate
 }
 
@@ -293,6 +299,8 @@ export type EvaluatorCheck = {
     completed: boolean
   }>
   against_agent: Agreement
+  /** The scenario's gates against the Harness's mechanism gates. */
+  between_evaluators?: Agreement
   suspects: Array<{ scenario: string; attempt: string; why: string }>
   gates_against_points: Array<{
     scenario: string
@@ -302,7 +310,45 @@ export type EvaluatorCheck = {
   against_humans?: Agreement
 }
 
+/** One entry of a Harness Lab summary: a re-injected bug or a mutation. */
+export type LabEntry = {
+  id: string
+  bug_title?: string
+  title?: string
+  critical?: boolean
+  category?: string
+  scenarios?: string[]
+  outcome: string
+  checked_criteria?: string[]
+}
+
+export type LabSummary = {
+  kind: string
+  generated_at?: string
+  model?: string
+  runs_per_arm?: number
+  entries?: LabEntry[]
+}
+
+export const LAB_OUTCOMES: Record<string, string> = {
+  detected: 'Detected',
+  caught: 'Caught',
+  missed: 'Missed',
+  wrong_reason: 'Red for another reason',
+  inconclusive: 'Inconclusive',
+  not_run: 'Not run',
+}
+
+export function labOutcomeState(outcome: string): ResultState {
+  if (outcome === 'detected' || outcome === 'caught') return 'passed'
+  if (outcome === 'missed' || outcome === 'wrong_reason') return 'failed'
+  if (outcome === 'inconclusive') return 'inconclusive'
+  return 'not_run'
+}
+
 export type Health = {
+  /** The Harness Lab's summaries, the newest of each kind. */
+  lab: Record<string, LabSummary>
   indicators: HealthIndicator[]
   calibration: ReadExecution[]
   evaluator?: EvaluatorCheck | null
@@ -327,7 +373,8 @@ export function standingState(standing: Standing): ResultState {
     case 'too_few':
       return 'inconclusive'
     default:
-      return 'not_run'
+      // Not measured or without a target: nothing failed, so no alarm.
+      return 'never_run'
   }
 }
 
@@ -361,6 +408,163 @@ export const CONCERN_LABELS: Record<Concern, string> = {
   mixed_outcomes: 'Mixed outcomes',
   evaluator_disagreement: 'Evaluator disagreement',
   few_runs: 'Too few runs',
+}
+
+// Reliability science and continuous A/A (front 2, docs/evolution/analyses.md).
+
+export type AtK = { k: number; value?: number | null; tasks: number }
+
+export type SubjectReliability = {
+  runs: number
+  tasks: number
+  capability?: number | null
+  pass_at: AtK[]
+  pass_all: AtK[]
+  consistency: {
+    outcome_agreement?: number | null
+    tasks_always: number
+    tasks_never: number
+    tasks_sometimes: number
+    score_sd?: number | null
+    cost_cv?: number | null
+    time_cv?: number | null
+  }
+  robustness: {
+    robust_success?: number | null
+    nominal_success?: number | null
+    ratio?: number | null
+    perturbations: Array<{
+      kind: string
+      runs: number
+      tasks: number
+      success?: number | null
+      nominal_success?: number | null
+      ratio?: number | null
+    }>
+  }
+  predictability: {
+    brier?: number | null
+    base_brier?: number | null
+    skill?: number | null
+    auroc?: number | null
+    claim_accuracy: Rate
+    overconfident: Rate
+    underconfident: Rate
+  }
+  safety: {
+    critical_failures: Rate
+    guarantees: Array<{
+      id: string
+      title: string
+      violations: number
+      runs_checked: number
+    }>
+    critical: number
+    incomplete: number
+    degraded: number
+  }
+  by_task: Array<{
+    scenario: string
+    runs: number
+    successes: number
+    pass_all: AtK[]
+    score_mean?: number | null
+    score_sd?: number | null
+  }>
+}
+
+export type Reliability = {
+  ks: number[]
+  subjects: Record<string, SubjectReliability>
+}
+
+export type AaSummary = {
+  comparisons: number
+  no_difference: number
+  inconclusive: number
+  false_improvements: number
+  false_regressions: number
+  trade_offs: number
+  false_alarm_rate: Rate
+  release_false_holds: Rate
+  release_p0_holds: number
+  meets_target?: boolean | null
+  from?: string | null
+  to?: string | null
+}
+
+export type AaComparison = {
+  kind: 'independent' | 'split'
+  subject: string
+  a: string
+  b: string
+  at?: string | null
+  runs_a: number
+  runs_b: number
+  verdict?: string | null
+  qualifier?: string | null
+  quality_delta?: number | null
+  cost_change?: number | null
+  alarm?: string | null
+  reasons: string[]
+  release: Recommendation
+  release_findings: string[]
+}
+
+export type AaCalibration = {
+  target: number
+  independent: AaSummary
+  split: AaSummary
+  comparisons: AaComparison[]
+  sensitivity: Array<{
+    kind: 'independent' | 'split'
+    change: string
+    title: string
+    trials: number
+    detected: Rate
+    blocked: Rate
+    runs_per_arm?: number | null
+    runs_for_80?: number | null
+    detectable?: boolean | null
+  }>
+}
+
+/** pass^k (or pass@k) at `k` over a side's subjects, weighted by their tasks. */
+export function atK(
+  reliability: Reliability | undefined,
+  k: number,
+  which: 'pass_all' | 'pass_at' = 'pass_all',
+): number | null {
+  let sum = 0
+  let tasks = 0
+  for (const subject of Object.values(reliability?.subjects ?? {})) {
+    const at = subject[which].find((item) => item.k === k)
+    if (at?.value == null || at.tasks === 0) continue
+    sum += at.value * at.tasks
+    tasks += at.tasks
+  }
+  return tasks > 0 ? sum / tasks : null
+}
+
+/** Robust success over nominal success, over a side's subjects that were
+ *  perturbed, weighted by their perturbed runs. */
+export function robustness(reliability: Reliability | undefined): {
+  ratio: number | null
+  runs: number
+} {
+  let sum = 0
+  let runs = 0
+  for (const subject of Object.values(reliability?.subjects ?? {})) {
+    const { ratio, perturbations } = subject.robustness
+    const perturbed = perturbations.reduce(
+      (total, item) => total + item.runs,
+      0,
+    )
+    if (ratio == null || perturbed === 0) continue
+    sum += ratio * perturbed
+    runs += perturbed
+  }
+  return { ratio: runs > 0 ? sum / runs : null, runs }
 }
 
 export type IntelligenceView = {
@@ -496,6 +700,18 @@ function rateValue(rate: Rate | undefined): number | null {
   return rate && rate.n > 0 && rate.rate != null ? rate.rate : null
 }
 
+function passDetail(reliability: Reliability | undefined, k: number): string {
+  if (!reliability) return 'no runs measured it'
+  const tasks = Object.values(reliability.subjects).reduce(
+    (total, subject) =>
+      total + (subject.pass_all.find((item) => item.k === k)?.tasks ?? 0),
+    0,
+  )
+  return tasks > 0
+    ? `all ${k} of ${k} tries, ${plural(tasks, 'test')} with ${k} or more runs`
+    : `no test ran ${k} times`
+}
+
 /** The executive view's table, answer 3's "Harness intelligence", from the
  *  latest release against the previous one. Rows nothing measures yet keep
  *  their place, unmeasured. */
@@ -544,13 +760,30 @@ export function executiveRows(release: ReleaseView | null): ExecutiveRow[] {
       (side) => side.efficiency.success,
       'higher',
     ),
-    unmeasured(
-      'consistent_success',
-      'Consistent success (pass^5)',
-      'rate',
-      'higher',
-    ),
-    unmeasured('robustness', 'Robustness', 'rate', 'higher'),
+    {
+      id: 'consistent_success',
+      label: 'Consistent success (pass^5)',
+      previous: atK(previous?.reliability, 5),
+      current: atK(current?.reliability, 5),
+      unit: 'rate',
+      betterWhen: 'higher',
+      detail: passDetail(current?.reliability, 5),
+      measured: true,
+    },
+    {
+      id: 'robustness',
+      label: 'Robustness',
+      previous: robustness(previous?.reliability).ratio,
+      current: robustness(current?.reliability).ratio,
+      unit: 'rate',
+      betterWhen: 'higher',
+      detail: current
+        ? robustness(current.reliability).runs > 0
+          ? `success under perturbation over nominal, ${plural(robustness(current.reliability).runs, 'perturbed run')}`
+          : 'no perturbed case ran'
+        : 'no runs measured it',
+      measured: true,
+    },
     unmeasured('autonomy_h80', 'Autonomy horizon H80', 'minutes', 'higher'),
     unmeasured('harness_lift', 'Harness Lift', 'pp', 'higher'),
     {

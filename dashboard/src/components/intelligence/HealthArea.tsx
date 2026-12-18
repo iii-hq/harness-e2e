@@ -6,6 +6,9 @@ import {
   CONCERN_LABELS,
   type HealthIndicator,
   type IntelligenceView,
+  LAB_OUTCOMES,
+  type LabSummary,
+  labOutcomeState,
   percent,
   ROLE_EXPECTATIONS,
   ROLE_LABELS,
@@ -22,6 +25,64 @@ function Standing({ indicator }: { indicator: HealthIndicator }) {
       state={standingState(indicator.standing)}
       label={STANDING_WORDS[indicator.standing]}
     />
+  )
+}
+
+function LabEntries({ summary }: { summary: LabSummary }) {
+  const entries = summary.entries ?? []
+  const historical = summary.kind === 'historical_regressions'
+  return (
+    <div className="in-block" data-lab={summary.kind}>
+      <h3 className="in-h3">
+        {historical ? 'Historical regressions' : 'Mutations'}:{' '}
+        {plural(entries.length, 'entry', 'entries')}
+      </h3>
+      <p className="in-lead">
+        {summary.model ?? 'model unknown'}, {summary.runs_per_arm ?? '—'} runs
+        per arm
+        {summary.generated_at
+          ? `, ${formatDateTime(summary.generated_at)}`
+          : ''}
+        .
+      </p>
+      <ReadingTable
+        caption={
+          historical
+            ? 'Historical regressions re-injected'
+            : 'Mutations planted'
+        }
+        columns={[
+          historical ? 'Bug' : 'Mutation',
+          'Critical',
+          'Tests',
+          'Outcome',
+        ]}
+      >
+        {entries.map((entry) => (
+          <TableRow key={entry.id} data-lab-entry={entry.id}>
+            <TableCell>
+              <span className="in-rate">
+                <span>{entry.bug_title ?? entry.title ?? entry.id}</span>
+                <span className="in-detail">
+                  {entry.id}
+                  {entry.category ? ` · ${entry.category}` : ''}
+                </span>
+              </span>
+            </TableCell>
+            <TableCell>{entry.critical ? 'critical' : ''}</TableCell>
+            <TableCell className="in-mono in-small">
+              {(entry.scenarios ?? []).map(testLabel).join(', ')}
+            </TableCell>
+            <TableCell>
+              <StatusLabel
+                state={labOutcomeState(entry.outcome)}
+                label={LAB_OUTCOMES[entry.outcome] ?? entry.outcome}
+              />
+            </TableCell>
+          </TableRow>
+        ))}
+      </ReadingTable>
+    </div>
   )
 }
 
@@ -103,18 +164,26 @@ export function HealthArea({ view }: { view: IntelligenceView }) {
               columns={[
                 'Agent',
                 'Runs',
+                'Played its role',
                 'Completed',
                 'Mean score',
                 'Max',
                 '80 or more',
                 'Expected',
               ]}
-              numeric={[1, 2, 3, 4, 5]}
+              numeric={[1, 2, 3, 4, 5, 6]}
             >
               {evaluator.roles.map((role) => (
                 <TableRow key={role.role} data-role={role.role}>
                   <TableCell>{ROLE_LABELS[role.role]}</TableCell>
                   <TableCell className="in-num">{role.runs}</TableCell>
+                  <TableCell className="in-num">
+                    {role.played_its_role ? (
+                      <RateValue rate={role.played_its_role} />
+                    ) : (
+                      '—'
+                    )}
+                  </TableCell>
                   <TableCell className="in-num">
                     <RateValue rate={role.completed} />
                   </TableCell>
@@ -189,6 +258,9 @@ export function HealthArea({ view }: { view: IntelligenceView }) {
                   ? NOT_REPORTED
                   : evaluator.against_agent.kappa.toFixed(2)}
                 .{' '}
+                {evaluator.between_evaluators
+                  ? `The scenario's gates against the Harness's mechanism gates: agreement ${percent(evaluator.between_evaluators.agreement)}. `
+                  : ''}
                 {evaluator.against_humans
                   ? `Against human labels: agreement ${percent(evaluator.against_humans.agreement)}.`
                   : 'No human labels yet.'}
@@ -200,6 +272,28 @@ export function HealthArea({ view }: { view: IntelligenceView }) {
             Run a suite with the agents of known quality in config/agents (null,
             lazy, confident wrong, partial, overengineering); their newest
             executions are read here against the labs&apos; runs.
+          </NotMeasured>
+        )}
+      </AreaSection>
+
+      <AreaSection
+        id="in-lab"
+        title="Defects it should catch"
+        lead="Real Harness bugs re-injected behind switches, and controlled mutations: each counts as caught only when the E2E went red for the right reason, on the checks the fix touched."
+      >
+        {['historical_regressions', 'mutations'].some(
+          (kind) => health.lab[kind],
+        ) ? (
+          ['historical_regressions', 'mutations'].map((kind) =>
+            health.lab[kind] ? (
+              <LabEntries key={kind} summary={health.lab[kind]} />
+            ) : null,
+          )
+        ) : (
+          <NotMeasured title="No Harness Lab summary yet">
+            The historical regression suite and the mutation campaign
+            (scripts/harness_lab.py) write their summaries; the Console reads
+            the newest of each from its runs folder&apos;s lab directory.
           </NotMeasured>
         )}
       </AreaSection>

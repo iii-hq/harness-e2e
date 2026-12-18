@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
+  atK,
   causeLabel,
   type ExecutiveRow,
   executiveChange,
   executiveRows,
   type ReleaseView,
+  type Reliability,
   type SideReading,
   standingState,
   targetText,
@@ -78,7 +80,7 @@ describe('executive view', () => {
       'generalization_gap',
     ])
     expect(rows.every((item) => item.current == null)).toBe(true)
-    expect(row('robustness')).toMatchObject({
+    expect(row('harness_lift')).toMatchObject({
       measured: false,
       detail: 'not measured yet',
     })
@@ -104,7 +106,7 @@ describe('executive view', () => {
     expect(change(row('critical_failures'))).toBe('1:1')
     expect(change(row('cost_per_success'))).toBe('1:25%')
     expect(change(row('user_effort'))).toBe('1:20%')
-    expect(change(row('robustness'))).toBeNull()
+    expect(change(row('harness_lift'))).toBeNull()
   })
 
   it('says a counted failure in words', () => {
@@ -128,6 +130,22 @@ describe('benchmark health', () => {
     expect(standingState('met')).toBe('passed')
     expect(standingState('too_few')).toBe('inconclusive')
     expect(standingState('missed')).toBe('failed')
-    expect(standingState('not_measured')).toBe('not_run')
+    expect(standingState('not_measured')).toBe('never_run')
+  })
+})
+
+describe('reliability', () => {
+  it('weights pass^k by the tests each subject ran k times', () => {
+    const subject = (value: number, tasks: number) => ({
+      pass_all: [{ k: 5, value, tasks }],
+      pass_at: [],
+    })
+    const reliability = {
+      ks: [5],
+      subjects: { a: subject(1, 3), b: subject(0.5, 1) },
+    } as unknown as Reliability
+    expect(atK(reliability, 5)).toBeCloseTo(0.875)
+    expect(atK(reliability, 3)).toBeNull()
+    expect(atK(undefined, 5)).toBeNull()
   })
 })

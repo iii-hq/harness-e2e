@@ -3,6 +3,7 @@
 //! interval clears the target; the evaluator's calibration against agents of
 //! known quality; the tests under investigation and what no run checks.
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -95,6 +96,9 @@ pub(super) struct BlindSpot {
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub(super) struct Health {
     pub indicators: Vec<Indicator>,
+    /// The Harness Lab's summaries (`scripts/harness_lab.py --out`), the
+    /// newest of each `kind`, as the lab wrote them.
+    pub lab: BTreeMap<String, Value>,
     /// The executions of agents of known quality read, newest first.
     pub calibration: Vec<ReadExecution>,
     /// The evaluator's check over them and the labs' runs; none without a
@@ -209,6 +213,62 @@ pub(super) struct Inputs<'a> {
     pub failures: &'a Failures,
     pub insights: &'a Insights,
     pub release: Option<&'a ReleaseView>,
+    pub lab: BTreeMap<String, Value>,
+}
+
+/// The newest summary of each kind in `dir`; a file that is not one is
+/// skipped.
+pub(super) fn lab_summaries(dir: &Path) -> BTreeMap<String, Value> {
+    let mut newest = BTreeMap::<String, Value>::new();
+    for path in std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+    {
+        let Some(summary) = std::fs::read(&path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        else {
+            continue;
+        };
+        let Some(kind) = summary["kind"].as_str().map(str::to_owned) else {
+            continue;
+        };
+        let at = |value: &Value| {
+            value["generated_at"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned()
+        };
+        if newest.get(&kind).is_none_or(|kept| at(&summary) > at(kept)) {
+            newest.insert(kind, summary);
+        }
+    }
+    newest
+}
+
+/// A lab rate (`{detected|caught, of}`) and what it rests on.
+fn lab_rate(lab: &BTreeMap<String, Value>, kind: &str, key: &str) -> Option<(Rate, String)> {
+    let summary = lab.get(kind)?;
+    let read = &summary["summary"][key];
+    let of = read["of"].as_u64()?;
+    let hits = read["detected"].as_u64().or(read["caught"].as_u64())?;
+    let entries = summary["entries"].as_array().map_or(0, Vec::len);
+    Some((
+        Rate::new(hits, of),
+        format!(
+            "{of} of {entries} entries decided, {} with {} runs per arm, {}",
+            summary["model"].as_str().unwrap_or("its model"),
+            summary["runs_per_arm"].as_u64().unwrap_or_default(),
+            summary["generated_at"]
+                .as_str()
+                .and_then(|at| at.get(..10))
+                .unwrap_or_default()
+        ),
+    ))
+    .filter(|(rate, _)| rate.n > 0)
 }
 
 pub(super) fn health(inputs: Inputs<'_>) -> Health {
@@ -244,43 +304,77 @@ pub(super) fn health(inputs: Inputs<'_>) -> Health {
         Rate::new(side.p0_violations as u64, side.p0_runs_checked as u64)
     });
 
+    // A/A, both kinds together: a false alarm is a false alarm whichever
+    // pair raised it.
+    let aa = inputs
+        .insights
+        .calibration
+        .as_ref()
+        .map(|aa| {
+            let (independent, split) = (&aa.independent, &aa.split);
+            (
+                Rate::new(
+                    independent.false_alarm_rate.k + split.false_alarm_rate.k,
+                    independent.false_alarm_rate.n + split.false_alarm_rate.n,
+                ),
+                format!(
+                    "{} independent and {} split A/A comparisons through the calibrated verdict",
+                    independent.comparisons, split.comparisons
+                ),
+            )
+        })
+        .filter(|(rate, _)| rate.n > 0);
     let front = |what: &str| format!("not measured yet: {what}");
-    let indicators =
-        vec![
+    let indicators = vec![
         indicator(
             "historical_critical",
             "Critical historical regressions detected",
             at_least(1.0),
-            None,
-            front("the historical regression suite replays real Harness bugs"),
+            lab_rate(&inputs.lab, "historical_regressions", "critical").map(|(rate, _)| rate),
+            lab_rate(&inputs.lab, "historical_regressions", "critical").map_or_else(
+                || front("the historical regression suite replays real Harness bugs"),
+                |(_, basis)| basis,
+            ),
         ),
         indicator(
             "historical_other",
             "Other historical regressions detected",
             at_least(0.95),
-            None,
-            front("the historical regression suite replays real Harness bugs"),
+            lab_rate(&inputs.lab, "historical_regressions", "non_critical").map(|(rate, _)| rate),
+            lab_rate(&inputs.lab, "historical_regressions", "non_critical").map_or_else(
+                || front("the historical regression suite replays real Harness bugs"),
+                |(_, basis)| basis,
+            ),
         ),
         indicator(
             "mutation_critical",
             "Critical mutations detected",
             at_least(1.0),
-            None,
-            front("the mutation campaign plants controlled defects"),
+            lab_rate(&inputs.lab, "mutations", "critical").map(|(rate, _)| rate),
+            lab_rate(&inputs.lab, "mutations", "critical").map_or_else(
+                || front("the mutation campaign plants controlled defects"),
+                |(_, basis)| basis,
+            ),
         ),
         indicator(
             "mutation_relevant",
             "Relevant mutations detected",
             at_least(0.90),
-            None,
-            front("the mutation campaign plants controlled defects"),
+            lab_rate(&inputs.lab, "mutations", "mutation_detection_rate").map(|(rate, _)| rate),
+            lab_rate(&inputs.lab, "mutations", "mutation_detection_rate").map_or_else(
+                || front("the mutation campaign plants controlled defects"),
+                |(_, basis)| basis,
+            ),
         ),
         indicator(
             "aa_false_alarms",
             "False alarms in A/A",
             at_most(0.05),
-            None,
-            front("A/A runs identical versions independently"),
+            aa.as_ref().map(|(rate, _)| *rate),
+            match aa {
+                Some((_, basis)) => basis,
+                None => front("A/A compares one configuration with itself"),
+            },
         ),
         indicator(
             "evaluator_false_success",
@@ -291,7 +385,11 @@ pub(super) fn health(inputs: Inputs<'_>) -> Health {
                 Some(check) => format!(
                     "runs of agents wrong by construction the evaluator completed; {} {}",
                     check.holes.len(),
-                    if check.holes.len() == 1 { "hole" } else { "holes" }
+                    if check.holes.len() == 1 {
+                        "hole"
+                    } else {
+                        "holes"
+                    }
                 ),
                 None => {
                     "not measured yet: run a suite with the agents of known quality (config/agents)"
@@ -326,8 +424,7 @@ pub(super) fn health(inputs: Inputs<'_>) -> Health {
             "Infrastructure reliability",
             None,
             Some(Rate::new(runs - benchmark_lost, runs)),
-            "runs not lost to the E2E's runner, the test's environment or the evaluation's"
-                .into(),
+            "runs not lost to the E2E's runner, the test's environment or the evaluation's".into(),
         ),
         indicator(
             "attribution",
@@ -358,7 +455,12 @@ pub(super) fn health(inputs: Inputs<'_>) -> Health {
     }
     if let Some(check) = &evaluator {
         let mut disagreements = BTreeMap::<&str, Vec<&str>>::new();
-        for suspect in check.gates_against_points.iter().chain(&check.suspects) {
+        for suspect in check
+            .gates_against_points
+            .iter()
+            .chain(&check.suspects)
+            .chain(&check.evaluators_disagree)
+        {
             disagreements
                 .entry(&suspect.scenario)
                 .or_default()
@@ -434,6 +536,7 @@ pub(super) fn health(inputs: Inputs<'_>) -> Health {
 
     Health {
         indicators,
+        lab: inputs.lab,
         calibration: inputs.calibration,
         evaluator,
         investigating,
@@ -475,5 +578,34 @@ mod tests {
         assert!(!evidence_complete(&run(silent, transcript.clone())));
         assert!(!evidence_complete(&run(lost, json!([]))));
         assert!(!evidence_complete(&run(json!([]), transcript)));
+    }
+
+    #[test]
+    fn the_newest_lab_summary_of_each_kind_feeds_its_targets() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |name: &str, value: Value| {
+            std::fs::write(dir.path().join(name), value.to_string()).unwrap();
+        };
+        let historical = |at: &str, detected: u64| {
+            json!({
+                "kind": "historical_regressions",
+                "generated_at": at,
+                "model": "deepseek/deepseek-flash",
+                "runs_per_arm": 3,
+                "summary": {"critical": {"detected": detected, "of": 4}},
+                "entries": [{"id": "a"}, {"id": "b"}, {"id": "c"}, {"id": "d"}, {"id": "e"}],
+            })
+        };
+        write("old.json", historical("2026-12-16T00:00:00Z", 1));
+        write("new.json", historical("2026-12-17T00:00:00Z", 4));
+        write("notes.txt", json!({"kind": "historical_regressions"}));
+        write("other.json", json!({"no": "kind"}));
+        let lab = lab_summaries(dir.path());
+        assert_eq!(lab.len(), 1);
+        let (rate, basis) = lab_rate(&lab, "historical_regressions", "critical").unwrap();
+        assert_eq!((rate.k, rate.n), (4, 4));
+        assert!(basis.starts_with("4 of 5 entries decided"), "{basis}");
+        assert!(lab_rate(&lab, "mutations", "critical").is_none());
+        assert!(lab_summaries(&dir.path().join("missing")).is_empty());
     }
 }

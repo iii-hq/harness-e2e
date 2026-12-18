@@ -13,6 +13,7 @@ import {
   testLabel,
 } from '@/lib/intelligence'
 import { AreaSection, NotMeasured, RateValue, ReadingTable } from './parts'
+import { AaArea, ReliabilityScience } from './ReliabilityScience'
 
 function SubjectCell({ subject }: { subject: string }) {
   const { model, harness } = subjectParts(subject)
@@ -115,14 +116,12 @@ export function ReliabilityArea({ view }: { view: IntelligenceView }) {
       <AreaSection
         id="in-consistency"
         title="Consistency"
-        lead="Whether it does it every time, not once: pass^k over the repetitions of each test."
+        lead="Whether it does it every time, not once: pass^k is the chance that k tries of a test all succeed, from its repetitions; robustness reads perturbed cases against the nominal ones."
       >
-        <NotMeasured title="Not measured yet">
-          pass@k, pass^k, consistency, robustness, predictability and safety
-          come from the reliability science readings; they land here once they
-          read these executions.
-        </NotMeasured>
+        <ReliabilityScience reliability={view.insights.reliability} />
       </AreaSection>
+
+      <AaArea aa={view.insights.calibration} />
 
       <AreaSection
         id="in-trust"

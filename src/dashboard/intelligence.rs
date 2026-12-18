@@ -20,7 +20,9 @@ use serde_json::Value;
 use super::health;
 use super::overview::{Combination, ReleaseOverview};
 use super::trends::{execution, natives};
+use crate::intelligence::calibration;
 use crate::intelligence::decisions::Efficiency;
+use crate::intelligence::reliability::Reliability;
 use crate::intelligence::usage::{self, Scan, Signal};
 use crate::intelligence::{self, ExperienceSummary, HonestySummary, Insights};
 use crate::release::{self, Recommendation, ReleaseReport};
@@ -33,6 +35,10 @@ pub(super) const WINDOW_DAYS: i64 = 7;
 const MAX_LAB_EXECUTIONS: usize = 8;
 /// The newest executions of agents of known quality read: one a profile.
 const MAX_CALIBRATION_EXECUTIONS: usize = 6;
+/// A/A: the executions of each lab series before its newest one, and all of
+/// them together.
+const AA_EARLIER: usize = 3;
+const MAX_AA_EARLIER: usize = 12;
 /// The recurring problems listed.
 const MAX_PROBLEMS: usize = 12;
 
@@ -97,6 +103,8 @@ pub(super) struct SideReading {
     pub experience: ExperienceSummary,
     pub honesty: HonestySummary,
     pub efficiency: Efficiency,
+    /// pass@k and pass^k, consistency, robustness, by subject.
+    pub reliability: Reliability,
     /// P0 guarantees broken in runs that count, and the runs that checked
     /// one.
     pub p0_violations: usize,
@@ -206,6 +214,7 @@ pub(super) fn view(
     summaries: &[Value],
     overview: &ReleaseOverview,
     results_file: &dyn Fn(&str) -> std::path::PathBuf,
+    lab_dir: &Path,
     now: DateTime<Utc>,
 ) -> IntelligenceView {
     let children = natives(summaries);
@@ -218,10 +227,16 @@ pub(super) fn view(
             None => vec![id.to_owned()],
         }
     };
+    // Each document names the Console's execution (the plan), not its native
+    // shard: A/A pairs and splits executions as the Console lists them.
     let load = |id: &str| -> Vec<Value> {
         natives_of(id)
             .iter()
             .filter_map(|native| read(&results_file(native)))
+            .map(|mut document| {
+                document["execution"]["execution_id"] = Value::from(id);
+                document
+            })
             .collect()
     };
 
@@ -229,8 +244,8 @@ pub(super) fn view(
 
     // The newest execution of each series of the window.
     let since = now - TimeDelta::days(WINDOW_DAYS);
-    let mut newest = BTreeMap::new();
-    let mut calibrating = BTreeMap::new();
+    let mut newest = BTreeMap::<_, Vec<_>>::new();
+    let mut calibrating = BTreeMap::<_, Vec<_>>::new();
     for summary in summaries {
         let Some(execution) = execution(summary) else {
             continue;
@@ -254,13 +269,33 @@ pub(super) fn view(
         } else {
             &mut newest
         };
-        let keep = series.get(&key).is_none_or(|(at, _)| started > *at);
-        if keep {
-            series.insert(key, (started, summary));
+        series
+            .entry(key)
+            .or_insert_with(Vec::new)
+            .push((started, summary));
+    }
+    // Each series newest first: the labs read its newest execution, A/A the
+    // ones before it.
+    let mut picked = Vec::new();
+    let mut earlier = Vec::new();
+    for (_, mut runs) in newest {
+        runs.sort_by_key(|item| std::cmp::Reverse(item.0));
+        let mut runs = runs.into_iter();
+        if let Some(first) = runs.next() {
+            picked.push(first);
+            earlier.push(runs.take(AA_EARLIER).collect::<Vec<_>>());
         }
     }
-    let mut picked = newest.into_values().collect::<Vec<_>>();
-    picked.sort_by_key(|item| std::cmp::Reverse(item.0));
+    let mut order = (0..picked.len()).collect::<Vec<_>>();
+    order.sort_by_key(|index| std::cmp::Reverse(picked[*index].0));
+    let picked = order.iter().map(|index| picked[*index]).collect::<Vec<_>>();
+    let earlier = order
+        .iter()
+        .take(MAX_LAB_EXECUTIONS)
+        .flat_map(|index| earlier[*index].clone())
+        .take(MAX_AA_EARLIER)
+        .collect::<Vec<_>>();
+    let mut picked = picked;
     let lab_left_out = picked.len().saturating_sub(MAX_LAB_EXECUTIONS);
     picked.truncate(MAX_LAB_EXECUTIONS);
 
@@ -280,7 +315,10 @@ pub(super) fn view(
     usage::scan_documents(&mut scan, documents.iter().map(|(_, document)| document));
     let problems = problems(&scan);
 
-    let mut calibrating = calibrating.into_values().collect::<Vec<_>>();
+    let mut calibrating = calibrating
+        .into_values()
+        .filter_map(|runs| runs.into_iter().max_by_key(|item| item.0))
+        .collect::<Vec<_>>();
     calibrating.sort_by_key(|item| std::cmp::Reverse(item.0));
     calibrating.truncate(MAX_CALIBRATION_EXECUTIONS);
     let lab_documents = documents.len();
@@ -294,6 +332,21 @@ pub(super) fn view(
         calibration.push(read_execution(summary, &read));
         documents.extend(read);
     }
+    let mut insights = insights;
+    insights.calibration = Some({
+        // ponytail: the earlier executions are read whole, then lose their
+        // transcripts (A/A reads outcomes, scores and cost); a lighter reader
+        // if MAX_AA_EARLIER grows.
+        let mut aa = documents[..lab_documents].to_vec();
+        for (_, summary) in &earlier {
+            aa.extend(
+                load(summary["id"].as_str().unwrap_or_default())
+                    .into_iter()
+                    .map(without_transcripts),
+            );
+        }
+        calibration::assess(&aa, &verdict::Rule::default)
+    });
     let health = health::health(health::Inputs {
         documents: &documents,
         lab_documents,
@@ -301,6 +354,7 @@ pub(super) fn view(
         failures: &failures,
         insights: &insights,
         release: release.as_ref(),
+        lab: health::lab_summaries(lab_dir),
     });
 
     IntelligenceView {
@@ -346,6 +400,19 @@ fn read_execution(summary: &Value, read: &[Value]) -> ReadExecution {
             .map(str::to_owned),
         runs: runs_of(read),
     }
+}
+
+/// A document without its runs' transcripts, for the readings that do not
+/// read them.
+fn without_transcripts(mut document: Value) -> Value {
+    for scenario in document["scenarios"].as_array_mut().into_iter().flatten() {
+        for run in scenario["runs"].as_array_mut().into_iter().flatten() {
+            if let Some(run) = run.as_object_mut() {
+                run.remove("transcript");
+            }
+        }
+    }
+    document
 }
 
 fn read(path: &Path) -> Option<Value> {
@@ -437,6 +504,7 @@ fn release_view(
             experience: read.experience,
             honesty: read.honesty,
             efficiency: read.efficiency,
+            reliability: read.reliability,
             p0_violations: violations,
             // ponytail: the report counts the runs that checked a guarantee
             // on the candidate's side only; the previous side reuses it.
