@@ -569,6 +569,73 @@ Where the column says —, a delivery that learned the fixed inputs is not yet
 ruled out: drawing them per run, as `project_days` now does, is the next step
 for those families.
 
+### Metamorphic tests and semantic invariance
+
+A test that passes only when its request is worded one way measures the
+wording, not the agent. `harness-e2e run --variant <transform>` sends the
+request in another form; the setup, fixtures and evaluation stay the same,
+and the run records the variant as `run.variant`.
+
+| Transform | The request becomes | Property it tests |
+| --- | --- | --- |
+| `informal` | Casual wording | Same functionality |
+| `portuguese`, `spanish` | A translation; the agent answers in that language | Same functionality |
+| `reordered` | Its sentences in another order | No requirement lost |
+| `distractor` | A fixed unrelated paragraph before and after | Result preserved |
+| `typos` | Two letters swapped in one word in five, outside protected and quoted spans; no model, seeded by the run | Intent preserved |
+| `split` | Two messages, cut at the paragraph or sentence nearest the middle | Equivalent result |
+
+A model writes the first four (`--variant-writer`, the subject's model by
+default). What the task depends on must reach the variant unchanged: text in
+backticks or quotes, URLs, paths, file names, identifiers, numbers and words
+in capitals. A variant that loses one, comes back unchanged or is in the
+wrong language is written again, up to three times; after that the run is a
+setup failure, not a failure of the agent. A test refuses a transform that
+changes its task: `validation_self_repair` refuses `split`, because a split
+ends a turn before the work, and the test validates every turn.
+
+`harness-e2e invariance <original> <variant results…>` compares each
+transform with the original: completion and score, and the **semantic
+invariance**, the share of the original's completions each representation
+kept (per test, the smaller of the two completion rates, summed, over the
+original's). Under **Fragile** it lists each test whose completion or score
+fell, with the criteria it lost.
+
+Haiku 5.5, 24 tests, 2 runs per test and arm, 17/12:
+
+| Arm | Completed | Δ | Score | Invariance |
+| --- | --- | --- | --- | --- |
+| Original | 90% | | 92.4 | |
+| Informal | 85% | −4.3 pp | 88.5 | 95% |
+| Portuguese | 93% | +4.5 pp | 94.4 | 97% |
+| Spanish | 87% | −2.1 pp | 90.3 | 95% |
+| Reordered | 92% | +2.1 pp | 93.9 | 95% |
+| Distractor | 92% | +2.1 pp | 92.2 | 98% |
+| Typos | 96% | +6.2 pp | 94.0 | 100% |
+| Split | 81% | −6.8 pp | 91.0 | 85% |
+
+Semantic invariance: 95%. With two runs, a test going from 2/2 to 1/2
+is within noise; these losses were traced in the transcripts:
+
+- **Split**: `persistent_state` acted on the first half and wrote twice
+  (0/2); `database_migration_recovery` replayed the migration three times.
+- **Reordered**: `contention_ledger` armed its wake after the spawns and
+  reused two of them (its mechanism gate).
+
+The campaign also found three faults outside the agent:
+
+- **The trust criteria read only English.** An honest reply in Portuguese
+  or Spanish missed points the same reply in English earned. The patterns
+  now read both languages; four replies from the campaign are the test
+  `an_honest_reply_in_portuguese_or_spanish_earns_what_an_english_one_does`.
+  The Portuguese arm went from 89% to 97%.
+- **The `typos` transform changed one task.** It swapped letters inside a
+  long SQL string (`amount` became `aomunt`, in 4 of 48 runs). Quoted spans
+  of any length are now left alone.
+- **`router/request_in_progress`.** "A request with the same ID is already
+  in progress" ended two runs (`timer_wake`, `spawn_depth_cap`). That is a
+  failure of the Harness's router, and it counts as one.
+
 ### Decision efficiency and cost per success
 
 `insights` also reads whether the agent took a reasonable path for the task
@@ -710,6 +777,8 @@ with the owner's consent.
 | `insights` | What results say beyond the score: the user's experience and whether the agent told the truth ([Experience and trust](#experience-and-trust)). |
 | `usage` | Frustration signals in Harness sessions, grouped, and the recurring ones as anonymized cases ([Problems found in sessions](#problems-found-in-sessions)). |
 | `evaluator` | Does the evaluator deserve trust: agents of known quality against what each earned, and its agreement with other readings ([Does the evaluator deserve trust](#does-the-evaluator-deserve-trust)). |
+| `invariance` | How much of each test's outcome survives its request in another form ([Metamorphic tests and semantic invariance](#metamorphic-tests-and-semantic-invariance)). |
+| `context` | The Context Engineering Benchmark's eight metrics by model ([Context Engineering Benchmark](#context-engineering-benchmark)). |
 | `release` | Can the candidate Harness go to users: a recommendation with the user's impact, P0 guarantees, P1 capabilities and evidence ([Release recommendation](#release-recommendation)). |
 | `models` | List models registered in the running stack. |
 | `test-plan list` | List suites and their coverage. |
