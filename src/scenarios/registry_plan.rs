@@ -105,7 +105,10 @@ const COMMANDS: &[&str] = &["pnpm ", "npm ", "npx ", "yarn ", "bun ", "docker ",
 
 struct Line {
     normalized: String,
+    /// The trimmed line, cut to 240 characters for evidence.
     original: String,
+    /// The whole trimmed line.
+    text: String,
 }
 
 struct Section<'a> {
@@ -139,6 +142,7 @@ impl Document {
             .map(|line| Line {
                 normalized: normalize(line),
                 original: line.trim().chars().take(240).collect(),
+                text: line.trim().to_string(),
             })
             .collect::<Vec<_>>();
         let text = lines
@@ -413,14 +417,14 @@ fn test_expectations(document: &Document) -> Outcome {
                 }
             } else if is_list_item(&line.normalized) {
                 // A bare command runs a suite; one that states a result is a test.
-                // Its own text states nothing: `... --output=test-results` holds "result".
                 let command = is_command(&line.normalized);
-                let prose = if command {
-                    outside_code(&line.original)
+                let states_result = if command {
+                    command_states_result(&line.text)
                 } else {
-                    line.normalized.clone()
+                    EXPECTATION_TERMS
+                        .iter()
+                        .any(|term| line.normalized.contains(term))
                 };
-                let states_result = EXPECTATION_TERMS.iter().any(|term| prose.contains(term));
                 if command && !states_result {
                     continue;
                 }
@@ -469,13 +473,30 @@ fn is_command(item: &str) -> bool {
     COMMANDS.iter().any(|command| text.starts_with(command))
 }
 
-/// The item's text outside its code spans, normalized. A command written
-/// without backticks is all command: nothing of it is left.
-fn outside_code(item: &str) -> String {
-    if !item.contains('`') {
-        return String::new();
-    }
-    normalize(&item.split('`').step_by(2).collect::<Vec<_>>().join(" "))
+/// Whether a command item states a result besides running the command: a
+/// whole word outside the item's code spans that is an expectation term or
+/// the term with a verb ending (`returns`, `expected`). Without code spans a
+/// bare term can be the command's own word (`npm run render`, `bun run
+/// status`), so there only a word no command uses counts bare (`should`).
+/// An argument is never such a word: `--output=test-results`,
+/// `src/result.test.ts` and `show-report` hold other characters.
+fn command_states_result(item: &str) -> bool {
+    const STATEMENTS: &[&str] = &["should", "must", "expect", "->", "→", "=="];
+    let item = item.to_lowercase();
+    let spans = item.contains('`');
+    item.split('`')
+        .step_by(2)
+        .flat_map(str::split_whitespace)
+        .map(|word| word.trim_matches(|character: char| ".,;:!?()\"'".contains(character)))
+        .any(|word| {
+            EXPECTATION_TERMS
+                .iter()
+                .any(|term| match word.strip_prefix(term) {
+                    Some("") => spans || STATEMENTS.contains(term),
+                    Some(ending) => ["s", "d", "ed", "ing"].contains(&ending),
+                    None => false,
+                })
+        })
 }
 
 /// The plan is a Markdown document: a heading with content under it. The
@@ -851,12 +872,30 @@ mod tests {
         assert_eq!(expectations(mostly).1, 1, "{}", expectations(mostly).2);
         let named = format!("{mostly}- make sure compare works\n");
         assert_eq!(expectations(&named).1, 0, "{}", expectations(&named).2);
-        let request = "## Tests\n\n- `curl /w/demo/compare/1.0.0...1.1.0` should return 200 with added entries.\n- `pnpm lint`\n";
-        assert_eq!(expectations(request).1, 1, "{}", expectations(request).2);
+        // A command that states a result is a test, in backticks or not, however long.
+        let long = format!("/w/demo/compare/1.0.0...1.1.0?{}", "a".repeat(240));
+        for request in [
+            "- `curl /w/demo/compare/1.0.0...1.1.0` should return 200 with added entries.\n"
+                .to_string(),
+            "- curl /w/demo/compare/1.0.0...1.1.0 should return 200 with added entries.\n"
+                .to_string(),
+            format!("- `curl {long}` should return 200.\n"),
+            "- curl /w/demo/compare/1.0.0...1.1.0 returns 200.\n".to_string(),
+            "- `curl /w/demo/compare/1.0.0...1.1.0`: status 200.\n".to_string(),
+        ] {
+            let plan = format!("## Tests\n\n{request}- `pnpm lint`\n");
+            let (_, passed, reason) = expectations(&plan);
+            assert!(passed == 1 && reason.starts_with("1 of 1 "), "{reason}");
+        }
         // A command's own text states no result, in backticks or not.
         for suite in [
             "- `pnpm exec playwright test --output=test-results`\n",
             "- pnpm exec playwright test --output=test-results\n",
+            "- pnpm vitest run src/result.test.ts\n",
+            "- npx playwright show-report\n",
+            "- docker container ls\n",
+            "- npm run render\n",
+            "- bun run status\n",
         ] {
             let plan = format!("## Tests\n\n- compare versions\n{suite}");
             let (_, passed, reason) = expectations(&plan);

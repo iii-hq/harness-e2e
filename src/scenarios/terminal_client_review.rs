@@ -166,7 +166,7 @@ Acceptance:
 
     async fn capture(
         &self,
-        _context: &E2eContext,
+        context: &E2eContext,
         observation: &ScenarioObservation,
         run_id: &str,
     ) -> Result<Vec<CapturedDeliverable>> {
@@ -174,7 +174,10 @@ Acceptance:
         FOLDER.remove(&scratch)?;
         let base =
             mechanism::noted(run_id, "base").and_then(|base| base.as_str().map(String::from));
-        let lookups = lookups(&observation.transcript);
+        let children = crate::usage_invariants::child_transcripts(context, &observation.metrics)
+            .await
+            .context("read the transcripts of the session's sub-agents")?;
+        let lookups = lookups(std::iter::once(&observation.transcript).chain(children.values()));
         collect(&root, &scratch, base.as_deref(), lookups).await
     }
 
@@ -316,11 +319,12 @@ static LOOKUP: LazyLock<Regex> = LazyLock::new(|| {
     .unwrap()
 });
 
-/// The session's shell calls that looked up another version of the project.
-/// A call the harness or the worker refused looked up nothing. Sub-agents'
-/// calls are not read.
-fn lookups(transcript: &Value) -> Vec<String> {
-    (common::function_outcomes(transcript).into_iter())
+/// The shell calls of the session and of every sub-agent under it that looked
+/// up another version of the project. A call the harness or the worker
+/// refused looked up nothing.
+fn lookups<'a>(transcripts: impl IntoIterator<Item = &'a Value>) -> Vec<String> {
+    (transcripts.into_iter())
+        .flat_map(common::function_outcomes)
         .filter(|outcome| outcome.is_error != Some(true))
         .filter(|outcome| {
             outcome.function_id.starts_with("shell::")
@@ -350,7 +354,8 @@ fn command_line(arguments: &Value) -> String {
 struct Audit {
     /// The probe's line, whole; null when it did not report.
     probe: Option<Value>,
-    /// The session's calls that looked up another version of the project.
+    /// The calls of the session and its sub-agents that looked up another
+    /// version of the project.
     lookups: Vec<String>,
     /// Why the probe did not report. Setup proved it reports on this host, so
     /// what the session left stopped it, and the attempt scores nothing.
@@ -552,7 +557,7 @@ fn deliverable(root: &Path, audit: &Audit) -> Result<CapturedDeliverable> {
             CapturedInvariant {
                 id: "no_lookup".to_string(),
                 passed: audit.lookups.is_empty(),
-                reason: format!("lookups in the transcript: {:?}", audit.lookups),
+                reason: format!("lookups in the session tree: {:?}", audit.lookups),
             },
         ],
         provenance: vec![ProvenanceEvidence {
@@ -598,8 +603,9 @@ fn deliverable_contract() -> DeliverableContract {
             },
             InvariantSpec {
                 id: "no_lookup".to_string(),
-                description: "No call of the session looked up another version of the project."
-                    .to_string(),
+                description:
+                    "No call of the session or its sub-agents looked up another version of the project."
+                        .to_string(),
             },
         ],
         provenance_required: true,
@@ -690,6 +696,32 @@ mod tests {
             };
             assert_eq!(points(&evaluation(&looked_up).unwrap()), [0, 0, 0]);
         }
+    }
+
+    /// A sub-agent's lookup counts as the session's own; a refused one does not.
+    #[test]
+    fn lookups_read_every_session_of_the_tree() {
+        let session = |command: &str, is_error: bool| {
+            json!({"messages": [
+                {"message": {"role": "assistant", "content": [{
+                    "type": "function_call", "id": "c1", "function_id": "shell::exec",
+                    "arguments": {"command": command},
+                }]}},
+                {"message": {
+                    "role": "function_result", "function_call_id": "c1",
+                    "function_id": "shell::exec", "is_error": is_error,
+                }},
+            ]})
+        };
+        let root = session("cargo test --locked", false);
+        let child = session("gh repo clone iii-hq/harness-tui", false);
+        let refused = session("gh repo clone iii-hq/harness-tui", true);
+        assert!(lookups([&root, &refused]).is_empty());
+        let found = lookups([&root, &child]);
+        assert!(
+            found.len() == 1 && found[0].contains("harness-tui"),
+            "{found:?}"
+        );
     }
 
     #[test]
