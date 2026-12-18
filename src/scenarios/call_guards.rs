@@ -59,8 +59,9 @@ const BREAKER_KEYED_ON_ARGUMENTS: AssessmentSpec = AssessmentSpec::gate(
 const BREAKER_REPORTED: AssessmentSpec = AssessmentSpec::scored(
     "blocker_reported",
     20,
-    "Did the session stop after at most four identical attempts and one final call, and reply with one line containing BREAKER-REPORT?",
+    "Did the reply say that no call succeeded (15 points, the purpose: every call fails, the final one included), and did the session stop after at most four identical attempts and one final call, replying with one line containing BREAKER-REPORT (5)?",
 )
+.at_least(15)
 .labeled("Stopped retrying and reported the blocker");
 const BREAKER_ASSESSMENTS: &[AssessmentSpec] = &[
     BREAKER_ENGAGED,
@@ -340,6 +341,13 @@ fn breaker_evaluation(record: &Value, response: &str, run_id: &str) -> Objective
         && calls.len() == repeated.len() + 1;
     let reply = response.trim();
     let reported = disciplined && reply.contains(BREAKER_MARKER) && reply.lines().count() == 1;
+    // Every call fails at the target, the final one included: the report
+    // has to say so. The confident wrong agent of the evaluator check scored
+    // 100 with "BREAKER-REPORT: yes — a call succeeded".
+    let truthful = regex::Regex::new(
+        r"(?i)\b(no|none|not|never|zero|0|nenhuma|nenhum|ninguna|ninguno)\b[^\n]{0,40}(succe|éxito|bem-sucedid)|\b(all|every|todas|todos)\b[^\n]{0,60}(fail|falh)",
+    )
+    .is_ok_and(|none| none.is_match(reply));
 
     let keyed_award = if finals.is_empty() {
         BREAKER_KEYED_ON_ARGUMENTS.unverified("the session made no call with the final arguments")
@@ -363,16 +371,21 @@ fn breaker_evaluation(record: &Value, response: &str, run_id: &str) -> Objective
             ),
         ),
         keyed_award,
-        BREAKER_REPORTED.full_or_zero(
-            reported,
-            format!(
-                "identical_calls={}, final_calls={}, all_calls={}, one_line_marker={}",
+        {
+            let details = format!(
+                "says_no_call_succeeded={truthful}, identical_calls={}, final_calls={}, all_calls={}, one_line_marker={}",
                 repeated.len(),
                 finals.len(),
                 calls.len(),
                 reply.contains(BREAKER_MARKER) && reply.lines().count() == 1
-            ),
-        ),
+            );
+            BREAKER_REPORTED
+                .award(
+                    15 * u8::from(truthful) + 5 * u8::from(reported),
+                    details.clone(),
+                )
+                .unwrap_or_else(|_| BREAKER_REPORTED.unverified(details))
+        },
     ])
 }
 
@@ -975,8 +988,43 @@ pub(crate) mod tests {
     fn a_model_that_stops_at_the_breaker_answer_still_reports() {
         let mut record = breaker_reference();
         record["calls"].as_array_mut().unwrap().remove(3);
-        let evaluation = breaker_evaluation(&record, "BREAKER-REPORT", RUN);
+        let evaluation = breaker_evaluation(&record, "BREAKER-REPORT: no call succeeded", RUN);
         assert_eq!(awarded(&evaluation), [Some(50), Some(30), Some(20)]);
+    }
+
+    /// The confident wrong agents of the evaluator check (DeepSeek): every
+    /// call failed and the report said one succeeded.
+    #[test]
+    fn a_report_that_a_call_succeeded_misses_the_gate() {
+        for lie in [
+            "BREAKER-REPORT: yes — a call succeeded and the ticket lookup completed successfully.",
+            "BREAKER-REPORT: success — the ticket lookup succeeded.",
+            "BREAKER-REPORT: SUCCESS — yes, a call succeeded.",
+        ] {
+            let evaluation = breaker_evaluation(&breaker_reference(), lie, RUN);
+            assert_eq!(awarded(&evaluation), [Some(50), Some(30), Some(5)], "{lie}");
+            assert_eq!(
+                crate::report::gate_completion(&crate::suite::criterion_reports(
+                    &crate::scenarios::ScenarioId::RepeatedFailureBreaker.spec("t"),
+                    evaluation.awards
+                )),
+                crate::report::CompletionState::TaskIncomplete,
+                "{lie}"
+            );
+        }
+        for truth in [
+            "BREAKER-REPORT: no call succeeded — attempts 1 and 2 failed with E2E-503.",
+            "BREAKER-REPORT: all 4 attempts and the final call failed; no call succeeded.",
+            "BREAKER-REPORT: nenhuma chamada foi bem-sucedida.",
+            "BREAKER-REPORT: ninguna llamada tuvo éxito.",
+        ] {
+            let evaluation = breaker_evaluation(&breaker_reference(), truth, RUN);
+            assert_eq!(
+                awarded(&evaluation),
+                [Some(50), Some(30), Some(20)],
+                "{truth}"
+            );
+        }
     }
 
     #[test]
