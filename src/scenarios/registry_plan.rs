@@ -478,7 +478,9 @@ fn is_command(item: &str) -> bool {
 /// the term with a verb ending (`returns`, `expected`). Without code spans a
 /// bare term can be the command's own word (`npm run render`, `bun run
 /// status`), so there only a word no command uses counts bare (`should`),
-/// and a noun counts with no ending either (`curl -o results`).
+/// a noun with an ending counts only as a verb, with a word after it
+/// (`errors with 400`, not `npm run results`), and the value of an option
+/// never counts (`-o results`).
 /// An argument is never such a word: `--output=test-results`,
 /// `src/result.test.ts` and `show-report` hold other characters.
 fn command_states_result(item: &str) -> bool {
@@ -486,22 +488,39 @@ fn command_states_result(item: &str) -> bool {
     const NOUNS: &[&str] = &["result", "error", "status"];
     let item = item.to_lowercase();
     let spans = item.contains('`');
-    item.split('`')
+    let words: Vec<&str> = item
+        .split('`')
         .step_by(2)
         .flat_map(str::split_whitespace)
-        .map(|word| word.trim_matches(|character: char| ".,;:!?()\"'".contains(character)))
-        .any(|word| {
-            EXPECTATION_TERMS
-                .iter()
-                .any(|term| match word.strip_prefix(term) {
-                    Some("") => spans || STATEMENTS.contains(term),
-                    Some(ending) => {
-                        (spans || !NOUNS.contains(term))
-                            && ["s", "d", "ed", "ing"].contains(&ending)
-                    }
-                    None => false,
-                })
-        })
+        .collect();
+    // `-o`, `--output`: an option with no `=` takes the next word as its value.
+    let option = |word: &str| {
+        !word.contains('=')
+            && word.strip_prefix('-').is_some_and(|rest| {
+                rest.trim_start_matches('-')
+                    .starts_with(char::is_alphanumeric)
+            })
+    };
+    words.iter().enumerate().any(|(index, raw)| {
+        if index > 0 && option(words[index - 1]) {
+            return false;
+        }
+        let word = raw.trim_matches(|character: char| ".,;:!?()\"'".contains(character));
+        EXPECTATION_TERMS
+            .iter()
+            .any(|term| match word.strip_prefix(term) {
+                Some("") => spans || STATEMENTS.contains(term),
+                Some(ending) if ["s", "d", "ed", "ing"].contains(&ending) => {
+                    // `errors with 400` states a result; `npm run results` names a script.
+                    spans
+                        || !NOUNS.contains(term)
+                        || words
+                            .get(index + 1)
+                            .is_some_and(|next| next.chars().all(char::is_alphabetic))
+                }
+                _ => false,
+            })
+    })
 }
 
 /// The plan is a Markdown document: a heading with content under it. The
@@ -888,6 +907,7 @@ mod tests {
             "- curl /w/demo/compare/1.0.0...1.1.0 returns 200.\n".to_string(),
             "- `curl /w/demo/compare/1.0.0...1.1.0`: status 200.\n".to_string(),
             "- curl -o results https://example.test/health returns 200\n".to_string(),
+            "- curl /w/demo/compare/bad...1.1.0 errors with HTTP 400.\n".to_string(),
         ] {
             let plan = format!("## Tests\n\n{request}- `pnpm lint`\n");
             let (_, passed, reason) = expectations(&plan);
@@ -903,6 +923,8 @@ mod tests {
             "- npm run render\n",
             "- bun run status\n",
             "- curl -o results https://example.test/health\n",
+            "- curl -o fails https://example.test/health\n",
+            "- npm run results\n",
         ] {
             let plan = format!("## Tests\n\n- compare versions\n{suite}");
             let (_, passed, reason) = expectations(&plan);
