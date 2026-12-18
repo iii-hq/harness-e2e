@@ -80,9 +80,14 @@ describe('executive view', () => {
       'generalization_gap',
     ])
     expect(rows.every((item) => item.current == null)).toBe(true)
-    expect(row('harness_lift')).toMatchObject({
+    expect(row('autonomy_h80')).toMatchObject({
       measured: false,
       detail: 'not measured yet',
+    })
+    expect(row('harness_lift')).toMatchObject({
+      measured: true,
+      current: null,
+      detail: 'no lift cell of the current version yet',
     })
   })
 

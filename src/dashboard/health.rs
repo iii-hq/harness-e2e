@@ -252,15 +252,20 @@ pub(super) fn lab_summaries(dir: &Path) -> BTreeMap<String, Value> {
 /// A lab rate (`{detected|caught, of}`) and what it rests on.
 fn lab_rate(lab: &BTreeMap<String, Value>, kind: &str, key: &str) -> Option<(Rate, String)> {
     let summary = lab.get(kind)?;
+    // The lab writes `Rate` as `{k, n, rate, low, high}`.
     let read = &summary["summary"][key];
-    let of = read["of"].as_u64()?;
-    let hits = read["detected"].as_u64().or(read["caught"].as_u64())?;
-    let entries = summary["entries"].as_array().map_or(0, Vec::len);
+    let rate = Rate::new(read["k"].as_u64()?, read["n"].as_u64()?);
+    let model = &summary["model"];
+    let model = match (model["provider"].as_str(), model["model"].as_str()) {
+        (Some(provider), Some(name)) => format!("{provider}/{name}"),
+        _ => model.as_str().unwrap_or("its model").to_owned(),
+    };
     Some((
-        Rate::new(hits, of),
+        rate,
         format!(
-            "{of} of {entries} entries decided, {} with {} runs per arm, {}",
-            summary["model"].as_str().unwrap_or("its model"),
+            "{} of {} entries decided, {model} with {} runs per arm, {}",
+            rate.n,
+            summary["entries"].as_array().map_or(0, Vec::len),
             summary["runs_per_arm"].as_u64().unwrap_or_default(),
             summary["generated_at"]
                 .as_str()
@@ -426,13 +431,25 @@ pub(super) fn health(inputs: Inputs<'_>) -> Health {
             Some(Rate::new(runs - benchmark_lost, runs)),
             "runs not lost to the E2E's runner, the test's environment or the evaluation's".into(),
         ),
-        indicator(
-            "attribution",
-            "Failure attribution accuracy",
-            None,
-            None,
-            front("failure attribution against labelled failures"),
-        ),
+        match &inputs.insights.attribution.validation {
+            Some(validation) => indicator(
+                "attribution",
+                "Failure attribution accuracy",
+                None,
+                Some(validation.accuracy),
+                format!(
+                    "failures of known component ({}) attributed to it",
+                    validation.source
+                ),
+            ),
+            None => indicator(
+                "attribution",
+                "Failure attribution accuracy",
+                None,
+                None,
+                front("no failure of known component in these executions"),
+            ),
+        },
     ];
 
     let mut investigating = Vec::new();
@@ -590,9 +607,9 @@ mod tests {
             json!({
                 "kind": "historical_regressions",
                 "generated_at": at,
-                "model": "deepseek/deepseek-flash",
                 "runs_per_arm": 3,
-                "summary": {"critical": {"detected": detected, "of": 4}},
+                "model": {"provider": "deepseek", "model": "deepseek-flash"},
+                "summary": {"critical": {"k": detected, "n": 4}},
                 "entries": [{"id": "a"}, {"id": "b"}, {"id": "c"}, {"id": "d"}, {"id": "e"}],
             })
         };
@@ -604,7 +621,10 @@ mod tests {
         assert_eq!(lab.len(), 1);
         let (rate, basis) = lab_rate(&lab, "historical_regressions", "critical").unwrap();
         assert_eq!((rate.k, rate.n), (4, 4));
-        assert!(basis.starts_with("4 of 5 entries decided"), "{basis}");
+        assert!(
+            basis.starts_with("4 of 5 entries decided, deepseek/deepseek-flash"),
+            "{basis}"
+        );
         assert!(lab_rate(&lab, "mutations", "critical").is_none());
         assert!(lab_summaries(&dir.path().join("missing")).is_empty());
     }

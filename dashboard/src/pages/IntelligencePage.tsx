@@ -1,6 +1,7 @@
 import { Skeleton, TableCell, TableRow } from '@iii-dev/console-ui'
 import { useCallback, useEffect, useState } from 'react'
 import { DashboardPageActions } from '@/components/DashboardPageActions'
+import { ExperimentsArea } from '@/components/intelligence/ExperimentsArea'
 import { FailuresArea } from '@/components/intelligence/FailuresArea'
 import { HealthArea } from '@/components/intelligence/HealthArea'
 import {
@@ -38,6 +39,7 @@ import {
   rateDetail,
   recommendationCounts,
 } from '@/lib/intelligence'
+import { liftByRole } from '@/lib/lab'
 import { releaseText } from '@/lib/trends'
 import { LedgerLoadFailure } from '@/pages/ExecutionsPage'
 import './intelligence.css'
@@ -121,9 +123,27 @@ function healthDetail(view: IntelligenceView): string {
   return parts.join(' · ')
 }
 
+function experimentsHeadline(view: IntelligenceView): string {
+  const lift = liftByRole(view.health.lab.harness_lift, 'current')
+  return lift.value == null
+    ? '—'
+    : `${lift.value >= 0 ? '+' : ''}${lift.value.toFixed(1)} pp`
+}
+
+function experimentsDetail(view: IntelligenceView): string {
+  const read = [
+    view.health.lab.ablation && 'ablation',
+    view.health.lab.harness_lift && 'lift',
+    view.health.lab.execution_forking && 'forking',
+  ].filter(Boolean)
+  if (read.length === 0) return 'no experiment read yet'
+  const lift = liftByRole(view.health.lab.harness_lift, 'current')
+  return `${lift.value == null ? 'no lift yet' : 'Harness Lift over the minimal loop'} · read: ${read.join(', ')}`
+}
+
 function Overview({ view }: { view: IntelligenceView }) {
   const release = view.release
-  const rows = executiveRows(release)
+  const rows = executiveRows(release, view.health.lab)
   const efficiency = view.insights.efficiency
   return (
     <>
@@ -238,8 +258,8 @@ function Overview({ view }: { view: IntelligenceView }) {
         />
         <AreaCard
           area="experiments"
-          value="—"
-          detail="no experiment read yet"
+          value={experimentsHeadline(view)}
+          detail={experimentsDetail(view)}
         />
         <AreaCard
           area="failures"
@@ -260,42 +280,6 @@ function Overview({ view }: { view: IntelligenceView }) {
           : formatCost(efficiency.cost_per_success)}{' '}
         ({rateDetail(efficiency.success)} completed).
       </p>
-    </>
-  )
-}
-
-function ExperimentsArea() {
-  return (
-    <>
-      <AreaSection
-        id="in-ablation"
-        title="Ablation Lab"
-        lead="The same tests and model with one Harness component off at a time, and the pairs that interact."
-      >
-        <NotMeasured title="No ablation read yet">
-          Each component's effect on success and cost lands here once an
-          ablation campaign publishes its results.
-        </NotMeasured>
-      </AreaSection>
-      <AreaSection
-        id="in-lift"
-        title="Harness Lift"
-        lead="Model × Harness version × profile × budget against a fair minimal loop, and the Pareto frontier of quality, latency and cost."
-      >
-        <NotMeasured title="No lift matrix read yet">
-          The matrix and its frontier land here once the Harness Lift campaign
-          publishes its results.
-        </NotMeasured>
-      </AreaSection>
-      <AreaSection
-        id="in-forking"
-        title="Execution Forking"
-        lead="A failed run forked at a turn boundary, one variable changed, the continuations compared."
-      >
-        <NotMeasured title="No fork read yet">
-          Forks and their outcomes land here once forking publishes its results.
-        </NotMeasured>
-      </AreaSection>
     </>
   )
 }
@@ -367,7 +351,7 @@ export function IntelligencePage({ area }: { area: IntelligenceArea }) {
       ) : area === 'reliability' ? (
         <ReliabilityArea view={view} />
       ) : area === 'experiments' ? (
-        <ExperimentsArea />
+        <ExperimentsArea view={view} />
       ) : area === 'failures' ? (
         <FailuresArea view={view} />
       ) : (

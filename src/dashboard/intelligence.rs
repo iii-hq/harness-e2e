@@ -20,11 +20,11 @@ use serde_json::Value;
 use super::health;
 use super::overview::{Combination, ReleaseOverview};
 use super::trends::{execution, natives};
-use crate::intelligence::calibration;
 use crate::intelligence::decisions::Efficiency;
 use crate::intelligence::reliability::Reliability;
 use crate::intelligence::usage::{self, Scan, Signal};
 use crate::intelligence::{self, ExperienceSummary, HonestySummary, Insights};
+use crate::intelligence::{attribution, calibration};
 use crate::release::{self, Recommendation, ReleaseReport};
 use crate::verdict;
 
@@ -61,6 +61,8 @@ pub(super) struct IntelligenceView {
     /// two releases.
     pub release: Option<ReleaseView>,
     pub health: health::Health,
+    /// The execution of each attributed failure, by attempt id.
+    pub attempt_executions: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
@@ -309,6 +311,7 @@ pub(super) fn view(
     }
 
     let insights = intelligence::insights(documents.iter().map(|(_, document)| document));
+    let attempt_executions = attempt_executions(&documents, &insights.attribution);
     let failures = failures(&documents);
     let continuity = continuity(&documents);
     let mut scan = Scan::default();
@@ -347,6 +350,16 @@ pub(super) fn view(
         }
         calibration::assess(&aa, &verdict::Rule::default)
     });
+    // Calibration agents' failures are the model's by construction: what
+    // the attribution says of them, read over every document, measures it.
+    let known = attribution::known_from_agents(&documents[lab_documents..]);
+    if !known.is_empty() {
+        insights.attribution.validation = Some(attribution::validate(
+            &attribution::attribute(&documents),
+            &known,
+            "agents of known quality",
+        ));
+    }
     let health = health::health(health::Inputs {
         documents: &documents,
         lab_documents,
@@ -367,7 +380,33 @@ pub(super) fn view(
         continuity,
         release,
         health,
+        attempt_executions,
     }
+}
+
+fn attempt_executions(
+    documents: &[(String, Value)],
+    attribution: &attribution::Attribution,
+) -> BTreeMap<String, String> {
+    let wanted = attribution
+        .runs
+        .iter()
+        .map(|run| run.attempt.as_str())
+        .collect::<BTreeSet<_>>();
+    let mut found = BTreeMap::new();
+    for (id, document) in documents {
+        for run in document["scenarios"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .flat_map(|scenario| scenario["runs"].as_array().into_iter().flatten())
+        {
+            if let Some(attempt) = run["attempt_id"].as_str().filter(|a| wanted.contains(a)) {
+                found.insert(attempt.to_owned(), id.clone());
+            }
+        }
+    }
+    found
 }
 
 /// An execution as the labs and the calibration name it.

@@ -4,6 +4,7 @@
 // the worker does not carry yet stays "not measured": never a zero.
 
 import { formatCost, formatDuration, NOT_REPORTED, plural } from '@/lib/format'
+import { type LabSummaries, liftByRole } from '@/lib/lab'
 import type { Combination } from '@/lib/release-overview'
 import type { ResultState } from '@/lib/result-status'
 import type { VerdictSummary } from '@/lib/verdict'
@@ -75,6 +76,99 @@ export type Insights = GroupInsights & {
   reliability: Reliability
   /** Continuous A/A over the labs' executions and the ones before them. */
   calibration?: AaCalibration | null
+  /** Each run that fell short, attributed to the component that failed. */
+  attribution: Attribution
+}
+
+export type Component =
+  | 'product'
+  | 'model'
+  | 'provider'
+  | 'infrastructure'
+  | 'evaluator'
+  | 'undetermined'
+
+export const COMPONENTS: Component[] = [
+  'product',
+  'model',
+  'provider',
+  'infrastructure',
+  'evaluator',
+  'undetermined',
+]
+
+export const COMPONENT_LABELS: Record<Component, string> = {
+  product: 'Product (Harness, engine, workers)',
+  model: 'Model',
+  provider: 'Provider',
+  infrastructure: 'E2E infrastructure',
+  evaluator: 'Evaluator',
+  undetermined: 'Undetermined',
+}
+
+export type AttributedRun = {
+  scenario: string
+  subject: string
+  attempt: string
+  outcome: string
+  cause: string | null
+  component: Component
+  confidence: 'high' | 'medium' | 'low'
+  reason: string
+  expected: string | null
+  observed: string | null
+  evidence: Array<{
+    criterion: string
+    label: string | null
+    gate: boolean
+    passed: boolean | null
+    detail: string | null
+  }>
+  first_divergence: {
+    step: number
+    at_ms: number | null
+    reference_attempt: string
+    expected: string | null
+    observed: string | null
+    actor: 'model' | 'stack' | 'user' | null
+  } | null
+}
+
+export type Attribution = {
+  failures: number
+  by_component: Partial<Record<Component, number>>
+  by_scenario: Record<string, Partial<Record<Component, number>>>
+  runs: AttributedRun[]
+  /** Against failures whose component is known; absent without them. */
+  validation?: {
+    source: string
+    cases: number
+    accuracy: Rate
+    by_component: Array<{
+      component: Component
+      cases: number
+      recall: Rate
+      precision: Rate
+    }>
+    confusion: Array<{ truth: Component; predicted: Component; count: number }>
+    missing: number
+  }
+}
+
+/** A first divergence in words: the step a failed run took that no passing
+ *  run of the test took, or the one they all took and it did not. */
+export function firstDivergenceText(
+  divergence: NonNullable<AttributedRun['first_divergence']>,
+): string {
+  const step = `step ${divergence.step + 1}`
+  const by = divergence.actor ? ` (${divergence.actor})` : ''
+  if (divergence.expected && divergence.observed)
+    return `${step}${by}: ${divergence.observed}, where passing runs did ${divergence.expected}`
+  if (divergence.observed)
+    return `${step}${by}: ${divergence.observed}, which no passing run did`
+  if (divergence.expected)
+    return `${step}: passing runs did ${divergence.expected}; this one ended first`
+  return step
 }
 
 export type Recommendation = 'ship' | 'hold' | 'cannot_tell'
@@ -310,45 +404,9 @@ export type EvaluatorCheck = {
   against_humans?: Agreement
 }
 
-/** One entry of a Harness Lab summary: a re-injected bug or a mutation. */
-export type LabEntry = {
-  id: string
-  bug_title?: string
-  title?: string
-  critical?: boolean
-  category?: string
-  scenarios?: string[]
-  outcome: string
-  checked_criteria?: string[]
-}
-
-export type LabSummary = {
-  kind: string
-  generated_at?: string
-  model?: string
-  runs_per_arm?: number
-  entries?: LabEntry[]
-}
-
-export const LAB_OUTCOMES: Record<string, string> = {
-  detected: 'Detected',
-  caught: 'Caught',
-  missed: 'Missed',
-  wrong_reason: 'Red for another reason',
-  inconclusive: 'Inconclusive',
-  not_run: 'Not run',
-}
-
-export function labOutcomeState(outcome: string): ResultState {
-  if (outcome === 'detected' || outcome === 'caught') return 'passed'
-  if (outcome === 'missed' || outcome === 'wrong_reason') return 'failed'
-  if (outcome === 'inconclusive') return 'inconclusive'
-  return 'not_run'
-}
-
 export type Health = {
   /** The Harness Lab's summaries, the newest of each kind. */
-  lab: Record<string, LabSummary>
+  lab: LabSummaries
   indicators: HealthIndicator[]
   calibration: ReadExecution[]
   evaluator?: EvaluatorCheck | null
@@ -577,6 +635,8 @@ export type IntelligenceView = {
   continuity: ContinuityRun[]
   release: ReleaseView | null
   health: Health
+  /** The execution of each attributed failure, by attempt id. */
+  attempt_executions: Record<string, string>
 }
 
 /* -------------------------------------------------------------- wording */
@@ -696,6 +756,26 @@ export type ExecutiveRow = {
 
 const NOT_MEASURED = 'not measured yet'
 
+/** Harness Lift reads the lab's matrix: the previous version's lift against
+ *  the current one's, both over the fair minimal loop. */
+function liftRow(lab: LabSummaries | undefined): ExecutiveRow {
+  const previous = liftByRole(lab?.harness_lift, 'previous')
+  const current = liftByRole(lab?.harness_lift, 'current')
+  return {
+    id: 'harness_lift',
+    label: 'Harness Lift',
+    previous: previous.value,
+    current: current.value,
+    unit: 'pp',
+    betterWhen: 'higher',
+    detail:
+      current.value == null
+        ? 'no lift cell of the current version yet'
+        : `completion over the minimal loop, ${current.version}, mean of ${plural(current.models, 'model')}`,
+    measured: true,
+  }
+}
+
 function rateValue(rate: Rate | undefined): number | null {
   return rate && rate.n > 0 && rate.rate != null ? rate.rate : null
 }
@@ -715,7 +795,10 @@ function passDetail(reliability: Reliability | undefined, k: number): string {
 /** The executive view's table, answer 3's "Harness intelligence", from the
  *  latest release against the previous one. Rows nothing measures yet keep
  *  their place, unmeasured. */
-export function executiveRows(release: ReleaseView | null): ExecutiveRow[] {
+export function executiveRows(
+  release: ReleaseView | null,
+  lab?: LabSummaries,
+): ExecutiveRow[] {
   const previous = release?.previous_side
   const current = release?.current_side
   const rate = (
@@ -785,7 +868,7 @@ export function executiveRows(release: ReleaseView | null): ExecutiveRow[] {
       measured: true,
     },
     unmeasured('autonomy_h80', 'Autonomy horizon H80', 'minutes', 'higher'),
-    unmeasured('harness_lift', 'Harness Lift', 'pp', 'higher'),
+    liftRow(lab),
     {
       id: 'cost_per_success',
       label: 'Cost per success',

@@ -1,14 +1,12 @@
 import { TableCell, TableRow } from '@iii-dev/console-ui'
 import { StatusLabel } from '@/design-system'
 import { hashForExecution, hashForTestHistory } from '@/hooks/use-hash-route'
-import { formatDateTime, NOT_REPORTED, plural } from '@/lib/format'
+import { formatCost, formatDateTime, NOT_REPORTED, plural } from '@/lib/format'
 import {
+  COMPONENT_LABELS,
   CONCERN_LABELS,
   type HealthIndicator,
   type IntelligenceView,
-  LAB_OUTCOMES,
-  type LabSummary,
-  labOutcomeState,
   percent,
   ROLE_EXPECTATIONS,
   ROLE_LABELS,
@@ -17,6 +15,12 @@ import {
   targetText,
   testLabel,
 } from '@/lib/intelligence'
+import {
+  type DefectSummary,
+  LAB_OUTCOMES,
+  labOutcomeState,
+  modelName,
+} from '@/lib/lab'
 import { AreaSection, NotMeasured, RateValue, ReadingTable } from './parts'
 
 function Standing({ indicator }: { indicator: HealthIndicator }) {
@@ -28,7 +32,7 @@ function Standing({ indicator }: { indicator: HealthIndicator }) {
   )
 }
 
-function LabEntries({ summary }: { summary: LabSummary }) {
+function LabEntries({ summary }: { summary: DefectSummary }) {
   const entries = summary.entries ?? []
   const historical = summary.kind === 'historical_regressions'
   return (
@@ -38,10 +42,13 @@ function LabEntries({ summary }: { summary: LabSummary }) {
         {plural(entries.length, 'entry', 'entries')}
       </h3>
       <p className="in-lead">
-        {summary.model ?? 'model unknown'}, {summary.runs_per_arm ?? '—'} runs
-        per arm
+        {modelName(summary.model)}, {summary.runs_per_arm ?? '—'} runs per arm,{' '}
+        {plural(summary.campaign?.runs ?? 0, 'run')}
+        {summary.campaign?.cost_usd != null
+          ? ` for ${formatCost(summary.campaign.cost_usd)}`
+          : ''}
         {summary.generated_at
-          ? `, ${formatDateTime(summary.generated_at)}`
+          ? `, read ${formatDateTime(summary.generated_at)}`
           : ''}
         .
       </p>
@@ -60,17 +67,18 @@ function LabEntries({ summary }: { summary: LabSummary }) {
       >
         {entries.map((entry) => (
           <TableRow key={entry.id} data-lab-entry={entry.id}>
-            <TableCell>
+            <TableCell className="in-wrap">
               <span className="in-rate">
                 <span>{entry.bug_title ?? entry.title ?? entry.id}</span>
                 <span className="in-detail">
+                  {entry.expect ? `${entry.expect} · ` : ''}
                   {entry.id}
                   {entry.category ? ` · ${entry.category}` : ''}
                 </span>
               </span>
             </TableCell>
             <TableCell>{entry.critical ? 'critical' : ''}</TableCell>
-            <TableCell className="in-mono in-small">
+            <TableCell className="in-mono in-small in-wrap">
               {(entry.scenarios ?? []).map(testLabel).join(', ')}
             </TableCell>
             <TableCell>
@@ -128,7 +136,7 @@ export function HealthArea({ view }: { view: IntelligenceView }) {
               <TableCell>
                 <Standing indicator={indicator} />
               </TableCell>
-              <TableCell className="in-faint in-small">
+              <TableCell className="in-faint in-small in-wrap">
                 {indicator.basis}
               </TableCell>
             </TableRow>
@@ -276,19 +284,47 @@ export function HealthArea({ view }: { view: IntelligenceView }) {
         )}
       </AreaSection>
 
+      {view.insights.attribution.validation ? (
+        <AreaSection
+          id="in-attribution-check"
+          title="Failure attribution against known failures"
+          lead={`The failures whose component is known (${view.insights.attribution.validation.source}), read by the same attribution the Failures area shows.`}
+        >
+          <ReadingTable
+            caption="Attribution recall and precision by component"
+            columns={['Component', 'Known failures', 'Recall', 'Precision']}
+            numeric={[1, 2, 3]}
+          >
+            {view.insights.attribution.validation.by_component.map((row) => (
+              <TableRow key={row.component} data-component={row.component}>
+                <TableCell>{COMPONENT_LABELS[row.component]}</TableCell>
+                <TableCell className="in-num">{row.cases}</TableCell>
+                <TableCell className="in-num">
+                  <RateValue rate={row.recall} />
+                </TableCell>
+                <TableCell className="in-num">
+                  <RateValue rate={row.precision} />
+                </TableCell>
+              </TableRow>
+            ))}
+          </ReadingTable>
+        </AreaSection>
+      ) : null}
+
       <AreaSection
         id="in-lab"
         title="Defects it should catch"
         lead="Real Harness bugs re-injected behind switches, and controlled mutations: each counts as caught only when the E2E went red for the right reason, on the checks the fix touched."
       >
-        {['historical_regressions', 'mutations'].some(
-          (kind) => health.lab[kind],
-        ) ? (
-          ['historical_regressions', 'mutations'].map((kind) =>
-            health.lab[kind] ? (
-              <LabEntries key={kind} summary={health.lab[kind]} />
-            ) : null,
-          )
+        {health.lab.historical_regressions || health.lab.mutations ? (
+          <>
+            {health.lab.historical_regressions ? (
+              <LabEntries summary={health.lab.historical_regressions} />
+            ) : null}
+            {health.lab.mutations ? (
+              <LabEntries summary={health.lab.mutations} />
+            ) : null}
+          </>
         ) : (
           <NotMeasured title="No Harness Lab summary yet">
             The historical regression suite and the mutation campaign

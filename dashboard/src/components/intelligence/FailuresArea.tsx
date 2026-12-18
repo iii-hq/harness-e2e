@@ -1,8 +1,13 @@
 import { TableCell, TableRow } from '@iii-dev/console-ui'
+import { useState } from 'react'
+import { DisclosureLayer } from '@/components/DisclosureLayer'
 import { hashForExecution, hashForTestHistory } from '@/hooks/use-hash-route'
 import { plural } from '@/lib/format'
 import {
+  COMPONENT_LABELS,
+  COMPONENTS,
   causeLabel,
+  firstDivergenceText,
   type IntelligenceView,
   OWNER_LABELS,
   type Owner,
@@ -42,6 +47,131 @@ const WASTE: Array<{
   { key: 'repeated_failure', label: 'Repeated a call that had already failed' },
   { key: 'cost_overrun', label: 'Cost over 3× the cheapest success' },
 ]
+
+/** The failures attributed one by one: most a reader opens is the latest. */
+const MAX_ATTRIBUTED = 60
+
+function AttributionSection({ view }: { view: IntelligenceView }) {
+  const [open, setOpen] = useState(false)
+  const attribution = view.insights.attribution
+  if (attribution.failures === 0) return null
+  const confidence = (component: string) => {
+    const counts = { high: 0, medium: 0, low: 0 }
+    for (const run of attribution.runs)
+      if (run.component === component) counts[run.confidence] += 1
+    return Object.entries(counts)
+      .filter(([, count]) => count > 0)
+      .map(([level, count]) => `${level} ${count}`)
+      .join(' · ')
+  }
+  const runs = attribution.runs.slice(0, MAX_ATTRIBUTED)
+  return (
+    <AreaSection
+      id="in-attribution"
+      title="Which component"
+      lead={`${plural(attribution.failures, 'run')} below 100, incomplete or not counted, each on the component that failed: the runner's cause first, then the first step where it left the runs of the same test that scored 100, then the history of the same configuration.`}
+    >
+      <ReadingTable
+        caption="Failed runs by component"
+        columns={['Component', 'Runs', 'Share', 'Confidence']}
+        numeric={[1, 2]}
+      >
+        {COMPONENTS.filter(
+          (component) => attribution.by_component[component],
+        ).map((component) => {
+          const runs = attribution.by_component[component] ?? 0
+          return (
+            <TableRow key={component} data-component={component}>
+              <TableCell>{COMPONENT_LABELS[component]}</TableCell>
+              <TableCell className="in-num">{runs}</TableCell>
+              <TableCell className="in-num">
+                {percent(runs / Math.max(attribution.failures, 1))}
+              </TableCell>
+              <TableCell className="in-mono in-small">
+                {confidence(component)}
+              </TableCell>
+            </TableRow>
+          )
+        })}
+      </ReadingTable>
+      <DisclosureLayer
+        id="in-attributed"
+        label="Each failure"
+        scent={`${plural(runs.length, 'run')}${attribution.runs.length > runs.length ? ` of ${attribution.runs.length}` : ''}: expected, observed and the first divergence`}
+        open={open}
+        onToggle={setOpen}
+      >
+        <ReadingTable
+          caption="Failed runs, attributed"
+          columns={['Test', 'Component', 'Why', 'Expected and observed']}
+        >
+          {runs.map((run) => {
+            const execution = view.attempt_executions[run.attempt]
+            const lost = run.evidence.filter((item) => item.passed === false)
+            return (
+              <TableRow key={run.attempt} data-attributed={run.attempt}>
+                <TableCell>
+                  <span className="in-rate">
+                    {execution ? (
+                      <a className="in-link" href={hashForExecution(execution)}>
+                        {testLabel(run.scenario)}
+                      </a>
+                    ) : (
+                      <span>{testLabel(run.scenario)}</span>
+                    )}
+                    <span className="in-detail">{run.subject}</span>
+                  </span>
+                </TableCell>
+                <TableCell>
+                  <span className="in-rate">
+                    <span>{COMPONENT_LABELS[run.component]}</span>
+                    <span className="in-detail">
+                      {run.confidence} confidence
+                    </span>
+                  </span>
+                </TableCell>
+                <TableCell>
+                  <span className="in-rate">
+                    <span className="in-clamp" title={run.reason}>
+                      {run.reason}
+                    </span>
+                    {run.first_divergence ? (
+                      <span className="in-detail">
+                        {firstDivergenceText(run.first_divergence)}
+                      </span>
+                    ) : null}
+                  </span>
+                </TableCell>
+                <TableCell>
+                  <span className="in-rate">
+                    {run.expected ? (
+                      <span className="in-clamp" title={run.expected}>
+                        {run.expected}
+                      </span>
+                    ) : null}
+                    {lost.length > 0 ? (
+                      <span className="in-detail">
+                        lost{' '}
+                        {lost
+                          .map((item) => item.label ?? item.criterion)
+                          .join(', ')}
+                      </span>
+                    ) : null}
+                    {run.observed ? (
+                      <span className="in-detail in-clamp" title={run.observed}>
+                        {run.observed}
+                      </span>
+                    ) : null}
+                  </span>
+                </TableCell>
+              </TableRow>
+            )
+          })}
+        </ReadingTable>
+      </DisclosureLayer>
+    </AreaSection>
+  )
+}
 
 export function FailuresArea({ view }: { view: IntelligenceView }) {
   const { failures, problems } = view
@@ -87,12 +217,9 @@ export function FailuresArea({ view }: { view: IntelligenceView }) {
             )
           })}
         </ReadingTable>
-        <NotMeasured title="Product or model, and the first divergence">
-          Telling the Harness from its model, and the first step where a failed
-          run left a passing one, come from the failure attribution readings;
-          they land here once they read these executions.
-        </NotMeasured>
       </AreaSection>
+
+      <AttributionSection view={view} />
 
       <AreaSection
         id="in-failing-tests"

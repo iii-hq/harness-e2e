@@ -195,6 +195,11 @@
   font-variant-numeric: tabular-nums;
 }
 
+.in-table td.in-wrap {
+  min-width: 14rem;
+  white-space: normal;
+}
+
 .in-clamp {
   display: -webkit-box;
   max-width: 28rem;
