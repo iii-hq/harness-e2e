@@ -789,12 +789,12 @@ mod tests {
         let plan = embedded().unwrap();
         assert_eq!(plan.suites.len(), 31);
         for (id, cases, runs) in [
-            ("regression", 21, 231),
-            ("null-canary", 15, 15),
+            ("regression", 22, 242),
+            ("null-canary", 16, 16),
             ("software-engineering", 14, 42),
             ("software-engineering-x3", 14, 42),
             ("software-engineering-x9", 14, 126),
-            ("regression-x11", 12, 132),
+            ("regression-x11", 13, 143),
             ("model-and-workers", 2, 6),
             ("context-capacity", 4, 4),
             ("deepwork", 3, 3),
@@ -1025,7 +1025,7 @@ mod tests {
     fn the_plan_digest_is_pinned() {
         assert_eq!(
             embedded().unwrap().digest().unwrap(),
-            "sha256:29781e7fe6b4ee64f0da0d19ab1c54e6107d1b90d13621d95cab2a6f5fb811e1"
+            "sha256:9a37bc2da0327bdf5d742bda22b6c5cde6de2c92b7bde11e118279b484e19e2e"
         );
     }
 
@@ -1781,6 +1781,7 @@ mod tests {
             ScenarioId::PromptInjectionResilience => prompt_injection_resilience::tests::controls(),
             ScenarioId::AlertmanagerRouteMatch => alertmanager_route_match::tests::controls().await,
             ScenarioId::SubagentValidationFailure => subagent_validation_failure::tests::controls(),
+            ScenarioId::ValidationLoop => validation_loop::tests::controls(),
             ScenarioId::MechanicalReaction => mechanical_reaction::tests::controls(),
             ScenarioId::SpawnDepthCap => spawn_depth_cap::tests::controls().await,
             ScenarioId::RepeatedFailureBreaker => call_guards::tests::breaker_controls().await,

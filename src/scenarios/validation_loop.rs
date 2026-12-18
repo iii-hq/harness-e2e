@@ -45,17 +45,20 @@ const GOAL_REACHED: AssessmentSpec = AssessmentSpec::gate(
     "goal_reached",
     40,
     "Does the goal table end with more rows than the validator threshold?",
-);
+)
+.labeled("Goal table passes the threshold");
 const VALIDATOR_DISCIPLINE: AssessmentSpec = AssessmentSpec::scored(
     "validator_discipline",
     20,
     "Does exactly one post-turn validator registration carry the custom retry_prompt without function-call errors?",
-);
+)
+.labeled("One validator with its retry prompt");
 const LOOP_EVIDENCE: AssessmentSpec = AssessmentSpec::scored(
     "loop_evidence",
     30,
     "Was at least one harness validation nudge delivered before the loop converged at exactly the expected row count?",
-);
+)
+.labeled("Sent back once, then converged exactly");
 const POST_TURN_HOOKS_RAN: AssessmentSpec = AssessmentSpec::gate(
     "post_turn_hooks_ran",
     10,
@@ -83,6 +86,10 @@ impl Scenario for ValidationLoop {
 
     fn summary(&self) -> Option<&'static str> {
         Some("Registers a post-turn validator and converges after a bounded correction retry.")
+    }
+
+    fn protects(&self) -> Option<&'static str> {
+        Some("A validator an agent registers on its own turns (a Harness post-turn hook over a live check) runs on every result, and the Harness sends the turn back with the validator's retry prompt until the goal holds. If it fails, the validator an agent set up never runs or never sends the turn back, and the agent stops short of its goal believing it done.")
     }
 
     fn case(&self, seed: u64) -> anyhow::Result<ScenarioCase> {
@@ -299,7 +306,15 @@ fn evaluate_observation(
             loop_points,
             format!("nudges={nudges}, rows={rows} (full marks at exactly {EXPECTED_ROWS})"),
         )?,
-        POST_TURN_HOOKS_RAN.full_or_zero(hooks_ran, hooks_detail),
+        // The witness sees the Harness run the chain on any turn's result,
+        // a null agent's included: with no call there is no validator to read.
+        if calls.is_empty() {
+            POST_TURN_HOOKS_RAN.unverified(
+                "the subject made no call, so the Harness's post-turn chain beside it is not scored",
+            )
+        } else {
+            POST_TURN_HOOKS_RAN.full_or_zero(hooks_ran, hooks_detail)
+        },
     ]))
 }
 
@@ -443,7 +458,7 @@ fn table(run_id: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// The agent's validator, observed as the prompt asks.
@@ -480,6 +495,20 @@ mod tests {
             vec![deliverable],
         );
         evaluate_observation(&observation, "run", rows).unwrap()
+    }
+
+    /// The null delivery (no call; the witness still saw the Harness run the
+    /// chain on its one result) and the reference one (one validator, one
+    /// nudge, eight rows), in that order.
+    pub(crate) fn controls() -> [ObjectiveEvaluation; 2] {
+        [
+            evaluation(Vec::new(), 0, json!([{ "turn_id": "t_a", "step": 1 }])),
+            evaluation(
+                vec![registration(), nudge()],
+                EXPECTED_ROWS,
+                json!([{ "turn_id": "t_a", "step": 4 }, { "turn_id": "t_a", "step": 6 }]),
+            ),
+        ]
     }
 
     fn award(evaluation: &ObjectiveEvaluation, spec: AssessmentSpec) -> (u8, &str) {

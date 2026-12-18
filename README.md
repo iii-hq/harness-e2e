@@ -1148,7 +1148,7 @@ native scenario contracts. There is no generated catalog to keep in sync.
 | Application builds and changes | `software-engineering` | Kanban, Registry delivery, the trending-topics blog, Alertmanager route migration and the chess, form-flow and state-machine Workers, three independent times each. |
 | Application builds and changes ×3 (weekly) | `software-engineering-x3` | The same tests three independent times, to measure the suite's run-to-run spread. |
 | Application builds and changes ×9 (harness comparison) | `software-engineering-x9` | All 14 cases nine independent times, on demand when a Harness release is judged, to compare two Harness versions. |
-| Core runtime regression ×11 (harness comparison) | `regression-x11` | The regression's twelve agent tasks eleven independent times, on demand when a Harness release is judged, to compare two Harness versions. |
+| Core runtime regression ×11 (harness comparison) | `regression-x11` | The regression's thirteen agent tasks eleven independent times, on demand when a Harness release is judged, to compare two Harness versions. |
 | Context capacity (compaction) | `context-capacity` | Kanban chapters 1, 4 and 7 and context pressure, on the `context-capacity` stack. |
 | Human approval of agent calls | `approvals` | One approved and one denied call through the approval gate, on the `approvals` stack. |
 | Application builds with Deepwork | `deepwork` | The existing chess, form-flow and state-machine builds, on the `deepwork` stack with the `deepwork-e2e` profile. |
@@ -1205,7 +1205,7 @@ turn or token ceiling.
 A suite with `repetitions: 3` (`software-engineering`, `software-engineering-x3`) materializes three
 campaigns, `<suite>-r01` to `-r03`, with the same groups and seeds; every group
 of every round is its own job, so a round adds jobs, not time to a job.
-`regression` runs eleven (`-r01` to `-r11`): 231 jobs, nine at a time, under
+`regression` runs eleven (`-r01` to `-r11`): 242 jobs, nine at a time, under
 the 256 jobs GitHub allows one matrix.
 
 Four of the regression's tests check a Harness mechanism the model has to set
@@ -1231,7 +1231,7 @@ the runner arms on a side session of its own right before the Harness restart
 (a state change and a timer, both calling a fixture) must each deliver once
 after it.
 
-Four more of the regression's twenty-one tests probe the Harness's own
+Four more of the regression's twenty-two tests probe the Harness's own
 contract rather than an agent's work: `harness_contract_probe` (the sends
 `harness::send` must refuse, and the two output caps it must accept),
 `dispatch_pipeline` (policy, hook chain, result normalization, hook holds and
@@ -1259,7 +1259,7 @@ cap, a call whose arguments need repair, and one spawn past the fan-out cap). Li
 the probes, they have no null-agent control and stay out of `null-canary` and
 `regression-x11`.
 
-The `null-canary` suite runs the regression's twelve agent tasks, `minimal_path`
+The `null-canary` suite runs the regression's thirteen agent tasks, `minimal_path`
 (the one test `pr` and `after-release` add to the regression) and the two
 `model-and-workers` tasks once, with no technical retries, and is meant to run as the `null-agent` Directory profile
 ([config/agents/null-agent.md](config/agents/null-agent.md)): it answers
@@ -2206,7 +2206,7 @@ gh workflow run exact-stack-e2e.yml -f suite=approvals -f stack=approvals -f mod
 
 Decided on 2026-10-24 (KAN-516): a Harness release is judged on demand, when
 it is to be judged, with `software-engineering-x9` (all 14 software-engineering
-cases, nine repetitions) and `regression-x11` (the regression's twelve agent
+cases, nine repetitions) and `regression-x11` (the regression's thirteen agent
 tasks, eleven repetitions), each run once per arm on a pair of stacks of
 [`stacks/harness-ab/`](stacks/harness-ab/), remote runs on `deepseek-flash`
 (local tests may use Codex). The ceiling is about US$50 per comparison.
