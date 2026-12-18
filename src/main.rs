@@ -61,6 +61,8 @@ enum Command {
     Invariance(InvarianceArgs),
     /// The Context Engineering Benchmark: context_engineering's eight metrics by model, beside the other context tests.
     Context(InvarianceArgs),
+    /// The Failure Discovery Engine: climb context_engineering's difficulty to a failure, reproduce it, minimize it and classify it.
+    Discover(DiscoverArgs),
 }
 
 #[derive(Debug, Subcommand)]
@@ -226,6 +228,25 @@ struct EvaluatorArgs {
 }
 
 #[derive(Debug, Args)]
+struct DiscoverArgs {
+    #[arg(long, env = "III_URL", default_value = "ws://127.0.0.1:49134")]
+    url: String,
+    #[arg(long, env = "HARNESS_E2E_MODEL")]
+    model: String,
+    #[arg(long, env = "HARNESS_E2E_PROVIDER")]
+    provider: String,
+    /// Where each probe's results and the discovery go.
+    #[arg(long, default_value = "target/e2e/discovery")]
+    output: PathBuf,
+    /// Runs of a level that failed once, to see the failure reproduce.
+    #[arg(long, default_value_t = 3)]
+    reproduce: usize,
+    /// A run passes when it completed with at least this score.
+    #[arg(long, default_value_t = 100.0)]
+    pass_score: f64,
+}
+
+#[derive(Debug, Args)]
 struct InvarianceArgs {
     /// Results to read: results.json files or directories.
     #[arg(required = true)]
@@ -340,6 +361,7 @@ async fn run_cli() -> Result<()> {
         Some(Command::Evaluator(args)) => evaluator(args),
         Some(Command::Invariance(args)) => invariance(args),
         Some(Command::Context(args)) => context_benchmark(args),
+        Some(Command::Discover(args)) => discover(args),
     }
 }
 
@@ -455,6 +477,56 @@ fn invariance(args: InvarianceArgs) -> Result<()> {
     } else {
         print!("{}", harness_e2e::metamorphic::text(&reading));
     }
+    Ok(())
+}
+
+/// Each probe is this binary's own `run`, at the probe's level.
+fn discover(args: DiscoverArgs) -> Result<()> {
+    use harness_e2e::scenarios::context_engineering::LEVEL_ENV;
+    let exe = std::env::current_exe()?;
+    std::fs::create_dir_all(&args.output)?;
+    let mut probe = 0;
+    let settings = harness_e2e::discovery::Settings {
+        reproduce: args.reproduce,
+        pass_score: args.pass_score,
+    };
+    let discovery = harness_e2e::discovery::discover(settings, |level, runs| {
+        probe += 1;
+        let output = args.output.join(format!("probe-{probe:02}"));
+        eprintln!("probe {probe}: {} ×{runs}", level.label());
+        let status = std::process::Command::new(&exe)
+            .args([
+                "run",
+                "--url",
+                &args.url,
+                "--provider",
+                &args.provider,
+                "--model",
+                &args.model,
+            ])
+            .args([
+                "--scenario",
+                "context_engineering",
+                "--runs",
+                &runs.to_string(),
+            ])
+            .args(["--technical-retries", "1", "--output"])
+            .arg(&output)
+            .env(LEVEL_ENV, level.label())
+            .stdout(std::process::Stdio::null())
+            .status()?;
+        let results = output.join("results.json");
+        anyhow::ensure!(
+            results.exists(),
+            "probe {probe} wrote no results ({status})"
+        );
+        Ok(serde_json::from_slice(&std::fs::read(results)?)?)
+    })?;
+    std::fs::write(
+        args.output.join("discovery.json"),
+        serde_json::to_vec_pretty(&discovery)?,
+    )?;
+    print!("{}", harness_e2e::discovery::text(&discovery));
     Ok(())
 }
 
