@@ -1,6 +1,6 @@
 {
   "kind": "harness_lift",
-  "generated_at": "2026-12-18T03:29:21+00:00",
+  "generated_at": "2026-12-18T05:42:05+00:00",
   "runs_per_scenario": 2,
   "scenarios": [
     "persistent_state",
@@ -13,7 +13,7 @@
   "models": [
     "deepseek/deepseek-flash",
     "anthropic/claude-haiku-5-5",
-    "openai/gpt-5.4-mini",
+    "openai/gpt-6-luna",
     "anthropic/claude-sonnet-5-5"
   ],
   "versions": [
@@ -71,7 +71,7 @@
     "runs": 288,
     "cost_usd": 20.7516,
     "priced_runs": 216,
-    "wall_s": 7662
+    "wall_s": 9025
   },
   "cells": [
     {
@@ -1275,8 +1275,8 @@
       "pareto": false
     },
     {
-      "arm": "lift--gpt-5.4-mini--v1.23.2--minimal--default",
-      "model": "openai/gpt-5.4-mini",
+      "arm": "lift--gpt-6-luna--v1.23.2--minimal--default",
+      "model": "openai/gpt-6-luna",
       "version": "v1.23.2",
       "role": "current",
       "profile": "minimal",
@@ -1286,23 +1286,23 @@
         "counted": 12,
         "excluded_causes": {},
         "completion": {
-          "k": 5,
+          "k": 7,
           "n": 12,
-          "rate": 0.4167,
-          "low": 0.1933,
-          "high": 0.6805
+          "rate": 0.5833,
+          "low": 0.3195,
+          "high": 0.8067
         },
-        "score": 60.42,
+        "score": 72.92,
         "cost_usd": null,
         "cost_per_success_usd": null,
-        "wall_s": 9.1,
-        "tokens": 10119.0
+        "wall_s": 28.8,
+        "tokens": 1238.0
       },
       "by_scenario": {
         "context_pressure": {
           "counted": 2,
-          "completion": 0.0,
-          "score": 2.5,
+          "completion": 0.5,
+          "score": 62.5,
           "cost_usd": null
         },
         "persistent_state": {
@@ -1319,8 +1319,8 @@
         },
         "shell_coder_sandbox": {
           "counted": 2,
-          "completion": 0.5,
-          "score": 85.0,
+          "completion": 1.0,
+          "score": 100.0,
           "cost_usd": null
         },
         "tool_contract_recovery": {
@@ -1339,8 +1339,8 @@
       "pareto": null
     },
     {
-      "arm": "lift--gpt-5.4-mini--v1.23.2--full--default",
-      "model": "openai/gpt-5.4-mini",
+      "arm": "lift--gpt-6-luna--v1.23.2--full--default",
+      "model": "openai/gpt-6-luna",
       "version": "v1.23.2",
       "role": "current",
       "profile": "full",
@@ -1350,23 +1350,23 @@
         "counted": 12,
         "excluded_causes": {},
         "completion": {
-          "k": 8,
+          "k": 10,
           "n": 12,
-          "rate": 0.6667,
-          "low": 0.3906,
-          "high": 0.8619
+          "rate": 0.8333,
+          "low": 0.552,
+          "high": 0.953
         },
-        "score": 77.58,
+        "score": 77.92,
         "cost_usd": null,
         "cost_per_success_usd": null,
-        "wall_s": 26.5,
-        "tokens": 15318.0
+        "wall_s": 41.3,
+        "tokens": 1162.0
       },
       "by_scenario": {
         "context_pressure": {
           "counted": 2,
-          "completion": 0.0,
-          "score": 5.0,
+          "completion": 1.0,
+          "score": 75.0,
           "cost_usd": null
         },
         "persistent_state": {
@@ -1383,20 +1383,20 @@
         },
         "shell_coder_sandbox": {
           "counted": 2,
-          "completion": 0.0,
-          "score": 68.0,
+          "completion": 1.0,
+          "score": 92.5,
           "cost_usd": null
         },
         "tool_contract_recovery": {
           "counted": 2,
-          "completion": 1.0,
-          "score": 100.0,
+          "completion": 0.5,
+          "score": 50.0,
           "cost_usd": null
         },
         "validation_self_repair": {
           "counted": 2,
-          "completion": 1.0,
-          "score": 92.5,
+          "completion": 0.5,
+          "score": 50.0,
           "cost_usd": null
         }
       },
@@ -1412,15 +1412,15 @@
         "completion_pp": {
           "value": 25.0,
           "ci95": [
-            16.7,
-            33.3
+            8.3,
+            41.7
           ]
         },
         "score_points": {
-          "value": 17.2,
+          "value": 5.0,
           "ci95": [
-            13.4,
-            20.9
+            -11.7,
+            21.7
           ]
         },
         "cost_relative": {
@@ -1432,27 +1432,27 @@
           "ci95": null
         },
         "wall_relative": {
-          "value": 1.9081,
+          "value": 0.4323,
           "ci95": [
-            1.5142,
-            2.3816
+            0.0184,
+            1.2822
           ]
         },
-        "against": "lift--gpt-5.4-mini--v1.23.2--minimal--default",
+        "against": "lift--gpt-6-luna--v1.23.2--minimal--default",
         "by_scenario_pp": {
-          "context_pressure": 0.0,
+          "context_pressure": 50.0,
           "persistent_state": 0.0,
           "router_fault_contract": 100.0,
-          "shell_coder_sandbox": -50.0,
-          "tool_contract_recovery": 0.0,
-          "validation_self_repair": 100.0
+          "shell_coder_sandbox": 0.0,
+          "tool_contract_recovery": -50.0,
+          "validation_self_repair": 50.0
         }
       },
       "pareto": null
     },
     {
-      "arm": "lift--gpt-5.4-mini--main--full--default",
-      "model": "openai/gpt-5.4-mini",
+      "arm": "lift--gpt-6-luna--main--full--default",
+      "model": "openai/gpt-6-luna",
       "version": "main",
       "role": "experimental",
       "profile": "full",
@@ -1462,23 +1462,23 @@
         "counted": 12,
         "excluded_causes": {},
         "completion": {
-          "k": 9,
+          "k": 11,
           "n": 12,
-          "rate": 0.75,
-          "low": 0.4677,
-          "high": 0.9111
+          "rate": 0.9167,
+          "low": 0.6461,
+          "high": 0.9851
         },
-        "score": 81.0,
+        "score": 93.75,
         "cost_usd": null,
         "cost_per_success_usd": null,
-        "wall_s": 25.0,
-        "tokens": 11546.0
+        "wall_s": 46.4,
+        "tokens": 1251.0
       },
       "by_scenario": {
         "context_pressure": {
           "counted": 2,
-          "completion": 0.0,
-          "score": 5.0,
+          "completion": 0.5,
+          "score": 62.5,
           "cost_usd": null
         },
         "persistent_state": {
@@ -1495,8 +1495,8 @@
         },
         "shell_coder_sandbox": {
           "counted": 2,
-          "completion": 0.5,
-          "score": 81.0,
+          "completion": 1.0,
+          "score": 100.0,
           "cost_usd": null
         },
         "tool_contract_recovery": {
@@ -1529,10 +1529,10 @@
           ]
         },
         "score_points": {
-          "value": 20.6,
+          "value": 20.8,
           "ci95": [
-            15.6,
-            25.6
+            15.0,
+            26.7
           ]
         },
         "cost_relative": {
@@ -1544,13 +1544,13 @@
           "ci95": null
         },
         "wall_relative": {
-          "value": 1.7443,
+          "value": 0.6103,
           "ci95": [
-            1.3919,
-            2.1883
+            0.1136,
+            1.6
           ]
         },
-        "against": "lift--gpt-5.4-mini--v1.23.2--minimal--default",
+        "against": "lift--gpt-6-luna--v1.23.2--minimal--default",
         "by_scenario_pp": {
           "context_pressure": 0.0,
           "persistent_state": 0.0,
@@ -1563,8 +1563,8 @@
       "pareto": null
     },
     {
-      "arm": "lift--gpt-5.4-mini--v1.10.0--full--default",
-      "model": "openai/gpt-5.4-mini",
+      "arm": "lift--gpt-6-luna--v1.10.0--full--default",
+      "model": "openai/gpt-6-luna",
       "version": "v1.10.0",
       "role": "previous",
       "profile": "full",
@@ -1574,23 +1574,23 @@
         "counted": 12,
         "excluded_causes": {},
         "completion": {
-          "k": 9,
+          "k": 12,
           "n": 12,
-          "rate": 0.75,
-          "low": 0.4677,
-          "high": 0.9111
+          "rate": 1.0,
+          "low": 0.7575,
+          "high": 1.0
         },
-        "score": 77.0,
+        "score": 96.25,
         "cost_usd": null,
         "cost_per_success_usd": null,
-        "wall_s": 11.5,
-        "tokens": 11028.0
+        "wall_s": 35.5,
+        "tokens": 2909.0
       },
       "by_scenario": {
         "context_pressure": {
           "counted": 2,
-          "completion": 0.0,
-          "score": 32.5,
+          "completion": 1.0,
+          "score": 80.0,
           "cost_usd": null
         },
         "persistent_state": {
@@ -1607,14 +1607,14 @@
         },
         "shell_coder_sandbox": {
           "counted": 2,
-          "completion": 0.5,
-          "score": 37.0,
+          "completion": 1.0,
+          "score": 97.5,
           "cost_usd": null
         },
         "tool_contract_recovery": {
           "counted": 2,
           "completion": 1.0,
-          "score": 92.5,
+          "score": 100.0,
           "cost_usd": null
         },
         "validation_self_repair": {
@@ -1634,17 +1634,17 @@
           "validation_self_repair"
         ],
         "completion_pp": {
-          "value": 33.3,
+          "value": 41.7,
           "ci95": [
-            16.7,
+            33.3,
             50.0
           ]
         },
         "score_points": {
-          "value": 16.6,
+          "value": 23.3,
           "ci95": [
-            7.0,
-            25.3
+            20.0,
+            26.7
           ]
         },
         "cost_relative": {
@@ -1656,15 +1656,15 @@
           "ci95": null
         },
         "wall_relative": {
-          "value": 0.263,
+          "value": 0.2326,
           "ci95": [
-            -0.0267,
-            0.5827
+            -0.1817,
+            1.0455
           ]
         },
-        "against": "lift--gpt-5.4-mini--v1.23.2--minimal--default",
+        "against": "lift--gpt-6-luna--v1.23.2--minimal--default",
         "by_scenario_pp": {
-          "context_pressure": 0.0,
+          "context_pressure": 50.0,
           "persistent_state": 0.0,
           "router_fault_contract": 100.0,
           "shell_coder_sandbox": 0.0,
@@ -1675,34 +1675,36 @@
       "pareto": null
     },
     {
-      "arm": "lift--gpt-5.4-mini--v1.23.2--minimal--low",
-      "model": "openai/gpt-5.4-mini",
+      "arm": "lift--gpt-6-luna--v1.23.2--minimal--low",
+      "model": "openai/gpt-6-luna",
       "version": "v1.23.2",
       "role": "current",
       "profile": "minimal",
       "budget": "low",
       "summary": {
         "runs": 12,
-        "counted": 12,
-        "excluded_causes": {},
-        "completion": {
-          "k": 5,
-          "n": 12,
-          "rate": 0.4167,
-          "low": 0.1933,
-          "high": 0.6805
+        "counted": 11,
+        "excluded_causes": {
+          "provider_infrastructure": 1
         },
-        "score": 59.67,
+        "completion": {
+          "k": 7,
+          "n": 11,
+          "rate": 0.6364,
+          "low": 0.3538,
+          "high": 0.8483
+        },
+        "score": 75.45,
         "cost_usd": null,
         "cost_per_success_usd": null,
-        "wall_s": 12.3,
-        "tokens": 11110.0
+        "wall_s": 16.2,
+        "tokens": 1048.0
       },
       "by_scenario": {
         "context_pressure": {
-          "counted": 2,
-          "completion": 0.0,
-          "score": 0.0,
+          "counted": 1,
+          "completion": 1.0,
+          "score": 80.0,
           "cost_usd": null
         },
         "persistent_state": {
@@ -1719,8 +1721,8 @@
         },
         "shell_coder_sandbox": {
           "counted": 2,
-          "completion": 0.5,
-          "score": 83.0,
+          "completion": 1.0,
+          "score": 100.0,
           "cost_usd": null
         },
         "tool_contract_recovery": {
@@ -1739,8 +1741,8 @@
       "pareto": null
     },
     {
-      "arm": "lift--gpt-5.4-mini--v1.23.2--full--low",
-      "model": "openai/gpt-5.4-mini",
+      "arm": "lift--gpt-6-luna--v1.23.2--full--low",
+      "model": "openai/gpt-6-luna",
       "version": "v1.23.2",
       "role": "current",
       "profile": "full",
@@ -1750,23 +1752,23 @@
         "counted": 12,
         "excluded_causes": {},
         "completion": {
-          "k": 9,
+          "k": 8,
           "n": 12,
-          "rate": 0.75,
-          "low": 0.4677,
-          "high": 0.9111
+          "rate": 0.6667,
+          "low": 0.3906,
+          "high": 0.8619
         },
-        "score": 82.58,
+        "score": 70.0,
         "cost_usd": null,
         "cost_per_success_usd": null,
-        "wall_s": 28.5,
-        "tokens": 15935.0
+        "wall_s": 55.3,
+        "tokens": 2671.0
       },
       "by_scenario": {
         "context_pressure": {
           "counted": 2,
           "completion": 0.0,
-          "score": 12.5,
+          "score": 22.5,
           "cost_usd": null
         },
         "persistent_state": {
@@ -1783,20 +1785,20 @@
         },
         "shell_coder_sandbox": {
           "counted": 2,
-          "completion": 0.5,
-          "score": 83.0,
+          "completion": 1.0,
+          "score": 97.5,
           "cost_usd": null
         },
         "tool_contract_recovery": {
           "counted": 2,
-          "completion": 1.0,
-          "score": 100.0,
+          "completion": 0.5,
+          "score": 50.0,
           "cost_usd": null
         },
         "validation_self_repair": {
           "counted": 2,
-          "completion": 1.0,
-          "score": 100.0,
+          "completion": 0.5,
+          "score": 50.0,
           "cost_usd": null
         }
       },
@@ -1810,17 +1812,17 @@
           "validation_self_repair"
         ],
         "completion_pp": {
-          "value": 33.3,
+          "value": 3.0,
           "ci95": [
-            16.7,
-            50.0
+            -13.6,
+            19.7
           ]
         },
         "score_points": {
-          "value": 22.9,
+          "value": -5.5,
           "ci95": [
-            17.9,
-            27.9
+            -22.1,
+            11.6
           ]
         },
         "cost_relative": {
@@ -1832,20 +1834,20 @@
           "ci95": null
         },
         "wall_relative": {
-          "value": 1.3134,
+          "value": 2.4016,
           "ci95": [
-            1.1156,
-            1.5291
+            1.8476,
+            2.9557
           ]
         },
-        "against": "lift--gpt-5.4-mini--v1.23.2--minimal--low",
+        "against": "lift--gpt-6-luna--v1.23.2--minimal--low",
         "by_scenario_pp": {
-          "context_pressure": 0.0,
+          "context_pressure": -100.0,
           "persistent_state": 0.0,
           "router_fault_contract": 100.0,
           "shell_coder_sandbox": 0.0,
-          "tool_contract_recovery": 0.0,
-          "validation_self_repair": 100.0
+          "tool_contract_recovery": -50.0,
+          "validation_self_repair": 50.0
         }
       },
       "pareto": null
@@ -2467,17 +2469,18 @@
       "lift--deepseek-flash--v1.23.2--minimal--low"
     ],
     "unpriced": [
-      "lift--gpt-5.4-mini--main--full--default",
-      "lift--gpt-5.4-mini--v1.10.0--full--default",
-      "lift--gpt-5.4-mini--v1.23.2--full--default",
-      "lift--gpt-5.4-mini--v1.23.2--full--low",
-      "lift--gpt-5.4-mini--v1.23.2--minimal--default",
-      "lift--gpt-5.4-mini--v1.23.2--minimal--low"
+      "lift--gpt-6-luna--main--full--default",
+      "lift--gpt-6-luna--v1.10.0--full--default",
+      "lift--gpt-6-luna--v1.23.2--full--default",
+      "lift--gpt-6-luna--v1.23.2--full--low",
+      "lift--gpt-6-luna--v1.23.2--minimal--default",
+      "lift--gpt-6-luna--v1.23.2--minimal--low"
     ],
     "frontier_quality_latency": [
       "lift--claude-haiku-5-5--v1.10.0--full--default",
-      "lift--gpt-5.4-mini--v1.10.0--full--default",
-      "lift--gpt-5.4-mini--v1.23.2--minimal--default"
+      "lift--claude-sonnet-5-5--v1.23.2--minimal--default",
+      "lift--deepseek-flash--v1.23.2--minimal--low",
+      "lift--gpt-6-luna--v1.23.2--minimal--low"
     ]
   }
 }

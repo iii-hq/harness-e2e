@@ -167,14 +167,14 @@ Catálogo: `config/lab/ablation.json`. O braço `full` é a 1.23.2 com tudo liga
 
 ## 4. `harness-lift.json`: Harness Lift
 
-Na branch: sim, `docs/evolution/results/harness-lift.json` (campanha de 17 e 18/12, 288 runs, US$ 20,75 nos 216 runs com preço; os 72 do gpt-5.4-mini não têm preço).
+Na branch: sim, `docs/evolution/results/harness-lift.json` (campanha de 17 e 18/12, 288 runs, US$ 20,75 nos 216 runs com preço). O braço GPT foi refeito em 18/12 com `gpt-6-luna`, no lugar do `gpt-5.4-mini`, no mesmo desenho: 6 células, 6 cenários, 2 runs e as mesmas stacks. Os 72 runs dele não têm preço: o provider-openai não dá preço fixo à família GPT-6, que cobra por faixa acima de 272K tokens de entrada. Os runs do `gpt-5.4-mini` ficam fora da campanha.
 
 Catálogo: `config/lab/lift.json`. A matriz cruza modelo × versão × perfil × orçamento. `minimal` é a referência justa da spec: o mesmo modelo, as mesmas ferramentas da tarefa, a mesma stack e os mesmos limites, com todos os mecanismos do Harness desligados (memória, compactação, planejamento, sub-agentes, validação, retries). O orçamento é o esforço de raciocínio do sujeito (`--thinking`). O lift de uma célula é a leitura dela menos a da célula `minimal` do mesmo modelo e orçamento.
 
 ```jsonc
 {
   "kind": "harness_lift", "generated_at": "...", "runs_per_scenario": 2, "scenarios": [...],
-  "models": ["deepseek/deepseek-flash", "anthropic/claude-haiku-5-5", "openai/gpt-5.4-mini", "anthropic/claude-sonnet-5-5"],
+  "models": ["deepseek/deepseek-flash", "anthropic/claude-haiku-5-5", "openai/gpt-6-luna", "anthropic/claude-sonnet-5-5"],
   "versions": [{"id": "v1.23.2", "role": "current" | "experimental" | "previous", "harness": {...}}],
   "versions_refused": [{"ref": "harness/v1.9.14", "reason": "..."}],   // versões que não rodam nesta stack, fora da matriz
   "profiles": {"full": [], "minimal": ["no_memory", ...]}, "budgets": {"default": [], "low": ["--thinking", "low"]},
@@ -196,7 +196,7 @@ Catálogo: `config/lab/lift.json`. A matriz cruza modelo × versão × perfil ×
   }],
   "pareto": {"keys": ["completion (max)", "cost_usd per run (min)", "wall_s per run (min)"],
              "frontier": ["lift--..."],
-             "unpriced": ["lift--..."],                   // sem preço na stack nem no runner (gpt-5.4-mini): ficam fora da fronteira de custo
+             "unpriced": ["lift--..."],                   // sem preço na stack nem no runner (gpt-6-luna): ficam fora da fronteira de custo
              "frontier_quality_latency": ["lift--..."]}   // todas as células, só conclusão × tempo
 }
 ```
