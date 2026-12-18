@@ -130,7 +130,7 @@ A meta é 100% para as críticas e 90% no geral.
 
 ## 3. `ablation.json`: Ablation Lab
 
-Na branch: ainda não (a campanha está rodando).
+Na branch: sim, `docs/evolution/results/ablation.json` (campanha de 17 e 18/12, 297 runs, US$ 4,10).
 
 Catálogo: `config/lab/ablation.json`. O braço `full` é a 1.23.2 com tudo ligado. Cada componente desligado vira um braço, e cada par de `interactions` desligado junto vira outro. Todos os braços usam os mesmos cenários, o mesmo modelo, a mesma janela de 128k e as mesmas repetições.
 
