@@ -9,12 +9,15 @@
 //!    machine (high confidence), a request the Harness built wrong
 //!    (product), the conversation outgrowing the context (product: the
 //!    Harness manages it), a budget or a planner format (model);
-//! 2. the first divergence from the closest run of the same test that
-//!    passed: who produced the step where the two runs part. The stack
-//!    producing what it did not before, or not producing what it did, is
-//!    the product's; the model deciding otherwise is the model's; the same
-//!    steps with the same arguments and the same replies, and another
-//!    verdict, is the evaluator's;
+//! 2. the path against the runs of the test that passed: the first step
+//!    none of them took decides by who produced it. The stack producing
+//!    what it did not before, or not producing what it did, is the
+//!    product's; the model deciding otherwise is the model's. With no such
+//!    step, another final answer or a far longer path is the model's, a
+//!    gate that read the evidence a passing run's gate read is the
+//!    evaluator's, and what is left is what the test checked of the stack:
+//!    the product's. A cause of medium confidence gives way to the stack
+//!    misbehaving earlier on the path;
 //!    without transcripts, the history decides: a configuration that passes
 //!    the test in other runs leaves the failure to the model's sampling,
 //!    one that never passes it while the same model passes it on another
@@ -319,13 +322,24 @@ fn shared(a: &[Step], b: &[Step]) -> usize {
 
 fn provider_row(label: &str) -> bool {
     let label = label.to_ascii_lowercase();
+    // A generation the Harness superseded is its own doing, not the provider's.
+    !label.contains("superseded")
+        && (["transient", "provider", "stream", "rate_limit", "timeout"]
+            .iter()
+            .any(|word| label.contains(word))
+            || label == "recovery (generation)")
+}
+
+/// A stack row that reports the model's own output failing: its contract,
+/// its arguments, its format.
+fn model_output_row(label: &str) -> bool {
+    let label = label.to_ascii_lowercase();
     [
-        "transient",
-        "provider",
-        "stream",
-        "rate_limit",
-        "timeout",
-        "generation",
+        "output_contract",
+        "invalid_arguments",
+        "argument",
+        "format",
+        "schema",
     ]
     .iter()
     .any(|word| label.contains(word))
@@ -379,10 +393,14 @@ fn by_error(
     observed: &str,
 ) -> (Component, Confidence, String) {
     use Confidence::*;
-    let Some(call) = run.steps[..at.min(run.steps.len())]
+    // The call this error answers: the last one of its function.
+    let function = observed.trim_start_matches("error from ");
+    let before = &run.steps[..at.min(run.steps.len())];
+    let Some(call) = before
         .iter()
         .rev()
-        .find(|s| s.label.starts_with("call "))
+        .find(|s| s.label == format!("call {function}"))
+        .or_else(|| before.iter().rev().find(|s| s.label.starts_with("call ")))
     else {
         return (
             Component::Product,
@@ -516,6 +534,11 @@ fn by_path(
                 Medium,
                 "the stack ended the turn at its turn limit, which no passing run reached".into(),
             ),
+            Actor::Stack if model_output_row(observed) => (
+                Model,
+                Medium,
+                format!("the stack refused the model's output ({observed}), which no passing run had"),
+            ),
             Actor::Stack if provider_row(observed) => (
                 Provider,
                 Medium,
@@ -581,19 +604,12 @@ fn by_path(
     } else {
         same_case
     };
-    let matches = compared.iter().any(|r| {
+    let answered_alike = compared.iter().any(|r| {
         let theirs = final_reply(&r.steps).unwrap_or_default();
         figures(theirs) == figures(answer) && claim(theirs) == claim(answer)
     });
-    if matches {
-        (
-            Evaluator,
-            Medium,
-            "it took only steps passing runs take, lacked none, and its final answer gives the figures and the claim a passing run gave: the evaluator decided otherwise".into(),
-            None,
-        )
-    } else {
-        (
+    if !answered_alike {
+        return (
             Model,
             Medium,
             format!(
@@ -605,8 +621,129 @@ fn by_path(
                 Some("reply".into()),
                 Actor::Model,
             )),
-        )
+        );
     }
+    // Many more calls than any passing run took: the long way round.
+    let calls = |steps: &[Step]| {
+        steps
+            .iter()
+            .filter(|s| s.label.starts_with("call "))
+            .count()
+    };
+    let most = references
+        .iter()
+        .map(|r| calls(&r.steps))
+        .max()
+        .unwrap_or(0);
+    if calls(&run.steps) > most + most / 2 + 2 {
+        return (
+            Model,
+            Medium,
+            format!(
+                "it took {} calls where passing runs took at most {most}",
+                calls(&run.steps)
+            ),
+            None,
+        );
+    }
+    // A gate that read what it read in a passing run and decided otherwise
+    // is the evaluator's.
+    if let Some(gate) = same_evidence(run, references) {
+        return (
+            Evaluator,
+            Medium,
+            format!(
+                "the gate {gate} read the same evidence as in a passing run and decided otherwise"
+            ),
+            None,
+        );
+    }
+    if !references.iter().any(|r| same_order(&run.steps, &r.steps)) {
+        return (
+            Model,
+            Low,
+            "it took the steps of passing runs, in an order none of them took".into(),
+            None,
+        );
+    }
+    // The agent did what passing runs did and answered as they did: what
+    // failed is what the test checked of the stack, which the transcript
+    // does not show. The evaluator's own false failures are near none (the
+    // reference deliveries reach 100 on every test).
+    (
+        Product,
+        Medium,
+        "it did what passing runs did and answered as they did: the stack failed what the test checked of it".into(),
+        None,
+    )
+}
+
+/// Evidence as a gate states it, without the ids, numbers and times a run
+/// draws.
+fn evidence(text: &str) -> String {
+    let mut out = String::new();
+    let mut token = String::new();
+    let flush = |token: &mut String, out: &mut String| {
+        if token.chars().any(|c| c.is_ascii_digit()) {
+            out.push('#');
+        } else {
+            out.push_str(token);
+        }
+        token.clear();
+    };
+    for c in text.chars() {
+        if c.is_ascii_alphanumeric() {
+            token.push(c);
+        } else {
+            flush(&mut token, &mut out);
+            out.push(c);
+        }
+    }
+    flush(&mut token, &mut out);
+    out
+}
+
+/// The gate the run lost whose evidence a passing run's same gate had.
+fn same_evidence(run: &Read<'_>, references: &[&Read<'_>]) -> Option<String> {
+    let lost = run.run["criteria"]
+        .as_array()?
+        .iter()
+        .filter(|c| c["gate"] == true)
+        .filter(|c| c["awarded"].as_f64().unwrap_or(0.0) < c["possible"].as_f64().unwrap_or(1.0));
+    for gate in lost {
+        let id = gate["id"].as_str()?;
+        let said = evidence(gate["reason"].as_str().unwrap_or_default());
+        let alike = references.iter().any(|r| {
+            r.run["criteria"].as_array().into_iter().flatten().any(|c| {
+                c["id"] == id && evidence(c["reason"].as_str().unwrap_or_default()) == said
+            })
+        });
+        if alike {
+            return Some(id.to_owned());
+        }
+    }
+    None
+}
+
+/// Whether the calls both runs made come in the same order in each, by
+/// their first occurrence.
+fn same_order(a: &[Step], b: &[Step]) -> bool {
+    let firsts = |steps: &[Step]| {
+        let mut seen = std::collections::BTreeSet::new();
+        steps
+            .iter()
+            .filter(|s| s.label.starts_with("call ") && seen.insert(s.label.clone()))
+            .map(|s| s.label.clone())
+            .collect::<Vec<_>>()
+    };
+    let (a, b) = (firsts(a), firsts(b));
+    let common = |x: &[String], y: &[String]| {
+        x.iter()
+            .filter(|l| y.contains(l))
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    common(&a, &b) == common(&b, &a)
 }
 
 /// The history of a test without transcripts: does this configuration pass
@@ -735,40 +872,79 @@ fn attribute_one(run: &Read<'_>, all: &[Read<'_>]) -> Option<RunAttribution> {
     );
 
     let mut first_divergence = None;
-    let decided = cause
+    let recorded = cause
         .and_then(by_cause)
         .or_else(|| {
-            (cause.is_none())
+            cause
+                .is_none()
                 .then(|| run.run["failure_code"].as_str().and_then(by_failure_code))
                 .flatten()
         })
-        .map(|(c, conf, why)| (c, conf, why.to_owned()))
-        .unwrap_or_else(|| {
-            // The runs of the test that passed in full, the same subject's
-            // when it has two or more.
-            let references = all
-                .iter()
-                .filter(|r| r.scenario == run.scenario && r.behavior == run.behavior)
-                .filter(|r| r.full() && !r.steps.is_empty() && r.attempt != run.attempt)
-                .collect::<Vec<_>>();
-            let own = references
-                .iter()
-                .copied()
-                .filter(|r| r.subject == run.subject)
-                .collect::<Vec<_>>();
-            let references = if own.len() >= 2 { own } else { references };
-            if run.steps.is_empty() || references.is_empty() {
-                return by_history(run, all, outcome == "degraded");
-            }
-            let (component, mut confidence, reason, d) = by_path(run, &references);
-            // Fewer than three passing runs tell little of which steps are
-            // normal for the test.
-            if references.len() < 3 {
-                confidence = Confidence::Low;
-            }
+        .map(|(c, conf, why)| (c, conf, why.to_owned()));
+    // The runs of the test that passed in full, the same subject's when it
+    // has two or more.
+    let passed = |full: bool| {
+        all.iter()
+            .filter(|r| r.scenario == run.scenario && r.behavior == run.behavior)
+            .filter(|r| !r.steps.is_empty() && r.attempt != run.attempt)
+            .filter(|r| if full { r.full() } else { r.passed() })
+            .collect::<Vec<_>>()
+    };
+    // A run that did not complete is held to the runs that did when none
+    // reached 100 (a test whose efficiency costs every run points).
+    let mut references = passed(true);
+    if references.is_empty() && outcome != "degraded" {
+        references = passed(false);
+    }
+    // A test whose behavior changed since its last passing run: the same
+    // scenario's runs, read with less confidence.
+    let other_behavior = references.is_empty();
+    if other_behavior {
+        references = all
+            .iter()
+            .filter(|r| r.scenario == run.scenario && r.attempt != run.attempt)
+            .filter(|r| !r.steps.is_empty() && r.passed())
+            .collect();
+    }
+    let own = references
+        .iter()
+        .copied()
+        .filter(|r| r.subject == run.subject)
+        .collect::<Vec<_>>();
+    let references = if own.len() >= 2 { own } else { references };
+    let path = (recorded.as_ref().is_none_or(|r| r.1 != Confidence::High)
+        && !run.steps.is_empty()
+        && !references.is_empty())
+    .then(|| {
+        let (component, mut confidence, reason, d) = by_path(run, &references);
+        // Fewer than three passing runs tell little of which steps are
+        // normal for the test.
+        if references.len() < 3 || other_behavior {
+            confidence = Confidence::Low;
+        }
+        (component, confidence, reason, d)
+    });
+    // A cause read with less than high confidence (a budget spent, the
+    // context outgrown, the planner's format) gives way to the stack
+    // misbehaving earlier on the path: what the subject then did followed.
+    let stack_first = path.as_ref().is_some_and(|p| {
+        matches!(
+            p.0,
+            Component::Product | Component::Provider | Component::Infrastructure
+        ) && p.3.as_ref().is_some_and(|d| d.actor == Some(Actor::Stack))
+    });
+    let decided = match (recorded, path) {
+        (Some(recorded), Some(path)) if !stack_first => {
+            first_divergence = path.3;
+            recorded
+        }
+        (Some(recorded), None) => recorded,
+        (_, Some((component, confidence, reason, d))) => {
             first_divergence = d;
             (component, confidence, reason)
-        });
+        }
+        (None, None) => by_history(run, all, outcome == "degraded"),
+    };
     let (component, confidence, reason) = decided;
     Some(RunAttribution {
         scenario: run.scenario.to_owned(),
@@ -1060,8 +1236,9 @@ mod tests {
         let r = &attribution.runs[0];
         assert_eq!(r.component, Component::Product, "{}", r.reason);
         let d = r.first_divergence.as_ref().unwrap();
-        // It ended at step 3 without the notification every passing run got.
-        assert_eq!((d.step, d.actor), (3, Some(Actor::Stack)));
+        // It ended at step 4 (after the call no result answered) without the
+        // notification every passing run got.
+        assert_eq!((d.step, d.actor), (4, Some(Actor::Stack)));
         assert_eq!(d.expected.as_deref(), Some("stack message"));
         assert_eq!(d.at_ms, Some(9));
         assert_eq!(
@@ -1110,6 +1287,64 @@ mod tests {
         ]);
         let v = validate(&attribution, &truth, "test");
         assert_eq!((v.cases, v.accuracy.k, v.missing), (2, 2, 1));
+    }
+
+    #[test]
+    fn the_same_path_and_answer_is_the_evaluator_s_on_the_same_evidence_and_else_the_product_s() {
+        let user = message("u", "user", 1, json!([{ "type": "text", "text": "go" }]));
+        let answered = |at: u64| {
+            vec![
+                user.clone(),
+                message("a", "assistant", 2, call("state::set")),
+                json!({ "entry_id": "r", "message": { "role": "function_result", "timestamp": at,
+                    "function_call_id": "c", "function_id": "state::set", "is_error": false,
+                    "content": [{ "type": "text", "text": "ok" }] } }),
+                message(
+                    "b",
+                    "assistant",
+                    4,
+                    json!([{ "type": "text", "text": "Done." }]),
+                ),
+            ]
+        };
+        let passed = (0..3)
+            .map(|i| run(&format!("ok{i}"), true, answered(3)))
+            .collect::<Vec<_>>();
+        // The gate read what it read in the passing runs.
+        let flipped = run("flipped", false, answered(3));
+        let mut checked = run("checked", false, answered(3));
+        checked["criteria"][1]["reason"] = json!("the session was never stored");
+        // The stack never answered the call.
+        let lost = run(
+            "lost",
+            false,
+            vec![
+                user.clone(),
+                message("a", "assistant", 2, call("state::set")),
+            ],
+        );
+        let attribution = attribute(&[document([passed, vec![flipped, checked, lost]].concat())]);
+        let by = |a: &str| attribution.runs.iter().find(|r| r.attempt == a).unwrap();
+        assert_eq!(
+            by("flipped").component,
+            Component::Evaluator,
+            "{}",
+            by("flipped").reason
+        );
+        assert_eq!(
+            by("checked").component,
+            Component::Product,
+            "{}",
+            by("checked").reason
+        );
+        assert_eq!(
+            by("lost").component,
+            Component::Product,
+            "{}",
+            by("lost").reason
+        );
+        let d = by("lost").first_divergence.as_ref().unwrap();
+        assert_eq!(d.observed.as_deref(), Some("no result from state::set"));
     }
 
     #[test]

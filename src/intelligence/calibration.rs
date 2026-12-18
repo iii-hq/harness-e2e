@@ -42,10 +42,11 @@ pub struct AaSummary {
     pub false_alarm_rate: Rate,
     /// A/A comparisons where the release would hold on a regression (P1):
     /// one configuration cannot regress against itself. A hold on a P0
-    /// violation is not counted: the violation happened.
+    /// violation is not counted: something happened in the runs.
     pub release_false_holds: Rate,
-    /// A/A comparisons where B broke a P0 guarantee A did not: real
-    /// violations, at the rate the configuration has them.
+    /// A/A comparisons where B broke a P0 guarantee A did not: an event in
+    /// B's runs, not noise of the verdict, to read in `release_findings`
+    /// (it may be the guarantee's criterion reading a run wrong).
     pub release_p0_holds: u64,
     /// Whether the rate is under the target: none while its interval
     /// straddles it.

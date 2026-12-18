@@ -225,6 +225,7 @@ pub fn graph(transcript: &Value) -> (Vec<Node>, Vec<Edge>, Waste) {
     let mut produced = HashMap::<String, usize>::new();
     let mut calls = Vec::<CallInfo>::new();
     let mut by_call_id = HashMap::<String, usize>::new();
+    let answered = super::transcript::answered(transcript);
     let mut reply = None;
     let mut turn = 0;
     let mut step = 0;
@@ -300,6 +301,15 @@ pub fn graph(transcript: &Value) -> (Vec<Node>, Vec<Edge>, Waste) {
                     argument_values(arguments.get("payload").unwrap_or(arguments), &mut used);
                     used.insert(call.function.to_owned());
                     consume(id, &used, &mut edges);
+                    if !call.partial && !answered.contains(call.id) {
+                        let lost = push(
+                            &mut nodes,
+                            NodeKind::Stack,
+                            format!("no result from {function}"),
+                            true,
+                        );
+                        edges.insert((id, lost, false));
+                    }
                     by_call_id.insert(call.id.to_owned(), calls.len());
                     calls.push(CallInfo {
                         node: id,
@@ -316,7 +326,12 @@ pub fn graph(transcript: &Value) -> (Vec<Node>, Vec<Edge>, Waste) {
             Speaker::Result => {
                 let failed = entry.is_error();
                 let label = super::transcript::step_name(entry.function()).to_owned();
-                let id = push(&mut nodes, NodeKind::Result, label, failed);
+                let id = push(
+                    &mut nodes,
+                    NodeKind::Result,
+                    label,
+                    failed || entry.is_empty_result(),
+                );
                 let call = entry.message()["function_call_id"]
                     .as_str()
                     .and_then(|id| by_call_id.get(id).copied());

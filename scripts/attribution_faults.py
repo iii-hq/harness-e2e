@@ -18,7 +18,7 @@ Faults (labeled synthetic in the report):
   model          the model calls a function no passing run called; stops and
                  claims it is done; answers wrong in the end
   provider       a stream stalls and the run loses its way after the recovery
-  evaluator      the same transcript, a gate marked lost
+  evaluator      the same transcript and the same evidence, a gate marked lost
 """
 
 import copy
@@ -66,7 +66,7 @@ def at(messages, i):
     return (messages[min(i, len(messages) - 1)].get("message") or {}).get("timestamp")
 
 
-def lose(run, attempt):
+def lose(run, attempt, evidence=None):
     run["attempt_id"] = attempt
     run["run_id"] = attempt
     run["completion"] = "task_incomplete"
@@ -76,7 +76,8 @@ def lose(run, attempt):
     gates = [c for c in run.get("criteria") or [] if c.get("gate")]
     for c in gates[-1:]:
         c["awarded"] = 0
-        c["reason"] = "lost by a controlled fault"
+        # An evaluator's fault reads the same evidence and decides otherwise.
+        c["reason"] = c.get("reason") if evidence == "kept" else "lost by a controlled fault"
     run["score"] = sum((c.get("awarded") or 0) for c in run.get("criteria") or [])
 
 
@@ -150,7 +151,7 @@ def fault(run, kind, attempt):
         pass
     else:
         raise ValueError(kind)
-    lose(run, attempt)
+    lose(run, attempt, "kept" if kind == "evaluator_flip" else None)
     return run
 
 

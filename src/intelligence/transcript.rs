@@ -77,6 +77,19 @@ impl<'a> Entry<'a> {
         self.message()["is_error"] == true
     }
 
+    /// A result that came back with nothing in it.
+    pub fn is_empty_result(&self) -> bool {
+        self.speaker == Speaker::Result
+            && !self.is_error()
+            && matches!(self.text().trim(), "" | "(no output)")
+            // An image alone is something.
+            && self.message()["content"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .all(|block| block["type"] == "text")
+    }
+
     pub fn function(&self) -> &'a str {
         self.message()["function_id"].as_str().unwrap_or_default()
     }
@@ -207,7 +220,8 @@ pub enum Actor {
 /// One step of a run's root transcript, as runs are compared: the user's and
 /// the stack's messages, each call by function, each reply, each custom row by
 /// its type and reason. A function's result is a step only when it is an
-/// error: a result that came back fine answers the call before it.
+/// error, and so is its absence (`no result from <function>`): a result that
+/// came back fine answers the call before it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Step {
     pub label: String,
@@ -233,7 +247,17 @@ pub fn step_name(function: &str) -> &str {
         .map_or(function, |at| &function[..at])
 }
 
+/// The ids of the calls a result answered.
+pub fn answered(transcript: &Value) -> std::collections::HashSet<&str> {
+    entries(transcript)
+        .iter()
+        .filter(|entry| entry.speaker == Speaker::Result)
+        .filter_map(|entry| entry.message()["function_call_id"].as_str())
+        .collect()
+}
+
 pub fn steps(transcript: &Value) -> Vec<Step> {
+    let answered = answered(transcript);
     entries(transcript)
         .iter()
         .flat_map(|entry| {
@@ -257,13 +281,21 @@ pub fn steps(transcript: &Value) -> Vec<Step> {
                             ..step("reply".into(), Actor::Model)
                         }];
                     }
+                    // A dispatched call no result ever answered: the stack
+                    // lost it, a step of its own right after the call.
                     entry
                         .calls()
                         .iter()
                         .zip(blocks)
-                        .map(|(call, block)| Step {
-                            arguments: Some(block["arguments"].to_string()),
-                            ..step(format!("call {}", step_name(call.function)), Actor::Model)
+                        .flat_map(|(call, block)| {
+                            let name = step_name(call.function);
+                            let made = Step {
+                                arguments: Some(block["arguments"].to_string()),
+                                ..step(format!("call {name}"), Actor::Model)
+                            };
+                            let lost = (!call.partial && !answered.contains(call.id))
+                                .then(|| step(format!("no result from {name}"), Actor::Stack));
+                            std::iter::once(made).chain(lost)
                         })
                         .collect()
                 }
@@ -281,6 +313,12 @@ pub fn steps(transcript: &Value) -> Vec<Step> {
                         Actor::Stack,
                     )
                 }],
+                // An empty result is the stack's step too: a passing run
+                // that gets the same nothing makes it a normal one.
+                Speaker::Result if entry.is_empty_result() => vec![step(
+                    format!("empty result from {}", step_name(entry.function())),
+                    Actor::Stack,
+                )],
                 Speaker::Result => Vec::new(),
                 Speaker::Other => {
                     let custom = &entry.value["custom"];

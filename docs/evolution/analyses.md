@@ -111,7 +111,9 @@ Na branch: sim.
   "false_improvements": 0, "false_regressions": 1, "trade_offs": 0,
   "false_alarm_rate": Rate,             // (melhorias + regressões + trade-offs falsos) / comparações
   "release_false_holds": Rate,          // A/A em que o release reteria por regressão (P1): falso por construção
-  "release_p0_holds": 2,                // A/A em que B violou uma garantia P0 que A não violou: violação real
+  "release_p0_holds": 2,                // A/A em que B violou uma garantia P0 que A não violou: um evento
+                                        // nos runs de B, não ruído do veredito; ler release_findings (pode
+                                        // ser o critério da garantia lendo errado, como no persistent_state)
   "meets_target": true | false | null,  // null: a amostra não decide (IC cruza a meta)
   "from": "2026-11-28T06:02:00Z", "to": "2026-12-17T06:05:07Z"
 }
@@ -126,21 +128,33 @@ componente que falhou. A primeira regra que decide vence:
    provedor, infraestrutura e avaliador com confiança alta; pedido que o
    Harness montou errado é do produto; contexto estourado, do produto
    (média: o Harness gerencia o contexto); orçamento e formato do planner,
-   do modelo (média);
+   do modelo (média). Uma causa de confiança média cede ao caminho quando
+   ele mostra a stack se comportando mal antes (produto, provedor ou
+   infraestrutura num passo da stack): o orçamento acabou porque a stack
+   errou;
 2. o caminho contra os runs do mesmo teste que passaram com 100 (os do mesmo
-   sujeito quando há dois ou mais): o primeiro passo que nenhum deles deu
-   decide pelo seu autor. Um erro de função para uma chamada com a forma de
+   sujeito quando há dois ou mais; sem nenhum com 100, os que concluíram;
+   sem nenhum deste comportamento, os de outro comportamento do teste, com
+   confiança baixa): o primeiro passo que nenhum deles deu decide pelo seu
+   autor. Um erro de função para uma chamada com a forma de
    uma que a stack serviu num run aprovado é do produto (da infraestrutura
    se o erro diz que a função ou o worker sumiu ou não respondeu); para
    outra chamada, do modelo. Uma linha de recuperação do provedor é do
-   provedor; o limite de turnos, do modelo; outra linha da stack, do
-   produto. Se não há passo novo, o passo que todos os aprovados deram e
-   este não: da stack (uma notificação), produto; do modelo, modelo. Sem
-   passo novo nem faltando, a resposta final decide: mesmos números e mesma
-   afirmação de um aprovado do mesmo caso é do avaliador; outros, do modelo.
-   Com menos de três aprovados a confiança cai para baixa. A ordem dos
-   passos não conta: um run que dá os passos dos aprovados em outra ordem e
-   perde o critério de ordem sai como do avaliador;
+   provedor (a geração que o próprio Harness substituiu,
+   `superseded_generation`, não); uma linha que recusa a saída do modelo
+   (contrato de saída, argumentos, formato), do modelo; o limite de turnos,
+   do modelo; outra linha da stack, do produto. Se não há passo novo, o
+   passo que todos os aprovados deram e este não: da stack (uma
+   notificação), produto; do modelo, modelo. Sem passo novo nem faltando:
+   uma resposta final com outros números ou outra afirmação que os
+   aprovados do mesmo caso é do modelo; muito mais chamadas que qualquer
+   aprovado (mais de 1,5 vez o máximo + 2), do modelo; um gate perdido que
+   leu a mesma evidência que o mesmo gate de um aprovado (ids, números e
+   horas à parte) é do avaliador; os passos dos aprovados em outra ordem,
+   do modelo (baixa); senão, do produto: o agente fez o que os aprovados
+   fizeram e respondeu como eles, e o que falhou é o que o teste conferiu
+   da stack, que o transcript não mostra. Com menos de três aprovados a
+   confiança cai para baixa;
 3. sem transcript (Release Control) ou sem aprovado, o histórico: a mesma
    configuração passa em outros runs (modelo, baixa); o mesmo modelo passa
    em outra versão do Harness e nunca nesta (produto, média); outros modelos
@@ -186,8 +200,10 @@ componente que falhou. A primeira regra que decide vence:
 
 Passos de um run (`transcript::steps`): `user message`, `stack message`,
 `call <função>` (sem o sufixo hexadecimal que a fixture sorteia),
-`reply`, `error from <função>` (o resultado de função com erro; um resultado
-bom não é passo) e as linhas custom por tipo e código
+`reply`, `error from <função>` (o resultado de função com erro),
+`empty result from <função>` (um resultado vazio ou `(no output)`),
+`no result from <função>` (uma chamada que nenhum resultado respondeu; um
+resultado bom não é passo) e as linhas custom por tipo e código
 (`recovery (router/stream_idle_timeout)`, `notice (max_turns)`); avisos de
 hook e `runtime_context` não são passos.
 
@@ -205,7 +221,30 @@ controladas a partir de runs reais que passaram (sintéticas):
 | o modelo para no meio e diz que terminou | modelo |
 | a resposta final dá outro número | modelo |
 | o stream do provedor trava e o run se perde depois | provedor |
-| o mesmo transcript, um gate marcado perdido | avaliador |
+| o mesmo transcript e a mesma evidência, um gate marcado perdido | avaliador |
+
+Falhas reais, além das sintéticas:
+
+- **produto**: o Harness Lab da frente 3 (`~/tmp/exp/campaigns/{mut,hist}`),
+  que reinjeta bugs reais do Harness e mutações. Verdade: os runs contados
+  que não concluíram num braço com bug de um teste que o braço sem bug
+  conclui em todos os runs;
+- **infraestrutura**: a stack com `max_children: 0`, que o preflight do runner
+  pega antes de o agente começar.
+
+Validação em 17/12 (deepseek-flash e Haiku, harness 1.23.x):
+
+| fonte | casos | acerto |
+|---|---|---|
+| agentes de qualidade conhecida (frente 1) | 122 | 97,5% (modelo) |
+| bugs reais do Harness Lab | 32 | 71,9% (produto; precisão 88,5%) |
+| stack mal configurada | 9 | 100% (infraestrutura) |
+| só reais | 163 | 92,6% (IC 87,6–95,7%) |
+| reais + sintéticas | 274 | 93,1% (IC 89,4–95,5%) |
+
+Limite conhecido: um bug do produto que muda o que o modelo faz depois
+(validação desligada, passo reentregue que repete chamadas) aparece como
+o modelo tomando outro caminho, e sai como do modelo.
 
 ## 4. `trajectory`: grafo causal e primeira divergência
 
