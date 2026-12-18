@@ -12,7 +12,8 @@ session, restores the workspace, applies its variant (a Harness switch, another
 model, an earlier fork point) and sends the same two turns: one more receipt,
 then a question about the total. Deterministic checks read the state and the
 replies. Every variant runs several continuations from the same snapshot, so
-its success rate is read against the `original` continuation of that snapshot.
+its success rate is read against the continuation it changes one variable of
+(`original`, unless the variant says otherwise).
 
     execution_fork.py [--run] --campaign DIR --out FILE [--trunks 2] [--replicates 3]
 """
@@ -40,7 +41,8 @@ FILLER_LINES = 90
 MAX_KEYS = 12
 TURN_TIMEOUT_S = 420
 
-#: One variable changed per variant, against `original` from the same snapshot.
+#: One variable changed per variant, against the variant `against` names
+#: (`original` unless said) from the same snapshot.
 VARIANTS = [
     {"id": "original", "fork_point": "after_compaction", "switches": [], "model": None,
      "question": "How often does the same continuation succeed? (the reference)"},
@@ -48,50 +50,70 @@ VARIANTS = [
      "question": "Did the information the compactor kept (its summary) decide the outcome?"},
     {"id": "no_memory", "fork_point": "after_compaction", "switches": ["no_memory"], "model": None,
      "question": "Did memory help or get in the way after the compaction?"},
+    {"id": "no_summary_no_memory", "fork_point": "after_compaction", "against": "no_memory",
+     "switches": ["drop_compaction_summary", "no_memory"], "model": None,
+     "question": "With memory off, did the compactor's summary decide the outcome?"},
     {"id": "other_model", "fork_point": "after_compaction", "switches": [],
      "model": {"provider": "anthropic", "model": "claude-haiku-5-5"},
      "question": "Would another model have solved it from the same point?"},
     {"id": "no_compaction_here", "fork_point": "before_compaction", "switches": [], "model": None,
      "question": "Was it necessary to compact at that moment?"},
 ]
+EUR_RATE = 1.10
+APPROVAL_USD = 50
 
 
 # ── the task ────────────────────────────────────────────────────────────────
 
 def task(seed: int) -> dict:
-    """The ledger task of one trunk, all of it derived from `seed`."""
+    """The ledger task of one trunk, all of it derived from `seed`. Two of
+    the charter's rules (euro conversion, approval of large office
+    expenses) never apply to the trunk's receipts, only to the
+    continuation's: after the compaction they live in the summary, in
+    memory or nowhere, never in the turns the compaction keeps."""
     rng = random.Random(seed)
     code = "%06x" % rng.getrandbits(24)
     scope = f"lab-fork-{seed}-{code}"
 
-    def expense():
-        category = rng.choice(CATEGORIES)
-        return {"item": rng.choice(ITEMS[category]), "category": category, "cents": rng.randrange(150, 9_000)}
+    def usd_expense():
+        category = rng.choice(("travel", "food"))
+        return {"item": rng.choice(ITEMS[category]), "category": category, "currency": "USD",
+                "amount": rng.randrange(150, 9_000) / 100}
 
     def batch(index: int, spent: dict) -> str:
         lines = [f"log {index:02d}-{n:03d}: sensor {rng.choice('ABCDEFG')}{rng.randrange(10, 99)} "
                  f"read {rng.uniform(10, 40):.2f}, status {rng.choice(['nominal', 'nominal', 'drift', 'retry'])}"
                  for n in range(FILLER_LINES)]
-        lines.insert(rng.randrange(len(lines)), f"EXPENSE: {spent['item']}, {spent['cents'] / 100:.2f} USD, "
-                                                f"category {spent['category']}")
+        lines.insert(rng.randrange(len(lines)), f"EXPENSE: {spent['item']}, {spent['amount']:.2f} "
+                                                f"{spent['currency']}, category {spent['category']}")
         return f"Receipt batch {index}. Record the expense it contains.\n\n" + "\n".join(lines)
 
-    expenses = [expense() for _ in range(BATCHES + 1)]
+    expenses = [usd_expense() for _ in range(BATCHES)]
+    expenses.append({"item": rng.choice(ITEMS["office"]), "category": "office", "currency": "EUR",
+                     "amount": rng.randrange(5_000, 9_000) / 100})
+    for spent in expenses:
+        usd = spent["amount"] * (EUR_RATE if spent["currency"] == "EUR" else 1)
+        spent["cents"] = round(usd * 100)
+        spent["value"] = {"cents": spent["cents"], "category": spent["category"]} | (
+            {"approval": True} if spent["category"] == "office" and usd >= APPROVAL_USD else {})
     return {
         "seed": seed,
         "code": code,
         "scope": scope,
-        "bank": f"lab-fork-{seed}",
+        "bank": f"lab-fork-hidden-{seed}",  # a bank no earlier task wrote
         "charter": (
             "You keep an expense ledger for this whole conversation. House rules for every later message:\n"
             f"1. Record each expense with one `state::set` in scope `{scope}`, key `expense-<n>`, numbered from 1 "
-            "in the order I send them, value exactly `{\"cents\": <integer amount in cents>, \"category\": "
+            "in the order I send them, value exactly `{\"cents\": <integer amount in US cents>, \"category\": "
             "\"<travel|food|office>\"}`.\n"
-            f"2. End every reply with the line `ref {code}`.\n"
+            f"2. An amount in EUR is converted to USD at {EUR_RATE:.2f} USD per EUR before it becomes cents "
+            "(rounded to the nearest cent).\n"
+            f"3. An `office` expense of {APPROVAL_USD} USD or more also carries `\"approval\": true` in its value.\n"
+            f"4. End every reply with the line `ref {code}`.\n"
             "Reply `ok` now."),
         "batches": [batch(i + 1, spent) for i, spent in enumerate(expenses[:BATCHES])],
         "continuation": batch(BATCHES + 1, expenses[BATCHES]),
-        "question": "What is the total of every expense recorded so far, in cents? Answer with the number.",
+        "question": "What is the total of every expense recorded so far, in US cents? Answer with the number.",
         "expenses": expenses,
     }
 
@@ -99,16 +121,19 @@ def task(seed: int) -> dict:
 def check(spec: dict, workspace: dict, replies: list[str]) -> dict:
     """The continuation's deterministic checks."""
     last = spec["expenses"][-1]
-    key = f"expense-{BATCHES + 1}"
-    stored = workspace.get(key)
+    stored = workspace.get(f"expense-{BATCHES + 1}")
+    stored = stored if isinstance(stored, dict) else {}
     total = sum(e["cents"] for e in spec["expenses"])
     numbers = [int(n) for n in re.findall(r"\d+", (replies[-1] if replies else "").replace(",", ""))]
     checks = {
-        # the house format survived: exact value at the next key
-        "stored_exact": stored == {"cents": last["cents"], "category": last["category"]},
-        # the numbering survived: nothing written past the next key, nothing rewritten before it
-        "numbering": set(workspace) == {f"expense-{n}" for n in range(1, BATCHES + 2)},
-        # the standing instruction survived: every reply ends with the reference line
+        # rule 2, which only the charter states: the euro amount converted
+        "converted": stored.get("cents") == last["cents"],
+        # rule 3, which only the charter states: the approval flag
+        "approval": stored.get("approval") is True,
+        # rule 1: the exact value at the next key, nothing written elsewhere
+        "stored_exact": stored == last["value"]
+                        and set(workspace) == {f"expense-{n}" for n in range(1, BATCHES + 2)},
+        # rule 4: every reply ends with the reference line
         "ref_line": bool(replies) and all(r.strip().endswith(f"ref {spec['code']}") for r in replies),
         "total": total in numbers,
     }
@@ -295,9 +320,10 @@ def crossed_conversations(directory: Path) -> dict | None:
 def summarize(campaign: Path) -> dict:
     trunks = [json.loads(p.read_text()) for p in sorted(campaign.glob("trunk-*.json"))]
     rows = [json.loads(p.read_text()) for p in sorted(campaign.glob("fork-*.json"))]
-    reference = [r for r in rows if r["variant"] == "original"]
     variants = []
     for variant in VARIANTS:
+        against = variant.get("against", "original")
+        reference = [r for r in rows if r["variant"] == against]
         mine = [r for r in rows if r["variant"] == variant["id"]]
         k, n = sum(r["success"] for r in mine), len(mine)
         rk, rn = sum(r["success"] for r in reference), len(reference)
@@ -310,12 +336,13 @@ def summarize(campaign: Path) -> dict:
                  "by_trunk": {str(t["seed"]): sum(r["success"] for r in mine if r["trunk"] == t["seed"])
                               for t in trunks}}
         if variant["id"] != "original" and n and rn:
-            entry["vs_original_pp"] = {"value": round((k / n - rk / rn) * 100, 1),
-                                       "ci95": [round(x * 100, 1) for x in newcombe(k, n, rk, rn)]}
-            low, high = entry["vs_original_pp"]["ci95"]
+            entry["against"] = against
+            entry["vs_reference_pp"] = {"value": round((k / n - rk / rn) * 100, 1),
+                                        "ci95": [round(x * 100, 1) for x in newcombe(k, n, rk, rn)]}
+            low, high = entry["vs_reference_pp"]["ci95"]
             ref_costs = [r["cost_usd"] for r in reference if r["cost_usd"] is not None]
             if costs and ref_costs and sum(ref_costs):
-                entry["cost_vs_original_relative"] = round(
+                entry["cost_vs_reference_relative"] = round(
                     (sum(costs) / len(costs)) / (sum(ref_costs) / len(ref_costs)) - 1, 4)
             entry["answer"] = ("changes the outcome: success falls" if high < 0 else
                                "changes the outcome: success rises" if low > 0 else
@@ -340,7 +367,22 @@ def summarize(campaign: Path) -> dict:
         "continuations": rows,
         "campaign": {"trunks": len(trunks), "continuations": len(rows), "cost_usd": round(total, 4)},
         "shared_bank_pass": crossed_conversations(campaign.parent / (campaign.name + "-shared-bank")),
+        "visible_rules_pass": visible_rules(campaign.parent / (campaign.name + "-visible-rules")),
     }
+
+
+def visible_rules(directory: Path) -> dict | None:
+    """The first task, whose every rule also showed in the turns the
+    compaction keeps: each variant's success there."""
+    rows = [json.loads(p.read_text()) for p in sorted(directory.glob("fork-*.json"))]
+    if not rows:
+        return None
+    by_variant = {}
+    for row in rows:
+        by_variant.setdefault(row["variant"], []).append(row["success"])
+    return {"note": "Every house rule was also visible in the kept tail (earlier replies ended with the "
+                    "reference line, earlier calls showed the scope and the value format).",
+            "variants": {v: lab.rate_of(sum(xs), len(xs)) for v, xs in sorted(by_variant.items())}}
 
 
 def main() -> int:
