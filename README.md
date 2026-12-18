@@ -407,6 +407,40 @@ cargo run --locked --bin harness-e2e -- run \
   --scenario todo_worker_simple
 ```
 
+Run a scenario in another Chat harness of that stack, to compare it with iii:
+
+```bash
+cargo run --locked --bin harness-e2e -- run \
+  --url ws://127.0.0.1:49134 \
+  --harness acp-codex \
+  --model gpt-6.3-astra \
+  --provider acp-codex \
+  --scenario plain_answer
+```
+
+`--harness` (or `HARNESS_E2E_HARNESS`) takes an id that
+`harness::harnesses::list` reports as `ready`, such as `acp-codex` (the
+`acp-client` worker) or `claude-code` (the `provider-claude-code` worker).
+`--model` and `--provider` are then that harness's own names, from
+`<namespace>::harness::models`. Such a run differs from one in iii:
+
+- The other harness reads only the message, the model, the reasoning effort
+  and the filesystem root of the send. It gets no agent profile (`--agent` is
+  refused), no function policy, no budget and no output contract.
+- It reports no tokens and no cost. The report's subject names the harness,
+  with model limits of 0.
+- The checks of iii's own loop are skipped: the prompt surface and the harness
+  invariants.
+- Scenarios whose turns or gates are iii's own are refused: composite and
+  adaptive flows, scenarios with mechanism gates, and the memory cases. A
+  scenario graded on iii function ids (`minimal_path`,
+  `git_regression_forensics`) runs, without the points those calls earn.
+- `--runs-dir` is refused: the runs history is keyed by model and provider,
+  not by harness.
+- The stuck timeout sees progress only in the function calls of the
+  transcript: a turn that makes none for that long is stopped.
+- Test plans and Release Control dispatches always run in iii.
+
 ## Scenarios
 
 Every scenario is a built-in module under `src/scenarios/`. The module owns

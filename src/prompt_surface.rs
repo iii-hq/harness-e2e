@@ -774,6 +774,7 @@ mod tests {
 
     fn subject(agent: Option<&str>) -> SubjectConfig {
         SubjectConfig {
+            harness: None,
             model: "deepseek-flash".into(),
             provider: "deepseek".into(),
             agent: agent.map(str::to_string),

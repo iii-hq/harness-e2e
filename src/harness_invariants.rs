@@ -216,6 +216,7 @@ mod tests {
 
     fn subject(context_window: Option<u64>) -> SubjectConfig {
         SubjectConfig {
+            harness: None,
             model: "deepseek/deepseek-flash".into(),
             provider: "deepseek".into(),
             agent: None,

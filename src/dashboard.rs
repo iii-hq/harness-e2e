@@ -193,6 +193,7 @@ pub(crate) mod tests {
             execution,
             system,
             ModelArtifact {
+                harness: None,
                 model: "model".into(),
                 provider: "provider".into(),
                 agent: None,

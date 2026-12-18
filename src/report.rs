@@ -2370,6 +2370,10 @@ pub struct AgentProfileArtifact {
 pub struct ModelArtifact {
     pub model: String,
     pub provider: String,
+    /// The Chat harness that ran the subject, when it was not iii. The
+    /// model's limits are then unknown and read 0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub harness: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<AgentProfileArtifact>,
     pub context_window: u64,
@@ -2769,6 +2773,7 @@ impl From<Model> for ModelArtifact {
         Self {
             model: model.id,
             provider: model.provider,
+            harness: None,
             agent: None,
             context_window: model.context_window,
             max_output_tokens: model.max_output_tokens,
@@ -5931,6 +5936,7 @@ mod tests {
 
     fn model() -> ModelArtifact {
         ModelArtifact {
+            harness: None,
             model: "model".into(),
             provider: "provider".into(),
             agent: None,
