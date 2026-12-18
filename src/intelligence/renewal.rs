@@ -343,7 +343,11 @@ fn overfitting(runs: &[Run]) -> Vec<Overfitting> {
     }
     let mut out = Vec::new();
     for (model, versions) in by_model {
-        let mut ordered = versions.into_iter().collect::<Vec<_>>();
+        // Only the versions that ran both known and unseen tests.
+        let mut ordered = versions
+            .into_iter()
+            .filter(|(_, runs)| gap(runs).is_some())
+            .collect::<Vec<_>>();
         ordered.sort_by_key(|(version, _)| version_key(version));
         // The newest pair of versions that both ran known and unseen tests in
         // common.
@@ -680,8 +684,10 @@ mod tests {
             "1.10.0",
             &known(40, 40).chain(unseen(40, 12)).collect::<Vec<_>>(),
         );
+        // A version between that ran only known tests is no pair's.
+        let between = document("1.9.5", &known(10, 10).collect::<Vec<_>>());
         let today = chrono::NaiveDate::from_ymd_opt(2027, 4, 1).unwrap();
-        let renewal = assess_on([&before, &after], today);
+        let renewal = assess_on([&before, &between, &after], today);
         let o = &renewal.overfitting[0];
         assert_eq!(
             (o.previous.as_str(), o.current.as_str()),
@@ -695,6 +701,7 @@ mod tests {
         assert!((g.gap - 0.7).abs() < 1e-9);
         assert!(renewal.holdout.stale);
         assert_eq!(renewal.holdout.exposures["insert_record"], 2);
+        assert_eq!(renewal.overfitting.len(), 1);
     }
 
     #[test]

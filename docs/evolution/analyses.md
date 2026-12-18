@@ -385,6 +385,23 @@ ajuste ao benchmark.
 }
 ```
 
+Leitura em 18/12 (deepseek-flash; campanhas locais `aa`, `cases`, holdout e
+live, mais a mesma campanha de casos e holdout com harness 1.22.0, e os E2E
+do Release Control):
+
+| | conhecido | inédito | gap |
+|---|---|---|---|
+| harness 1.22.0 | 91,0% (282/310) | 91,7% (88/96) | −0,7 pp (IC −6,2 a +7,0) |
+| harness 1.23.2 | 90,3% (482/534) | 89,6% (86/96) | +0,7 pp (IC −4,8 a +8,7) |
+| 1.22.0 → 1.23.2, 56 testes × tipo de caso em comum | −0,7 pp | −2,1 pp | +1,4 pp (IC −8,1 a +11,1), sem sinal |
+
+Live: 5 de 5 (usage_turn_limit_after_failed_runner). Saturados em
+development: kanban_c1_foundation e kanban_c2_persistence. Com 96 runs
+inéditos por versão, o IC da mudança do gap tem ±10 pp: só um ajuste grande
+ao benchmark apareceria. O Autonomy Horizon (§5) já mostra o outro lado da
+renovação: a suíte não chega ao horizonte do modelo, e faltam tarefas mais
+longas e mais difíceis.
+
 ## 7. `field`: verde × uso real depois de cada release
 
 `scripts/field_history.py <checkout de iii-hq/workers> <saída>` lista cada
