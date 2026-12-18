@@ -121,7 +121,19 @@ Os seis bugs não críticos que passaram na campanha de 17/12 ganharam um crité
 
 ## 1. `historical-regressions.json`: suíte de regressões históricas
 
-Na branch: sim, `docs/evolution/results/historical-regressions.json` (campanha de 17/12, 99 runs, US$ 0,50).
+Na branch: sim, `docs/evolution/results/historical-regressions.json`. A campanha é de 18/12, depois dos critérios da rodada 3 (runner `898acd08`, 87 runs, US$ 0,41).
+
+**Resultado:**
+- **Detecção:** 18 de 18 (Wilson 95%: 0,82 a 1,00).
+  - Críticos: 7 de 7.
+  - Não críticos: 11 de 11.
+- **Referência:** a 1.23.2 sem chave manteve inteiros todos os critérios lidos (`reference_red` vazio).
+- **Atribuição:** pôs 14 das 18 detecções no produto.
+  - Nas outras quatro, pôs os runs no modelo, com confiança baixa ou em critérios `model_free`: `redelivered-step-reruns-calls`, `reused-child-ignores-root`, `cut-reply-ends-turn` e `observers-silent-after-dispose`.
+  - Com confiança média, pôs um run no modelo em `oversized-results-whole` e outro em `identical-failures-rerun`. Isso não basta para mudar o desfecho: ele só vira `wrong_reason` quando a maioria dos runs vermelhos vai para outro componente.
+- **Antes, em 17/12:** 7 detectados, 6 não vistos, 1 pelo motivo errado, 3 inconclusivos e 1 não rodado.
+
+**Runs descartados (45, US$ 0,24).** A primeira passada da stack 2 rodou com a regra que o passe `shared-bank` do Execution Forking tinha deixado no banco padrão da memória (`main`). Ela injetava "Record each expense…" em toda sessão e deixava a primeira compactação do `context_compaction` com algo para resumir. Por isso a referência perdia `early_compact_empty`. O banco foi apagado, e os 15 braços dessa stack rodaram de novo nas stacks limpas. A passada descartada está em `~/tmp/exp/campaigns/hist-r3-polluted-bank`.
 
 Catálogo: `config/lab/historical-regressions.json`. Cada um dos 18 bugs é um fix real do Harness, entre setembro e dezembro de 2026, reinjetado na 1.23.2 atrás de uma chave. O lado "corrigido" é o mesmo build sem a chave: um braço de referência por cenário, compartilhado pelas entradas. A meta da spec é 100% para os críticos e 95% para os demais.
 
@@ -173,7 +185,15 @@ Catálogo: `config/lab/historical-regressions.json`. Cada um dos 18 bugs é um f
 
 ## 2. `mutations.json`: campanha de mutações
 
-Na branch: sim, `docs/evolution/results/mutations.json` (campanha de 17/12, 75 runs, US$ 1,09).
+Na branch: sim, `docs/evolution/results/mutations.json`. A campanha é de 18/12, depois dos critérios da rodada 3 (runner `898acd08`, 69 runs, US$ 0,87).
+
+**Resultado:**
+- **Detecção:** 8 de 9 mutações pegas, ou 8 de 8 entre as decididas.
+  - A taxa do resumo fica em 8 de 9 (Wilson 95%: 0,57 a 0,98), porque o `no_memory` entra no denominador.
+  - Críticas: 4 de 4.
+- **`ignore_steering` e `no_validation`:** agora caem pelo critério próprio, `steer_read_mid_turn` e `post_turn_hooks_ran`, em 3 de 3 runs.
+- **`no_memory`:** continua `excluded`, como em 17/12. O E2E põe os seis runs no ambiente de avaliação, e a nota nunca os conta.
+- **Primeira passada dos dois cenários de memória (12 runs, sem custo):** foi recusada no setup. A stack 4 tinha subido com uma chave de embeddings da OpenAI, e os casos são calibrados para MiniLM. A stack foi reiniciada sem a chave, e os três braços rodaram de novo.
 
 Catálogo: `config/lab/mutations.json`, a tabela de mutações da spec. A referência é o mesmo build sem chave, sob a mesma configuração da stack. Há dois tipos de sinal:
 - `criteria`: os critérios esperados perdem pontos;

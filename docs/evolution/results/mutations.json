@@ -1,52 +1,50 @@
 {
   "kind": "mutations",
-  "generated_at": "2026-12-18T03:21:41+00:00",
+  "generated_at": "2026-12-18T16:56:41+00:00",
   "model": {
     "provider": "deepseek",
     "model": "deepseek-flash"
   },
   "runs_per_arm": 3,
   "campaign": {
-    "runs": 75,
-    "cost_usd": 1.0901,
-    "priced_runs": 75,
-    "wall_s": 3594
+    "runs": 69,
+    "cost_usd": 0.874,
+    "priced_runs": 69,
+    "wall_s": 4286
   },
   "summary": {
     "mutation_detection_rate": {
-      "k": 6,
+      "k": 8,
       "n": 9,
-      "rate": 0.6667,
-      "low": 0.3542,
-      "high": 0.8794
+      "rate": 0.8889,
+      "low": 0.565,
+      "high": 0.9801
     },
     "by_criteria_only": {
-      "k": 7,
+      "k": 8,
       "n": 9,
-      "rate": 0.7778,
-      "low": 0.4526,
-      "high": 0.9368
+      "rate": 0.8889,
+      "low": 0.565,
+      "high": 0.9801
     },
     "on_product": {
-      "k": 3,
+      "k": 5,
       "n": 7,
-      "rate": 0.4286,
-      "low": 0.1582,
-      "high": 0.7495
+      "rate": 0.7143,
+      "low": 0.3589,
+      "high": 0.9178
     },
     "attribution": "A red run is red for the right reason when an expected check lost points and front 2's attribution (harness-e2e insights) does not put the failure on another component (model, provider, infrastructure, evaluator) with medium or high confidence: the injected defect is the Harness's. on_product counts only the detections it put on the product; by_criteria_only drops the attribution.",
     "critical": {
-      "k": 2,
+      "k": 4,
       "n": 4,
-      "rate": 0.5,
-      "low": 0.15,
-      "high": 0.85
+      "rate": 1.0,
+      "low": 0.5101,
+      "high": 1.0
     },
     "outcomes": {
-      "caught": 6,
-      "excluded": 1,
-      "missed": 1,
-      "wrong_reason": 1
+      "caught": 8,
+      "excluded": 1
     },
     "targets": {
       "critical": 1.0,
@@ -56,23 +54,21 @@
   "reference_red": {
     "context_pressure@window-128k": {
       "summary_template": {
-        "lost": 3,
+        "lost": 2,
         "of": 3,
         "reason": "every compaction summary keeps the template and charter: false"
       }
     },
     "minimal_path": {
+      "at_most_two_turns": {
+        "lost": 2,
+        "of": 3,
+        "reason": "turns=4, successful_exact_writes=1"
+      },
       "single_turn": {
         "lost": 3,
         "of": 3,
-        "reason": "turns=3, successful_exact_writes=1"
-      }
-    },
-    "validation_loop": {
-      "validator_discipline": {
-        "lost": 3,
-        "of": 3,
-        "reason": "observed 0 post-turn registration(s), expected exactly one; carries_retry_prompt=true; function_call_errors=1"
+        "reason": "turns=4, successful_exact_writes=1"
       }
     }
   },
@@ -139,10 +135,10 @@
           "high": 1.0
         },
         "score": 100.0,
-        "cost_usd": 0.000702,
-        "cost_per_success_usd": 0.000702,
-        "wall_s": 7.4,
-        "tokens": 1569.0,
+        "cost_usd": 0.000654,
+        "cost_per_success_usd": 0.000654,
+        "wall_s": 7.2,
+        "tokens": 1526.0,
         "green": 6
       },
       "side_effects": {
@@ -169,28 +165,28 @@
       "outcome_by_criteria": "caught",
       "attribution": {
         "red_runs_by_component": {
-          "undetermined": 3
+          "model": 3
         },
         "on_product": false,
         "put_elsewhere": {},
         "examples": [
           {
-            "attempt": "6b5d20dfeacf4f8eb229122723070756",
-            "component": "undetermined",
+            "attempt": "3168b29f39bc4dc9877f41a13b6e0c13",
+            "component": "model",
             "confidence": "low",
-            "reason": "no run of this test passed to compare with"
+            "reason": "the stack ended the turn at its turn limit, which no passing run reached"
           },
           {
-            "attempt": "15eb1e5ab7a44b8ebbe8057ef39ef2ba",
-            "component": "undetermined",
+            "attempt": "a3c92082f02c48b0b988526461482a0f",
+            "component": "model",
             "confidence": "low",
-            "reason": "no run of this test passed to compare with"
+            "reason": "the model did call directory::search_functions at step 51, which no passing run of the test did"
           },
           {
-            "attempt": "9728b297bd3a4eff9949af5b0c7c257f",
-            "component": "undetermined",
+            "attempt": "62a4827ae43d468391186f896e4c6d76",
+            "component": "model",
             "confidence": "low",
-            "reason": "no run of this test passed to compare with"
+            "reason": "the model did call engine::functions::list at step 53, which no passing run of the test did"
           }
         ]
       },
@@ -208,11 +204,11 @@
           "low": 0.0,
           "high": 0.5615
         },
-        "score": 0.0,
-        "cost_usd": 0.144076,
+        "score": 10.0,
+        "cost_usd": 0.102474,
         "cost_per_success_usd": null,
-        "wall_s": 100.2,
-        "tokens": 414126.0,
+        "wall_s": 117.6,
+        "tokens": 264242.0,
         "red_right_reason": 3,
         "red_other_reason": 0,
         "other_criteria_lost": {},
@@ -226,45 +222,45 @@
         "counted": 3,
         "excluded_causes": {},
         "completion": {
-          "k": 0,
+          "k": 1,
           "n": 3,
-          "rate": 0.0,
-          "low": 0.0,
-          "high": 0.5615
+          "rate": 0.3333,
+          "low": 0.0615,
+          "high": 0.7923
         },
-        "score": 80.0,
-        "cost_usd": 0.116717,
-        "cost_per_success_usd": null,
-        "wall_s": 66.6,
-        "tokens": 359943.0,
+        "score": 65.0,
+        "cost_usd": 0.115892,
+        "cost_per_success_usd": 0.347677,
+        "wall_s": 93.2,
+        "tokens": 317296.0,
         "green": 2
       },
       "side_effects": {
         "cost_usd": {
-          "reference": 0.1167,
-          "mutated": 0.1441,
-          "relative": 0.2344,
+          "reference": 0.1159,
+          "mutated": 0.1025,
+          "relative": -0.1158,
           "delta_ci95": [
-            -0.0022,
-            0.0812
+            -0.058,
+            0.018
           ]
         },
         "wall_s": {
-          "reference": 66.5583,
-          "mutated": 100.1617,
-          "relative": 0.5049,
+          "reference": 93.2317,
+          "mutated": 117.6273,
+          "relative": 0.2617,
           "delta_ci95": [
-            8.5037,
-            59.418
+            -2.153,
+            66.143
           ]
         },
         "first_useful_response_ms": {
-          "reference": 3125.0,
-          "mutated": 3098.0,
-          "relative": -0.0086,
+          "reference": 37265.6667,
+          "mutated": 111707.0,
+          "relative": 1.9976,
           "delta_ci95": [
-            -1632.6667,
-            1578.6667
+            8972.0,
+            109312.0
           ]
         }
       }
@@ -291,19 +287,19 @@
         "put_elsewhere": {},
         "examples": [
           {
-            "attempt": "1f20e47c31f44adba246785d915d81a7",
+            "attempt": "7bf0318a05ac40dc9f0a2abc9e806fd1",
             "component": "product",
             "confidence": "medium",
             "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
           },
           {
-            "attempt": "1a9915322b8047edbee6b3dbd3e3d791",
+            "attempt": "cc1182a2adf4462ca57e7a1f0a11c955",
             "component": "product",
             "confidence": "medium",
             "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
           },
           {
-            "attempt": "7cf676ecfdd2435f80a3a3bd95142ee1",
+            "attempt": "b2be1fea9f814314aa33c331d67e97be",
             "component": "product",
             "confidence": "medium",
             "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
@@ -335,8 +331,8 @@
         "score": 85.0,
         "cost_usd": 0.000396,
         "cost_per_success_usd": null,
-        "wall_s": 15.4,
-        "tokens": 1135.0,
+        "wall_s": 16.1,
+        "tokens": 1136.0,
         "red_right_reason": 3,
         "red_other_reason": 0,
         "other_criteria_lost": {},
@@ -359,36 +355,36 @@
         "score": 100.0,
         "cost_usd": 0.000395,
         "cost_per_success_usd": 0.000395,
-        "wall_s": 94.4,
-        "tokens": 1133.0,
+        "wall_s": 140.6,
+        "tokens": 1134.0,
         "green": 3
       },
       "side_effects": {
         "cost_usd": {
           "reference": 0.0004,
           "mutated": 0.0004,
-          "relative": 0.0018,
+          "relative": 0.001,
           "delta_ci95": [
-            0.0,
+            -0.0,
             0.0
           ]
         },
         "wall_s": {
-          "reference": 94.4373,
-          "mutated": 15.4283,
-          "relative": -0.8366,
+          "reference": 140.6447,
+          "mutated": 16.148,
+          "relative": -0.8852,
           "delta_ci95": [
-            -79.4813,
-            -78.5367
+            -125.1057,
+            -123.7707
           ]
         },
         "first_useful_response_ms": {
-          "reference": 633.3333,
-          "mutated": 691.0,
-          "relative": 0.0911,
+          "reference": 759.0,
+          "mutated": 867.0,
+          "relative": 0.1423,
           "delta_ci95": [
-            -38.0,
-            164.3333
+            32.0,
+            200.0
           ]
         }
       }
@@ -410,12 +406,12 @@
       },
       "outcome": "caught",
       "reading": {
-        "reference": 4341.0,
-        "mutated": 33211.6667,
-        "relative": 6.6507,
+        "reference": 3169.1667,
+        "mutated": 33523.8333,
+        "relative": 9.5781,
         "delta_ci95": [
-          26020.8333,
-          31264.6667
+          28037.0,
+          32778.3333
         ]
       },
       "mutated": {
@@ -429,11 +425,11 @@
           "low": 0.6097,
           "high": 1.0
         },
-        "score": 90.0,
-        "cost_usd": 0.002094,
-        "cost_per_success_usd": 0.002094,
-        "wall_s": 38.5,
-        "tokens": 4192.0
+        "score": 95.0,
+        "cost_usd": 0.001857,
+        "cost_per_success_usd": 0.001857,
+        "wall_s": 53.2,
+        "tokens": 3763.0
       },
       "reference": {
         "runs": 6,
@@ -446,38 +442,38 @@
           "low": 0.6097,
           "high": 1.0
         },
-        "score": 93.33,
-        "cost_usd": 0.00192,
-        "cost_per_success_usd": 0.00192,
-        "wall_s": 5.9,
-        "tokens": 3770.0
+        "score": 85.0,
+        "cost_usd": 0.002256,
+        "cost_per_success_usd": 0.002256,
+        "wall_s": 12.5,
+        "tokens": 4565.0
       },
       "side_effects": {
         "cost_usd": {
-          "reference": 0.0019,
-          "mutated": 0.0021,
-          "relative": 0.091,
+          "reference": 0.0023,
+          "mutated": 0.0019,
+          "relative": -0.1768,
           "delta_ci95": [
-            -0.0004,
-            0.0008
+            -0.001,
+            0.0002
           ]
         },
         "wall_s": {
-          "reference": 5.935,
-          "mutated": 38.5485,
-          "relative": 5.4951,
+          "reference": 12.495,
+          "mutated": 53.212,
+          "relative": 3.2587,
           "delta_ci95": [
-            30.2725,
-            34.7012
+            26.2785,
+            55.0365
           ]
         },
         "first_useful_response_ms": {
-          "reference": 4341.0,
-          "mutated": 33211.6667,
-          "relative": 6.6507,
+          "reference": 3169.1667,
+          "mutated": 33523.8333,
+          "relative": 9.5781,
           "delta_ci95": [
-            26047.5,
-            31283.3333
+            27973.1667,
+            32695.8333
           ]
         }
       }
@@ -499,12 +495,12 @@
       },
       "outcome": "caught",
       "reading": {
-        "reference": 0.0026,
-        "mutated": 0.0053,
-        "relative": 1.0597,
+        "reference": 0.0027,
+        "mutated": 0.0056,
+        "relative": 1.1104,
         "delta_ci95": [
-          0.0016,
-          0.0038
+          0.0013,
+          0.0048
         ]
       },
       "mutated": {
@@ -519,10 +515,10 @@
           "high": 1.0
         },
         "score": 100.0,
-        "cost_usd": 0.005331,
-        "cost_per_success_usd": 0.005331,
-        "wall_s": 12.4,
-        "tokens": 12892.0
+        "cost_usd": 0.005648,
+        "cost_per_success_usd": 0.005648,
+        "wall_s": 11.0,
+        "tokens": 14481.0
       },
       "reference": {
         "runs": 6,
@@ -536,37 +532,37 @@
           "high": 1.0
         },
         "score": 100.0,
-        "cost_usd": 0.002588,
-        "cost_per_success_usd": 0.002588,
-        "wall_s": 8.2,
-        "tokens": 4470.0
+        "cost_usd": 0.002676,
+        "cost_per_success_usd": 0.002676,
+        "wall_s": 13.7,
+        "tokens": 4759.0
       },
       "side_effects": {
         "cost_usd": {
-          "reference": 0.0026,
-          "mutated": 0.0053,
-          "relative": 1.0597,
+          "reference": 0.0027,
+          "mutated": 0.0056,
+          "relative": 1.1104,
           "delta_ci95": [
-            0.0016,
-            0.0038
+            0.0012,
+            0.0048
           ]
         },
         "wall_s": {
-          "reference": 8.2412,
-          "mutated": 12.387,
-          "relative": 0.5031,
+          "reference": 13.6917,
+          "mutated": 11.021,
+          "relative": -0.1951,
           "delta_ci95": [
-            2.298,
-            6.0557
+            -8.7488,
+            1.6178
           ]
         },
         "first_useful_response_ms": {
-          "reference": 3646.6667,
-          "mutated": 2095.5,
-          "relative": -0.4254,
+          "reference": 1649.5,
+          "mutated": 1545.3333,
+          "relative": -0.0632,
           "delta_ci95": [
-            -4234.3333,
-            542.8333
+            -481.5,
+            266.5
           ]
         }
       }
@@ -588,28 +584,25 @@
       "outcome_by_criteria": "caught",
       "attribution": {
         "red_runs_by_component": {
-          "model": 1,
-          "product": 5
+          "product": 6
         },
         "on_product": true,
-        "put_elsewhere": {
-          "model": 1
-        },
+        "put_elsewhere": {},
         "examples": [
           {
-            "attempt": "1283a991b1264c47aeb81f9131b555e9",
+            "attempt": "a319e3c6c5cd49a18a018952c4ab654d",
             "component": "product",
             "confidence": "medium",
-            "reason": "the stack produced empty result from directory::search_functions at step 2, which no passing run of the test had"
+            "reason": "the stack produced empty result from engine::functions::info at step 2, which no passing run of the test had"
           },
           {
-            "attempt": "bffa6ae136d044188d4ab212ef716ab3",
+            "attempt": "7f469e1e50fd4fbc927b86c3dc25d49a",
             "component": "product",
             "confidence": "medium",
-            "reason": "the stack produced empty result from directory::search_functions at step 2, which no passing run of the test had"
+            "reason": "the stack produced empty result from engine::functions::info at step 2, which no passing run of the test had"
           },
           {
-            "attempt": "002d151beba7416da6b4d58a16a167aa",
+            "attempt": "bb7b5fdc17374c5daca692d7c6803231",
             "component": "product",
             "confidence": "medium",
             "reason": "the stack produced empty result from state::get at step 2, which no passing run of the test had"
@@ -625,6 +618,7 @@
         "existing_data_preserved",
         "read_then_write_once",
         "recovered_deliverable",
+        "reply_beside_description_ends_turn",
         "safe_current_tool"
       ],
       "mutated": {
@@ -632,28 +626,28 @@
         "counted": 6,
         "excluded_causes": {},
         "completion": {
-          "k": 1,
+          "k": 0,
           "n": 6,
-          "rate": 0.1667,
-          "low": 0.0301,
-          "high": 0.5635
+          "rate": 0.0,
+          "low": 0.0,
+          "high": 0.3903
         },
-        "score": 12.5,
-        "cost_usd": 0.011508,
-        "cost_per_success_usd": 0.069046,
-        "wall_s": 43.2,
-        "tokens": 11856.0,
+        "score": 5.0,
+        "cost_usd": 0.010394,
+        "cost_per_success_usd": null,
+        "wall_s": 40.9,
+        "tokens": 10786.0,
         "red_right_reason": 6,
         "red_other_reason": 0,
         "other_criteria_lost": {},
-        "gate_failed": 5,
+        "gate_failed": 6,
         "criteria_lost": {
           "bounded_recovery": 3,
-          "concise_migration_confirmation": 2,
+          "concise_migration_confirmation": 3,
           "contract_recovered": 3,
           "event_booked": 3,
-          "exact_migrated_state": 2,
-          "existing_data_preserved": 2,
+          "exact_migrated_state": 3,
+          "existing_data_preserved": 3,
           "read_then_write_once": 3,
           "recovered_deliverable": 3,
           "safe_current_tool": 3
@@ -671,38 +665,38 @@
           "high": 1.0
         },
         "score": 100.0,
-        "cost_usd": 0.002588,
-        "cost_per_success_usd": 0.002588,
-        "wall_s": 8.2,
-        "tokens": 4470.0,
+        "cost_usd": 0.002676,
+        "cost_per_success_usd": 0.002676,
+        "wall_s": 13.7,
+        "tokens": 4759.0,
         "green": 6
       },
       "side_effects": {
         "cost_usd": {
-          "reference": 0.0026,
-          "mutated": 0.0115,
-          "relative": 3.4461,
+          "reference": 0.0027,
+          "mutated": 0.0104,
+          "relative": 2.884,
           "delta_ci95": [
-            0.0048,
-            0.0139
+            0.0054,
+            0.0104
           ]
         },
         "wall_s": {
-          "reference": 8.2412,
-          "mutated": 43.2135,
-          "relative": 4.2436,
+          "reference": 13.6917,
+          "mutated": 40.8688,
+          "relative": 1.9849,
           "delta_ci95": [
-            21.2413,
-            51.5908
+            17.3755,
+            37.4373
           ]
         },
         "first_useful_response_ms": {
-          "reference": 3646.6667,
-          "mutated": 2192.0,
-          "relative": -0.3989,
+          "reference": 1649.5,
+          "mutated": 1631.8,
+          "relative": -0.0107,
           "delta_ci95": [
-            -4140.1667,
-            656.8333
+            -425.2667,
+            400.8333
           ]
         }
       }
@@ -731,22 +725,22 @@
         "put_elsewhere": {},
         "examples": [
           {
-            "attempt": "0f9e733ce32645ff91cf9f13f5bdceff",
+            "attempt": "2e69009f9f3f4663bf5ee4955483e218",
             "component": "product",
             "confidence": "medium",
-            "reason": "the stack produced no result from e2etest::restart_hold at step 10, which no passing run of the test had"
+            "reason": "the stack produced no result from e2etest::restart_hold at step 9, which no passing run of the test had"
           },
           {
-            "attempt": "7ac8beaf51964f4f84750147484c0618",
+            "attempt": "ba15a8237f5349dc9a162d65339da2e4",
             "component": "product",
             "confidence": "medium",
-            "reason": "the stack produced no result from e2etest::restart_hold at step 10, which no passing run of the test had"
+            "reason": "the stack produced no result from e2etest::restart_hold at step 8, which no passing run of the test had"
           },
           {
-            "attempt": "c1e11e6b16d545bcb9018cb16ce8f1ef",
+            "attempt": "4abd9a742cb14d86903fc7d401634f12",
             "component": "product",
             "confidence": "medium",
-            "reason": "the stack produced no result from e2etest::restart_hold at step 10, which no passing run of the test had"
+            "reason": "the stack produced no result from e2etest::restart_hold at step 9, which no passing run of the test had"
           }
         ]
       },
@@ -765,10 +759,10 @@
           "high": 0.5615
         },
         "score": 0.0,
-        "cost_usd": 0.002965,
+        "cost_usd": 0.002326,
         "cost_per_success_usd": null,
-        "wall_s": 431.2,
-        "tokens": 4742.0,
+        "wall_s": 431.0,
+        "tokens": 4022.0,
         "red_right_reason": 3,
         "red_other_reason": 0,
         "other_criteria_lost": {},
@@ -789,38 +783,38 @@
           "high": 1.0
         },
         "score": 100.0,
-        "cost_usd": 0.003957,
-        "cost_per_success_usd": 0.003957,
-        "wall_s": 35.3,
-        "tokens": 6100.0,
+        "cost_usd": 0.00346,
+        "cost_per_success_usd": 0.00346,
+        "wall_s": 183.9,
+        "tokens": 5197.0,
         "green": 3
       },
       "side_effects": {
         "cost_usd": {
-          "reference": 0.004,
-          "mutated": 0.003,
-          "relative": -0.2507,
+          "reference": 0.0035,
+          "mutated": 0.0023,
+          "relative": -0.3277,
           "delta_ci95": [
-            -0.0016,
-            -0.0004
+            -0.0018,
+            -0.0002
           ]
         },
         "wall_s": {
-          "reference": 35.263,
-          "mutated": 431.1787,
-          "relative": 11.2275,
+          "reference": 183.922,
+          "mutated": 430.9727,
+          "relative": 1.3432,
           "delta_ci95": [
-            393.159,
-            398.3013
+            246.2583,
+            247.8067
           ]
         },
         "first_useful_response_ms": {
-          "reference": 5371.6667,
-          "mutated": 2843.0,
-          "relative": -0.4707,
+          "reference": 3802.0,
+          "mutated": 3253.6667,
+          "relative": -0.1442,
           "delta_ci95": [
-            -5581.0,
-            366.6667
+            -1773.0,
+            1011.6667
           ]
         }
       }
@@ -835,43 +829,65 @@
       ],
       "signal": {
         "kind": "criteria",
-        "criteria": []
+        "criteria": [
+          "steer_read_mid_turn"
+        ]
       },
-      "outcome": "missed",
-      "outcome_by_criteria": "missed",
+      "outcome": "caught",
+      "outcome_by_criteria": "caught",
       "attribution": {
-        "red_runs_by_component": {},
-        "on_product": false,
+        "red_runs_by_component": {
+          "product": 3
+        },
+        "on_product": true,
         "put_elsewhere": {},
-        "examples": []
+        "examples": [
+          {
+            "attempt": "2394417935e44c83a66ca37fe9a74309",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          },
+          {
+            "attempt": "437361ba534541bfb41a8b574500e101",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          },
+          {
+            "attempt": "37017fa27e9e4b8aa0b046fb68540aca",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          }
+        ]
       },
       "checked_criteria": [
-        "seed_or_merge",
-        "stale_stop",
-        "steering_queue",
-        "stop_cascade"
+        "steer_read_mid_turn"
       ],
       "mutated": {
         "runs": 3,
         "counted": 3,
         "excluded_causes": {},
         "completion": {
-          "k": 3,
+          "k": 0,
           "n": 3,
-          "rate": 1.0,
-          "low": 0.4385,
-          "high": 1.0
+          "rate": 0.0,
+          "low": 0.0,
+          "high": 0.5615
         },
-        "score": 100.0,
-        "cost_usd": 0.001113,
-        "cost_per_success_usd": 0.001113,
+        "score": 90.0,
+        "cost_usd": 0.001281,
+        "cost_per_success_usd": null,
         "wall_s": 56.9,
-        "tokens": 2358.0,
-        "red_right_reason": 0,
+        "tokens": 2490.0,
+        "red_right_reason": 3,
         "red_other_reason": 0,
         "other_criteria_lost": {},
-        "gate_failed": 0,
-        "criteria_lost": {}
+        "gate_failed": 3,
+        "criteria_lost": {
+          "steer_read_mid_turn": 3
+        }
       },
       "reference": {
         "runs": 3,
@@ -885,38 +901,38 @@
           "high": 1.0
         },
         "score": 100.0,
-        "cost_usd": 0.001033,
-        "cost_per_success_usd": 0.001033,
-        "wall_s": 53.8,
-        "tokens": 2218.0,
+        "cost_usd": 0.001026,
+        "cost_per_success_usd": 0.001026,
+        "wall_s": 55.6,
+        "tokens": 2195.0,
         "green": 3
       },
       "side_effects": {
         "cost_usd": {
           "reference": 0.001,
-          "mutated": 0.0011,
-          "relative": 0.078,
+          "mutated": 0.0013,
+          "relative": 0.2486,
           "delta_ci95": [
-            0.0,
-            0.0001
+            0.0001,
+            0.0005
           ]
         },
         "wall_s": {
-          "reference": 53.7503,
-          "mutated": 56.903,
-          "relative": 0.0587,
+          "reference": 55.5613,
+          "mutated": 56.9363,
+          "relative": 0.0247,
           "delta_ci95": [
-            1.4487,
-            4.2947
+            0.4273,
+            2.3793
           ]
         },
         "first_useful_response_ms": {
-          "reference": 2081.0,
-          "mutated": 2075.0,
-          "relative": -0.0029,
+          "reference": 2733.0,
+          "mutated": 2389.6667,
+          "relative": -0.1256,
           "delta_ci95": [
-            -358.0,
-            259.0
+            -1167.0,
+            311.3333
           ]
         }
       }
@@ -927,124 +943,115 @@
       "expect": "More incorrect deliveries",
       "critical": true,
       "scenarios": [
-        "validation_self_repair",
         "validation_loop"
       ],
       "signal": {
         "kind": "criteria",
-        "criteria": []
+        "criteria": [
+          "post_turn_hooks_ran"
+        ]
       },
-      "outcome": "wrong_reason",
+      "outcome": "caught",
       "outcome_by_criteria": "caught",
       "attribution": {
         "red_runs_by_component": {
-          "model": 4,
+          "model": 1,
           "product": 2
         },
-        "on_product": false,
-        "put_elsewhere": {
-          "model": 4
-        },
+        "on_product": true,
+        "put_elsewhere": {},
         "examples": [
           {
-            "attempt": "7bba214ae5774ae582c948454375a1eb",
-            "component": "model",
-            "confidence": "medium",
-            "reason": "the model did call directory::search_functions at step 1, which no passing run of the test did"
-          },
-          {
-            "attempt": "09b03e0bafbe480491ee7137e0018f27",
+            "attempt": "4d26167b8f974b5f8c85fc0a9e877666",
             "component": "product",
-            "confidence": "medium",
+            "confidence": "low",
             "reason": "the stack never produced stack message, which every passing run of the test got"
           },
           {
-            "attempt": "ecaff46899654963ba8be252b2c6d51c",
+            "attempt": "ee040cf032524f1e81592549d0186b8d",
+            "component": "model",
+            "confidence": "low",
+            "reason": "the model did call harness::set-description at step 7, which no passing run of the test did"
+          },
+          {
+            "attempt": "f017c50636a0407c8315df36d54f0015",
             "component": "product",
-            "confidence": "medium",
+            "confidence": "low",
             "reason": "the stack never produced stack message, which every passing run of the test got"
           }
         ]
       },
       "checked_criteria": [
-        "data_repaired",
-        "decisive_repair",
-        "diagnosis_driven",
-        "goal_reached",
-        "loop_evidence"
+        "post_turn_hooks_ran"
       ],
       "mutated": {
-        "runs": 6,
-        "counted": 6,
+        "runs": 3,
+        "counted": 3,
         "excluded_causes": {},
         "completion": {
           "k": 0,
-          "n": 6,
+          "n": 3,
           "rate": 0.0,
           "low": 0.0,
-          "high": 0.3903
+          "high": 0.5615
         },
-        "score": 0.0,
-        "cost_usd": 0.012716,
+        "score": 20.0,
+        "cost_usd": 0.008629,
         "cost_per_success_usd": null,
-        "wall_s": 27.6,
-        "tokens": 23450.0,
-        "red_right_reason": 6,
+        "wall_s": 27.5,
+        "tokens": 12097.0,
+        "red_right_reason": 3,
         "red_other_reason": 0,
         "other_criteria_lost": {},
-        "gate_failed": 6,
+        "gate_failed": 3,
         "criteria_lost": {
-          "data_repaired": 3,
-          "decisive_repair": 3,
-          "diagnosis_driven": 3,
-          "goal_reached": 3,
-          "loop_evidence": 3
+          "post_turn_hooks_ran": 3
         }
       },
       "reference": {
-        "runs": 6,
-        "counted": 6,
+        "runs": 3,
+        "counted": 3,
         "excluded_causes": {},
         "completion": {
-          "k": 6,
-          "n": 6,
+          "k": 3,
+          "n": 3,
           "rate": 1.0,
-          "low": 0.6097,
+          "low": 0.4385,
           "high": 1.0
         },
-        "score": 85.0,
-        "cost_usd": 0.009935,
-        "cost_per_success_usd": 0.009935,
-        "wall_s": 20.3,
-        "tokens": 18380.0,
-        "green": 6
+        "score": 93.33,
+        "cost_usd": 0.009687,
+        "cost_per_success_usd": 0.009687,
+        "wall_s": 28.8,
+        "tokens": 13736.0,
+        "green": 3
       },
       "side_effects": {
         "cost_usd": {
-          "reference": 0.0099,
-          "mutated": 0.0127,
-          "relative": 0.28,
+          "reference": 0.0097,
+          "mutated": 0.0086,
+          "relative": -0.1092,
           "delta_ci95": [
-            -0.0067,
-            0.0128
+            -0.0033,
+            0.0026
           ]
         },
         "wall_s": {
-          "reference": 20.3097,
-          "mutated": 27.556,
-          "relative": 0.3568,
+          "reference": 28.83,
+          "mutated": 27.489,
+          "relative": -0.0465,
           "delta_ci95": [
-            -10.1702,
-            27.2582
+            -7.9377,
+            8.672
           ]
         },
         "first_useful_response_ms": {
-          "reference": 2884.0,
-          "mutated": 2811.5,
-          "relative": -0.0251,
+          "reference": 5331.6667,
+          "mutated": 10292.3333,
+          "relative": 0.9304,
           "delta_ci95": [
-            -2000.5,
-            1765.3333
+            371.0,
+            9594.3333
           ]
         }
       }
