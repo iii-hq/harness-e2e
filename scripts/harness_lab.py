@@ -265,6 +265,16 @@ def wilson(successes: int, n: int, z: float = 1.96) -> list[float] | None:
     return [round(max(0.0, centre - half), 4), round(min(1.0, centre + half), 4)]
 
 
+def rate_of(k: int, n: int) -> dict:
+    """A proportion as docs/evolution/analyses.md writes it: `{k, n, rate,
+    low, high}` with the 95% Wilson interval; rate, low and high are left
+    out when n is 0."""
+    if not n:
+        return {"k": k, "n": n}
+    low, high = wilson(k, n)
+    return {"k": k, "n": n, "rate": round(k / n, 4), "low": low, "high": high}
+
+
 def mean(values) -> float | None:
     values = [value for value in values if value is not None]
     return sum(values) / len(values) if values else None
@@ -278,8 +288,7 @@ def arm_summary(runs: list[dict]) -> dict:
         "runs": len(runs),
         "counted": len(counted),
         "excluded_causes": dict(sorted(_count(run["cause"] for run in runs if not run["counted"]).items())),
-        "completion": round(completed / len(counted), 4) if counted else None,
-        "completion_ci": wilson(completed, len(counted)),
+        "completion": rate_of(completed, len(counted)),
         "score": _round(mean(run["score"] for run in counted)),
         "cost_usd": _round(mean(run["cost_usd"] for run in counted), 6),
         "cost_per_success_usd": _round(sum(run["cost_usd"] or 0 for run in counted) / completed, 6)
@@ -369,13 +378,15 @@ def detection(entry: dict, bug: list[dict], fixed: list[dict]) -> dict:
     most of its runs keep those criteria whole."""
     bug_runs = [run for run in bug if run["counted"]]
     fixed_runs = [run for run in fixed if run["counted"]]
-    expected = entry.get("criteria") or []
-    if not expected and fixed_runs:
-        whole = defaultdict(int)
-        for run in fixed_runs:
-            for criterion, got in run["criteria"].items():
-                whole[criterion] += (got["awarded"] or 0) >= got["possible"]
-        expected = sorted(c for c, n in whole.items() if n * 2 > len(fixed_runs))
+    whole = defaultdict(int)
+    for run in fixed_runs:
+        for criterion, got in run["criteria"].items():
+            whole[criterion] += (got["awarded"] or 0) >= got["possible"]
+    kept = {c for c, n in whole.items() if n * 2 > len(fixed_runs)}
+    named = entry.get("criteria") or []
+    # A named check the fixed side already loses cannot tell the two apart.
+    expected = [c for c in named if c in kept] if named else sorted(kept)
+    unusable = [c for c in named if c not in kept]
     red = [run for run in bug_runs if criterion_failed(run, expected)]
     other_red = [run for run in bug_runs if run not in red and (not run["completed"] or (run["score"] or 0) < 100)]
     green = [run for run in fixed_runs if not criterion_failed(run, expected)]
@@ -387,7 +398,7 @@ def detection(entry: dict, bug: list[dict], fixed: list[dict]) -> dict:
         outcome = "wrong_reason"  # every run failed outside the subject: environment, provider
     elif not bug_runs or not fixed_runs:
         outcome = "not_run"
-    elif len(green) * 2 <= len(fixed_runs):
+    elif not expected or len(green) * 2 <= len(fixed_runs):
         outcome = "inconclusive"  # the fixed side is red on the same checks
     elif len(red) * 2 > len(bug_runs):
         outcome = "detected"
@@ -399,6 +410,7 @@ def detection(entry: dict, bug: list[dict], fixed: list[dict]) -> dict:
         "outcome": outcome,
         "reason": "named" if entry.get("criteria") else "unnamed",
         "checked_criteria": expected,
+        "reference_red_criteria": unusable,
         "bug": {**arm_summary(bug), "red_right_reason": len(red), "red_other_reason": len(other_red),
                 "gate_failed": sum(not run["completed"] for run in red),
                 "criteria_lost": dict(sorted(lost.items())),
@@ -423,9 +435,7 @@ def historical(args) -> dict:
     decided = [row for row in ran if row["outcome"] != "inconclusive"]
 
     def rate(group: list[dict]) -> dict:
-        hits = sum(row["outcome"] == "detected" for row in group)
-        return {"detected": hits, "of": len(group), "rate": round(hits / len(group), 4) if group else None,
-                "ci95": wilson(hits, len(group))}
+        return rate_of(sum(row["outcome"] == "detected" for row in group), len(group))
 
     categories = defaultdict(list)
     for row in decided:
@@ -519,9 +529,7 @@ def mutations(args) -> dict:
     decided = [row for row in rows if row["outcome"] not in ("not_run", "inconclusive")]
 
     def rate(group: list[dict]) -> dict:
-        hits = sum(row["outcome"] == "caught" for row in group)
-        return {"caught": hits, "of": len(group), "rate": round(hits / len(group), 4) if group else None,
-                "ci95": wilson(hits, len(group))}
+        return rate_of(sum(row["outcome"] == "caught" for row in group), len(group))
 
     return {
         "kind": "mutations",
@@ -539,10 +547,277 @@ def mutations(args) -> dict:
     }
 
 
+# ── shared readings of a matrix of arms ────────────────────────────────────
+
+def lab_arm(arm_id: str, harness: dict, switches: list[str], model: dict, scenarios: list[str], runs: int,
+            config: dict | None = None, args: list[str] | None = None) -> dict:
+    return {"id": arm_id, "harness": harness, "env": {"HARNESS_LAB": ",".join(switches)} if switches else {},
+            "provider": model["provider"], "model": model["model"], "scenarios": scenarios, "runs": runs,
+            "config": config or {}, "args": args or []}
+
+
+def completion(runs: list[dict]) -> float | None:
+    counted = [run for run in runs if run["counted"]]
+    return sum(run["completed"] for run in counted) / len(counted) if counted else None
+
+
+def common_scenarios(*arms: list[dict]) -> list[list[dict]]:
+    """The arms restricted to the scenarios every one of them counted."""
+    shared = set.intersection(*({run["scenario"] for run in arm if run["counted"]} for arm in arms)) if arms else set()
+    return [[run for run in arm if run["scenario"] in shared] for arm in arms]
+
+
+def resample(runs: list[dict], rng: random.Random) -> list[dict]:
+    """A bootstrap draw stratified by scenario: each scenario keeps its count."""
+    groups = defaultdict(list)
+    for run in runs:
+        if run["counted"]:
+            groups[run["scenario"]].append(run)
+    return [pick for group in groups.values() for pick in rng.choices(group, k=len(group))]
+
+
+def bootstrap(stat, *arms: list[dict], resamples: int = 2000, seed: int = 0, digits: int = 4) -> dict:
+    """`stat(*arms)` with its 95% interval, resampling every arm by scenario."""
+    point = stat(*arms)
+    if point is None:
+        return {"value": None, "ci95": None}
+    rng = random.Random(seed)
+    draws = sorted(value for value in (stat(*(resample(arm, rng) for arm in arms)) for _ in range(resamples))
+                   if value is not None)
+    ci = [_round(draws[int(0.025 * len(draws))], digits), _round(draws[int(0.975 * len(draws)) - 1], digits)] \
+        if draws else None
+    return {"value": _round(point, digits), "ci95": ci}
+
+
+def counted_mean(key: str):
+    return lambda runs: mean(run[key] for run in runs if run["counted"])
+
+
+def difference(stat):
+    def delta(b, a):
+        x, y = stat(b), stat(a)
+        return None if x is None or y is None else x - y
+    return delta
+
+
+def relative(stat):
+    def change(b, a):
+        x, y = stat(b), stat(a)
+        return None if x is None or not y else x / y - 1
+    return change
+
+
+def cost_per_success(runs: list[dict]) -> float | None:
+    counted = [run for run in runs if run["counted"]]
+    done = sum(run["completed"] for run in counted)
+    if not done or any(run["cost_usd"] is None for run in counted):
+        return None
+    return sum(run["cost_usd"] for run in counted) / done
+
+
+def effect(reference: list[dict], arm: list[dict]) -> dict:
+    """How `arm` differs from `reference` on the scenarios both counted:
+    completion in percentage points, score in points, cost, cost per success
+    and time as relative changes, each with its 95% interval."""
+    a, b = common_scenarios(reference, arm)
+    pp = bootstrap(difference(completion), b, a)
+    return {
+        "scenarios": sorted({run["scenario"] for run in a}),
+        "completion_pp": {"value": _round(pp["value"] * 100, 1) if pp["value"] is not None else None,
+                          "ci95": [_round(x * 100, 1) for x in pp["ci95"]] if pp["ci95"] else None},
+        "score_points": bootstrap(difference(counted_mean("score")), b, a, digits=1),
+        "cost_relative": bootstrap(relative(counted_mean("cost_usd")), b, a),
+        "cost_per_success_relative": bootstrap(relative(cost_per_success), b, a),
+        "wall_relative": bootstrap(relative(counted_mean("wall_s")), b, a),
+    }
+
+
+def by_scenario(runs: list[dict]) -> dict:
+    groups = defaultdict(list)
+    for run in runs:
+        groups[run["scenario"]].append(run)
+    return {scenario: {"counted": sum(r["counted"] for r in group), "completion": _round(completion(group), 4),
+                       "score": _round(counted_mean("score")(group), 1),
+                       "cost_usd": _round(counted_mean("cost_usd")(group), 6)}
+            for scenario, group in sorted(groups.items())}
+
+
+def verdict(a: Path, b: Path) -> dict | None:
+    """The calibrated verdict of `harness-e2e compare A B` (src/verdict.rs)."""
+    result = subprocess.run([str(RUNNER), "compare", str(a), str(b), "--json"], capture_output=True, text=True)
+    if result.returncode != 0:
+        return None
+    found = json.loads(result.stdout)
+    quality, cost = found.get("quality") or {}, found.get("cost") or {}
+    return {"verdict": found.get("verdict"), "qualifier": found.get("qualifier"),
+            "unavailable": found.get("unavailable"),
+            "quality": {key: quality.get(key) for key in ("state", "delta") if key in quality} or None,
+            "cost": {key: cost.get(key) for key in ("state", "relative") if key in cost} or None}
+
+
+# ── ablation ────────────────────────────────────────────────────────────────
+
+def ablation_configs(catalog: dict) -> list[dict]:
+    """`full`, one arm per component switched off, one per interacting pair."""
+    components = {c["id"]: c for c in catalog["components"]}
+    configs = [{"id": "full", "off": []}]
+    configs += [{"id": f"no_{c['id']}", "off": [c["id"]]} for c in catalog["components"]]
+    configs += [{"id": "no_" + "+no_".join(pair), "off": list(pair)} for pair in catalog["interactions"]]
+    for config in configs:
+        config["switches"] = [components[c]["switch"] for c in config["off"]]
+    return configs
+
+
+def ablation_arms(catalog: dict, only: list[str] | None) -> list[dict]:
+    return [lab_arm(f"abl--{config['id']}", LAB_BUILD, config["switches"], catalog["model"], catalog["scenarios"],
+                    catalog["runs"], catalog.get("config")) for config in ablation_configs(catalog)
+            if not only or config["id"] in only]
+
+
+def ablation(args) -> dict:
+    catalog = json.loads((LAB / "ablation.json").read_text())
+    campaign = Path(args.campaign)
+    if args.run:
+        run_arms(campaign, ablation_arms(catalog, args.only))
+    configs = ablation_configs(catalog)
+    runs = {c["id"]: runs_of(campaign / f"abl--{c['id']}") for c in configs}
+    full = runs["full"]
+    rows = []
+    for config in configs:
+        mine = runs[config["id"]]
+        row = {"id": config["id"], "off": config["off"], "switches": config["switches"],
+               "summary": arm_summary(mine) if mine else None, "by_scenario": by_scenario(mine)}
+        if config["off"] and mine and full:
+            row["effect"] = effect(full, mine)
+            row["verdict"] = verdict(campaign / "abl--full", campaign / f"abl--{config['id']}")
+        rows.append(row)
+    interactions = []
+    for a, b in catalog["interactions"]:
+        arms = [runs["full"], runs[f"no_{a}"], runs[f"no_{b}"], runs[f"no_{a}+no_{b}"]]
+        if not all(arms):
+            interactions.append({"components": [a, b], "outcome": "not_run"})
+            continue
+        arms = common_scenarios(*arms)
+
+        def table(on_on, off_a, off_b, off_off):
+            return [completion(on_on), completion(off_a), completion(off_b), completion(off_off)]
+
+        def interaction(on_on, off_a, off_b, off_off):
+            # The effect of A with B on, minus the effect of A with B off.
+            values = table(on_on, off_a, off_b, off_off)
+            return None if None in values else (values[0] - values[1]) - (values[2] - values[3])
+
+        cells = table(*arms)
+        found = bootstrap(interaction, *arms)
+        interactions.append({
+            "components": [a, b],
+            "scenarios": sorted({run["scenario"] for run in arms[0]}),
+            # completion with each component on (true) or off (false)
+            "cells": [{a: True, b: True, "completion": _round(cells[0], 4)},
+                      {a: False, b: True, "completion": _round(cells[1], 4)},
+                      {a: True, b: False, "completion": _round(cells[2], 4)},
+                      {a: False, b: False, "completion": _round(cells[3], 4)}],
+            "interaction_pp": {"value": _round(found["value"] * 100, 1) if found["value"] is not None else None,
+                               "ci95": [_round(x * 100, 1) for x in found["ci95"]] if found["ci95"] else None},
+        })
+    return {
+        "kind": "ablation",
+        "generated_at": now(),
+        "model": catalog["model"],
+        "runs_per_scenario": catalog["runs"],
+        "scenarios": catalog["scenarios"],
+        "components": catalog["components"],
+        "campaign": campaign_cost(campaign),
+        "configs": rows,
+        "interactions": interactions,
+    }
+
+
+# ── Harness Lift ────────────────────────────────────────────────────────────
+
+def model_key(model: dict) -> str:
+    return f"{model['provider']}/{model['model']}"
+
+
+def lift_cells(catalog: dict) -> list[dict]:
+    versions = {v["id"]: v for v in catalog["versions"]}
+    cells = []
+    for model in catalog["models"]:
+        for cell in catalog["cells"]:
+            version = versions[cell["version"]]
+            arm_id = "lift--{}--{}--{}--{}".format(model["model"], cell["version"], cell["profile"], cell["budget"])
+            cells.append({**cell, "model": model_key(model), "role": version["role"], "arm": arm_id,
+                          "spec": lab_arm(arm_id, version["harness"], catalog["profiles"][cell["profile"]], model,
+                                          catalog["scenarios"], catalog["runs"], catalog.get("config"),
+                                          catalog["budgets"][cell["budget"]])})
+    return cells
+
+
+def pareto(points: list[dict], keys=(("completion", 1), ("cost_usd", -1), ("wall_s", -1))) -> set[str]:
+    """Ids of the points no other point beats on every key (sign 1: higher is
+    better) and on one strictly. Points missing a key are left out."""
+    usable = [p for p in points if all(p.get(key) is not None for key, _ in keys)]
+
+    def beats(x, y):
+        return all(x[k] * s >= y[k] * s for k, s in keys) and any(x[k] * s > y[k] * s for k, s in keys)
+
+    return {p["id"] for p in usable if not any(beats(q, p) for q in usable if q is not p)}
+
+
+def lift(args) -> dict:
+    catalog = json.loads((LAB / "lift.json").read_text())
+    campaign = Path(args.campaign)
+    cells = lift_cells(catalog)
+    if args.run:
+        run_arms(campaign, [c["spec"] for c in cells
+                            if not args.only or any(token in c["arm"] for token in args.only)])
+    runs = {c["arm"]: runs_of(campaign / c["arm"]) for c in cells}
+    rows = []
+    for cell in cells:
+        mine = runs[cell["arm"]]
+        summary = arm_summary(mine) if mine else None
+        row = {key: cell[key] for key in ("arm", "model", "version", "role", "profile", "budget")}
+        row |= {"summary": summary, "by_scenario": by_scenario(mine)}
+        minimal = next((c for c in cells if c["model"] == cell["model"] and c["budget"] == cell["budget"]
+                        and c["profile"] == "minimal"), None)
+        if cell["profile"] != "minimal" and minimal and mine and runs[minimal["arm"]]:
+            row["lift"] = effect(runs[minimal["arm"]], mine)
+            row["lift"]["against"] = minimal["arm"]
+            reference = by_scenario(runs[minimal["arm"]])
+            row["lift"]["by_scenario_pp"] = {
+                scenario: _round((reading["completion"] - reference[scenario]["completion"]) * 100, 1)
+                for scenario, reading in row["by_scenario"].items()
+                if reading["completion"] is not None and (reference.get(scenario) or {}).get("completion") is not None}
+        rows.append(row)
+    points = [{"id": row["arm"], "completion": ((row["summary"] or {}).get("completion") or {}).get("rate"),
+               "cost_usd": (row["summary"] or {}).get("cost_usd"), "wall_s": (row["summary"] or {}).get("wall_s")}
+              for row in rows if row["summary"]]
+    frontier = pareto(points)
+    for row in rows:
+        row["pareto"] = row["arm"] in frontier if row["summary"] and row["summary"].get("cost_usd") is not None \
+            else None
+    return {
+        "kind": "harness_lift",
+        "generated_at": now(),
+        "runs_per_scenario": catalog["runs"],
+        "scenarios": catalog["scenarios"],
+        "models": [model_key(m) for m in catalog["models"]],
+        "versions": catalog["versions"],
+        "profiles": catalog["profiles"],
+        "budgets": catalog["budgets"],
+        "campaign": campaign_cost(campaign),
+        "cells": rows,
+        "pareto": {"keys": ["completion (max)", "cost_usd per run (min)", "wall_s per run (min)"],
+                   "frontier": sorted(frontier),
+                   "unpriced": sorted(p["id"] for p in points if p["cost_usd"] is None),
+                   # every cell, priced or not: quality against time only
+                   "frontier_quality_latency": sorted(pareto(points, (("completion", 1), ("wall_s", -1))))},
+    }
+
+
 def rate_agreement(rows: list[dict]) -> dict:
     """How often the static reading (covered / blind_spot) matched the run."""
-    agree = sum((row["expected"] == "covered") == (row["outcome"] == "detected") for row in rows)
-    return {"agree": agree, "of": len(rows)}
+    return rate_of(sum((row["expected"] == "covered") == (row["outcome"] == "detected") for row in rows), len(rows))
 
 
 # ── command line ────────────────────────────────────────────────────────────

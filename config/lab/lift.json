@@ -1,0 +1,33 @@
+{
+  "description": "Harness Lift (docs/evolution/spec/3-estado-da-arte.md §12): the matrix model × Harness version × profile × budget on one set of scenarios. `minimal` is the reference the spec asks for: the same model, the same task tools, the same stack and limits, on the lab build with every Harness mechanism switched off (memory, compaction, planning, sub-agents, validation, retries), so the loop only generates and dispatches calls. Lift = a cell's reading minus the minimal cell of the same model and budget. Budgets are the subject's reasoning effort. Older and newer versions run without the lab patch (their own configuration entry). The Pareto frontier is read over completion, cost per run and time per run. See docs/evolution/lab.md.",
+  "runs": 2,
+  "config": {"context-manager": {"reserved_tokens_cap": 488000, "reserved_pct": 49}},
+  "scenarios": [
+    "persistent_state", "tool_contract_recovery", "shell_coder_sandbox", "validation_self_repair",
+    "router_fault_contract", "context_pressure"
+  ],
+  "models": [
+    {"provider": "deepseek", "model": "deepseek-flash"},
+    {"provider": "anthropic", "model": "claude-haiku-5-5"},
+    {"provider": "openai", "model": "gpt-5.4-mini"},
+    {"provider": "anthropic", "model": "claude-sonnet-5-5"}
+  ],
+  "versions": [
+    {"id": "v1.23.2", "role": "current", "harness": {"ref": "harness/v1.23.2", "lab": true}},
+    {"id": "main", "role": "experimental", "harness": {"ref": "origin/main", "fresh_config": true}},
+    {"id": "v1.9.14", "role": "previous", "harness": {"ref": "harness/v1.9.14", "fresh_config": true}}
+  ],
+  "profiles": {
+    "full": [],
+    "minimal": ["no_memory", "no_compaction", "no_planning", "no_subagents", "no_validation", "no_retries"]
+  },
+  "budgets": {"default": [], "low": ["--thinking", "low"]},
+  "cells": [
+    {"version": "v1.23.2", "profile": "minimal", "budget": "default"},
+    {"version": "v1.23.2", "profile": "full", "budget": "default"},
+    {"version": "main", "profile": "full", "budget": "default"},
+    {"version": "v1.9.14", "profile": "full", "budget": "default"},
+    {"version": "v1.23.2", "profile": "minimal", "budget": "low"},
+    {"version": "v1.23.2", "profile": "full", "budget": "low"}
+  ]
+}

@@ -55,6 +55,12 @@ class DetectionTest(unittest.TestCase):
         found = lab.detection({"criteria": ["guard"]}, [run(BROKEN)] * 3, [run(BROKEN)] * 3)
         self.assertEqual(found["outcome"], "inconclusive")
 
+    def test_a_named_check_the_fixed_side_loses_is_set_aside(self):
+        found = lab.detection({"criteria": ["polish", "guard"]}, [run(BROKEN)] * 3, [run(ELSEWHERE)] * 3)
+        self.assertEqual(found["checked_criteria"], ["guard"])
+        self.assertEqual(found["reference_red_criteria"], ["polish"])
+        self.assertEqual(found["outcome"], "detected")
+
     def test_without_named_checks_the_ones_the_fixed_side_keeps_decide(self):
         flaky = {"guard": (60, 60), "polish": (0, 40)}
         found = lab.detection({"criteria": []}, [run(BROKEN)] * 3, [run(GOOD), run(GOOD), run(flaky)])
@@ -79,6 +85,53 @@ class MetricTest(unittest.TestCase):
         self.assertFalse(caught)
 
 
+def scenario_runs(scenario: str, done: int, total: int, cost: float = 0.01) -> list[dict]:
+    rows = []
+    for i in range(total):
+        row = run(GOOD if i < done else BROKEN, completed=i < done, cost_usd=cost)
+        row["scenario"] = scenario
+        rows.append(row)
+    return rows
+
+
+class MatrixTest(unittest.TestCase):
+    def test_pareto_keeps_only_undominated_points(self):
+        points = [{"id": "cheap", "completion": 0.8, "cost_usd": 0.01, "wall_s": 10},
+                  {"id": "best", "completion": 1.0, "cost_usd": 0.05, "wall_s": 10},
+                  {"id": "worse", "completion": 0.8, "cost_usd": 0.05, "wall_s": 20},
+                  {"id": "unpriced", "completion": 1.0, "cost_usd": None, "wall_s": 1}]
+        self.assertEqual(lab.pareto(points), {"cheap", "best"})
+
+    def test_effect_reads_percentage_points_on_shared_scenarios(self):
+        full = scenario_runs("a", 4, 4) + scenario_runs("b", 4, 4)
+        off = scenario_runs("a", 2, 4, cost=0.02) + scenario_runs("c", 4, 4)
+        found = lab.effect(full, off)
+        self.assertEqual(found["scenarios"], ["a"])
+        self.assertEqual(found["completion_pp"]["value"], -50.0)
+        self.assertAlmostEqual(found["cost_relative"]["value"], 1.0)
+
+    def test_interaction_is_the_difference_of_differences(self):
+        on_on, off_a = scenario_runs("a", 9, 10), scenario_runs("a", 6, 10)
+        off_b, off_off = scenario_runs("a", 7, 10), scenario_runs("a", 7, 10)
+        value = (lab.completion(on_on) - lab.completion(off_a)) - (lab.completion(off_b) - lab.completion(off_off))
+        self.assertAlmostEqual(value, 0.3)
+
+    def test_ablation_configs_switch_off_pairs_together(self):
+        catalog = json.loads((ROOT / "config" / "lab" / "ablation.json").read_text())
+        configs = {c["id"]: c for c in lab.ablation_configs(catalog)}
+        self.assertEqual(configs["full"]["switches"], [])
+        self.assertEqual(configs["no_memory+no_compaction"]["switches"], ["no_memory", "no_compaction"])
+
+    def test_every_lift_cell_has_a_minimal_reference(self):
+        catalog = json.loads((ROOT / "config" / "lab" / "lift.json").read_text())
+        cells = lab.lift_cells(catalog)
+        for cell in cells:
+            self.assertTrue(any(c["model"] == cell["model"] and c["budget"] == cell["budget"]
+                                and c["profile"] == "minimal" for c in cells), cell["arm"])
+            if cell["profile"] == "minimal":
+                self.assertTrue(cell["spec"]["harness"].get("lab"), "minimal needs the lab build")
+
+
 class StatisticsTest(unittest.TestCase):
     def test_wilson_bounds(self):
         self.assertEqual(lab.wilson(0, 0), None)
@@ -93,6 +146,8 @@ class CatalogTest(unittest.TestCase):
             catalog = json.loads((ROOT / "config" / "lab" / f"{name}.json").read_text())
             for entry in catalog["entries"]:
                 self.assertIn(f'lab::on("{entry["id"]}")', patch, f"{name}: {entry['id']}")
+        for switch in [c["switch"] for c in json.loads((ROOT / "config" / "lab" / "ablation.json").read_text())["components"]]:
+            self.assertIn(f'lab::on("{switch}")', patch, switch)
 
     def test_the_arms_share_one_baseline_per_scenario(self):
         catalog = json.loads((ROOT / "config" / "lab" / "historical-regressions.json").read_text())
