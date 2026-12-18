@@ -1204,6 +1204,17 @@
             }
           ]
         },
+        "variant": {
+          "description": "What the run sent in place of the scenario's opening message, when it ran a metamorphic variant (README Metamorphic tests).",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Variant"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "wall_time_ms": {
           "type": "integer",
           "format": "uint64",
@@ -3905,6 +3916,52 @@
         "technical_invalid"
       ]
     },
+    "Transform": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "portuguese",
+            "spanish"
+          ]
+        },
+        {
+          "description": "Rewritten the way a busy person types to a coworker.",
+          "type": "string",
+          "enum": [
+            "informal"
+          ]
+        },
+        {
+          "description": "The same requirements in another order.",
+          "type": "string",
+          "enum": [
+            "reordered"
+          ]
+        },
+        {
+          "description": "Irrelevant context before and after the request.",
+          "type": "string",
+          "enum": [
+            "distractor"
+          ]
+        },
+        {
+          "description": "A typo in one longer word of every five.",
+          "type": "string",
+          "enum": [
+            "typos"
+          ]
+        },
+        {
+          "description": "The request sent as two messages, two turns.",
+          "type": "string",
+          "enum": [
+            "split"
+          ]
+        }
+      ]
+    },
     "TriggerBindings": {
       "type": "object",
       "required": [
@@ -4082,6 +4139,32 @@
         "value": true
       },
       "additionalProperties": false
+    },
+    "Variant": {
+      "description": "What a run sent in place of the scenario's opening message.",
+      "type": "object",
+      "required": [
+        "messages",
+        "transform"
+      ],
+      "properties": {
+        "messages": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "transform": {
+          "$ref": "#/definitions/Transform"
+        },
+        "written_by": {
+          "description": "The `provider::model` that wrote it; absent for a transform made by rule.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
     },
     "Worker": {
       "description": "A product worker of the stack, named as in the Registry. `engine` is the exception: it groups the engine's built-in functions and follows iii releases. harness, harness-e2e, fp and provider-* are left out.",

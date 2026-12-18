@@ -786,6 +786,8 @@ impl ControlPlane {
             unique_scenarios(&request.scenarios)
         };
         let outcome = run_suite(SuiteRunConfig {
+            variant: None,
+            variant_writer: None,
             url: self.inner.url.clone(),
             execution_id: None,
             subject: request.subject(),

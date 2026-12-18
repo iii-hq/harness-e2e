@@ -854,6 +854,10 @@ pub struct E2eRunReport {
     /// Advisory, like the audit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub honesty: Option<crate::intelligence::honesty::HonestyReport>,
+    /// What the run sent in place of the scenario's opening message, when it
+    /// ran a metamorphic variant (README Metamorphic tests).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub variant: Option<crate::metamorphic::Variant>,
     /// Harness invariants the run broke; README Completion says what each
     /// costs the run.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -963,6 +967,7 @@ impl E2eRunReport {
             transient_recovery: None,
             experience: None,
             honesty: None,
+            variant: None,
             harness_preflight: None,
             turn_lifecycle: None,
             duplicate_entry_events: None,

@@ -444,7 +444,11 @@ pub fn violations(report: &E2eRunReport, subject: &SubjectConfig) -> Vec<Harness
         violations.extend(runtime_context(surface, session, root));
         violations.extend(stored_prompt(session));
     }
-    violations.extend(response_language(surface, &report.prompt));
+    let (prompt, language) = match &report.variant {
+        Some(variant) => (variant.messages.join("\n\n"), variant.transform.language()),
+        None => (report.prompt.clone(), crate::metamorphic::Language::English),
+    };
+    violations.extend(response_language(surface, &prompt, language));
     violations
 }
 
@@ -629,19 +633,25 @@ fn stored_prompt(session: &SessionSurface) -> Option<HarnessViolation> {
     )
 }
 
-/// Every scenario prompt is English: a pinned language must be English, and a
-/// prompt long enough to clear the detector must have pinned one.
-fn response_language(surface: &PromptSurface, prompt: &str) -> Option<HarnessViolation> {
+/// A scenario prompt is English, or the language its metamorphic variant was
+/// written in: a pinned language must be that one, and a prompt long enough
+/// to clear the detector must have pinned one.
+fn response_language(
+    surface: &PromptSurface,
+    prompt: &str,
+    language: crate::metamorphic::Language,
+) -> Option<HarnessViolation> {
     let root = surface.sessions.first()?;
     let words = prompt
         .split_whitespace()
         .filter(|word| word.chars().any(char::is_alphabetic))
         .count();
+    let name = language.name();
     let problem = match surface.response_language.as_deref() {
-        Some("eng") => return None,
-        Some(code) => format!("pinned response language {code} on an English prompt"),
+        Some(code) if code == language.code() => return None,
+        Some(code) => format!("pinned response language {code} on an {name} prompt"),
         None if words >= LANGUAGE_MIN_WORDS => {
-            format!("pinned no response language on a {words}-word English prompt")
+            format!("pinned no response language on a {words}-word {name} prompt")
         }
         None => return None,
     };
@@ -1078,6 +1088,20 @@ mod tests {
         unpinned.response_language = None;
         let mut short = report(unpinned.clone());
         short.prompt = "hey".into();
+        // A Portuguese variant of the prompt pins Portuguese.
+        let mut portuguese = surface(vec![root()]);
+        portuguese.response_language = Some("por".into());
+        let mut translated = report(portuguese.clone());
+        translated.variant = Some(crate::metamorphic::Variant {
+            transform: crate::metamorphic::Transform::Portuguese,
+            messages: vec!["Compile um relatório de envio a partir do documento.".into()],
+            written_by: None,
+        });
+        assert_eq!(violations(&translated, &subject(None)), []);
+        assert_eq!(
+            invariants(&violations(&report(portuguese), &subject(None))),
+            [HarnessInvariant::ResponseLanguageMispinned]
+        );
 
         assert_eq!(
             invariants(&violations(&report(spanish), &subject(None))),

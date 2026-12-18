@@ -137,6 +137,10 @@ pub struct SuiteRunConfig {
     pub slot_start_deadline_seconds: Option<u64>,
     pub control: Option<SuiteControl>,
     pub observation_contract: Option<ObservationRunContract>,
+    /// Send each test's opening message in this representation, written by
+    /// `variant_writer` (`provider::model`, the subject's by default).
+    pub variant: Option<crate::metamorphic::Transform>,
+    pub variant_writer: Option<String>,
 }
 
 pub struct SuiteRunOutcome {
@@ -443,6 +447,8 @@ pub async fn run_suite(mut config: SuiteRunConfig) -> Result<SuiteRunOutcome> {
                         progress_interval: config.progress_interval,
                         control: config.control.as_ref(),
                         output: &config.output,
+                        variant: config.variant,
+                        variant_writer: config.variant_writer.as_deref(),
                     },
                 )
                 .await
@@ -1254,6 +1260,8 @@ struct AttemptRequest<'a> {
     progress_interval: Option<Duration>,
     control: Option<&'a SuiteControl>,
     output: &'a std::path::Path,
+    variant: Option<crate::metamorphic::Transform>,
+    variant_writer: Option<&'a str>,
 }
 
 async fn run_once(context: &Arc<E2eContext>, request: AttemptRequest<'_>) -> E2eRunReport {
@@ -1266,6 +1274,8 @@ async fn run_once(context: &Arc<E2eContext>, request: AttemptRequest<'_>) -> E2e
         progress_interval,
         control,
         output,
+        variant,
+        variant_writer,
     } = request;
     let started = Instant::now();
     let attempt_id = Uuid::new_v4().simple().to_string();
@@ -1377,6 +1387,8 @@ async fn run_once(context: &Arc<E2eContext>, request: AttemptRequest<'_>) -> E2e
                 progress_interval,
                 control,
                 output,
+                variant,
+                variant_writer,
             },
             &mut report,
         )
@@ -2288,6 +2300,8 @@ struct RetryRequest<'a> {
     progress_interval: Option<Duration>,
     control: Option<&'a SuiteControl>,
     output: &'a std::path::Path,
+    variant: Option<crate::metamorphic::Transform>,
+    variant_writer: Option<&'a str>,
 }
 
 async fn run_with_technical_retries(
@@ -2302,6 +2316,8 @@ async fn run_with_technical_retries(
         progress_interval,
         control,
         output,
+        variant,
+        variant_writer,
     } = request;
     let run_id = Uuid::new_v4().simple().to_string();
     let mut retry_attempts = Vec::with_capacity(technical_retries as usize);
@@ -2318,6 +2334,8 @@ async fn run_with_technical_retries(
                 progress_interval,
                 control,
                 output,
+                variant,
+                variant_writer,
             },
         )
         .await;
@@ -2366,6 +2384,8 @@ struct ExecutionRequest<'a> {
     progress_interval: Option<Duration>,
     control: Option<&'a SuiteControl>,
     output: &'a std::path::Path,
+    variant: Option<crate::metamorphic::Transform>,
+    variant_writer: Option<&'a str>,
 }
 
 impl RunFailure {
@@ -2443,6 +2463,8 @@ async fn execute(
         progress_interval,
         control,
         output,
+        variant,
+        variant_writer,
     } = request;
     let stuck_timeout = Duration::from_secs(spec.execution.stuck_timeout_seconds);
     report.harness_preflight = Some(
@@ -2490,17 +2512,40 @@ async fn execute(
         .await
         .map_err(|error| infrastructure_failure(FailurePhase::Execute, error.to_string()))?;
     context.count_entry_events(session_id);
-    let mut messages = vec![module
+    let opening = module
         .opening_message(run_id)
-        .unwrap_or_else(|| spec.prompt.clone())];
+        .unwrap_or_else(|| spec.prompt.clone());
+    let mut messages = match variant {
+        None => vec![opening],
+        Some(transform) => {
+            let writer = variant_writer
+                .map(str::to_owned)
+                .unwrap_or_else(|| format!("{}::{}", subject.provider, subject.model));
+            let seed = u64::from_str_radix(&run_id[..run_id.len().min(15)], 16).unwrap_or(0);
+            let written = crate::metamorphic::write(context, transform, &opening, &writer, seed)
+                .await
+                .map_err(|error| {
+                    scenario_setup_failure(format!(
+                        "write the {} variant: {error:#}",
+                        transform.name()
+                    ))
+                })?;
+            let sent = written.messages.clone();
+            report.variant = Some(written);
+            sent
+        }
+    };
+    // The opening messages a split variant added: the scenario's hooks count
+    // exchanges from its own opening message.
+    let extra = messages.len() - 1;
     messages.extend(module.dialogue_followups(run_id));
-    let scripted_dialogue =
-        messages.len() > 1 || module.execution_kind() == ScenarioExecutionKind::ScriptedDialogue;
+    let scripted_dialogue = messages.len() - extra > 1
+        || module.execution_kind() == ScenarioExecutionKind::ScriptedDialogue;
     let mut messages = messages.into_iter();
     let mut hook_followups = 0;
     let mut metrics = None;
     let mut sent_turn_ids = Vec::new();
-    for exchange in 0.. {
+    for exchange in 0usize.. {
         let message = match messages.next() {
             Some(message) => message,
             None if hook_followups == MAX_HOOK_FOLLOWUPS => {
@@ -2522,16 +2567,17 @@ async fn execute(
                 }
             },
         };
-        if exchange > 0 {
+        let turn = exchange.saturating_sub(extra);
+        if exchange > extra {
             module
-                .before_followup(context, run_id, session_id, exchange - 1)
+                .before_followup(context, run_id, session_id, turn - 1)
                 .await;
         }
         // The control's stop reached only the turn that was running: send no new one.
         ensure_not_cancelled(control)
             .map_err(|error| infrastructure_failure(FailurePhase::Execute, error.to_string()))?;
         context.drain_turn_completed_events();
-        let request = if crate::scenarios::sends_bare(module, exchange) {
+        let request = if crate::scenarios::sends_bare(module, turn) {
             SendRequest::bare(session_id, message)
         } else {
             SendRequest {
@@ -2542,7 +2588,7 @@ async fn execute(
                 idempotency_key: Some(format!(
                     "e2e:{run_id}:{}:{}:{exchange}",
                     spec.id,
-                    if module.correction(run_id, exchange) {
+                    if module.correction(run_id, turn) {
                         "correction"
                     } else {
                         "send"

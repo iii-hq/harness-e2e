@@ -57,6 +57,8 @@ enum Command {
     Release(CompareArgs),
     /// Does the evaluator deserve trust: agents of known quality against what each earned, and the evaluator's agreement with other readings.
     Evaluator(EvaluatorArgs),
+    /// Semantic invariance: the outcome of each representation of the same tests (`run --variant`) against the original's.
+    Invariance(InvarianceArgs),
 }
 
 #[derive(Debug, Subcommand)]
@@ -170,6 +172,16 @@ struct RunArgs {
     /// Run only the selected scenario. Repeat to select more than one.
     #[arg(long)]
     scenario: Vec<ScenarioId>,
+
+    /// Send each test's opening message in this representation (README
+    /// Metamorphic tests).
+    #[arg(long, env = "HARNESS_E2E_VARIANT")]
+    variant: Option<harness_e2e::metamorphic::Transform>,
+
+    /// The `provider::model` that writes a variant a model writes; the
+    /// subject's by default.
+    #[arg(long, env = "HARNESS_E2E_VARIANT_WRITER")]
+    variant_writer: Option<String>,
 }
 
 #[derive(Debug, Args)]
@@ -204,6 +216,16 @@ struct EvaluatorArgs {
     #[arg(long)]
     labels: Option<PathBuf>,
     /// Print the check as JSON.
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Debug, Args)]
+struct InvarianceArgs {
+    /// Results of the original tests and of their variants: results.json files or directories.
+    #[arg(required = true)]
+    paths: Vec<PathBuf>,
+    /// Print the reading as JSON.
     #[arg(long)]
     json: bool,
 }
@@ -311,6 +333,7 @@ async fn run_cli() -> Result<()> {
         Some(Command::Usage(args)) => usage(args).await,
         Some(Command::Release(args)) => release(args),
         Some(Command::Evaluator(args)) => evaluator(args),
+        Some(Command::Invariance(args)) => invariance(args),
     }
 }
 
@@ -384,6 +407,20 @@ fn evaluator(args: EvaluatorArgs) -> Result<()> {
         println!("{}", serde_json::to_string_pretty(&check)?);
     } else {
         print!("{}", harness_e2e::evaluator_check::text(&check));
+    }
+    Ok(())
+}
+
+fn invariance(args: InvarianceArgs) -> Result<()> {
+    let mut documents = Vec::new();
+    for path in &args.paths {
+        documents.extend(harness_e2e::intelligence::documents(path)?);
+    }
+    let reading = harness_e2e::metamorphic::invariance(&documents);
+    if args.json {
+        println!("{}", serde_json::to_string_pretty(&reading)?);
+    } else {
+        print!("{}", harness_e2e::metamorphic::text(&reading));
     }
     Ok(())
 }
@@ -484,6 +521,23 @@ fn report(args: ReportArgs) -> Result<()> {
 
 async fn run(args: RunArgs) -> Result<()> {
     let selected_scenarios = scenarios::selected(&args.scenario);
+    if let Some(transform) = args.variant {
+        let refused = selected_scenarios
+            .iter()
+            .filter_map(|scenario| {
+                transform
+                    .refuses(scenario.module())
+                    .map(|why| format!("{}: {why}", scenario.as_str()))
+            })
+            .collect::<Vec<_>>();
+        if !refused.is_empty() {
+            anyhow::bail!(
+                "the {} variant does not apply to {}",
+                transform.name(),
+                refused.join("; ")
+            );
+        }
+    }
     let technical_retries = args.technical_retries.unwrap_or_else(|| {
         if selected_scenarios
             .iter()
@@ -537,6 +591,8 @@ async fn run(args: RunArgs) -> Result<()> {
             .then(|| std::time::Duration::from_secs(args.progress_interval_seconds)),
         control: None,
         observation_contract: None,
+        variant: args.variant,
+        variant_writer: args.variant_writer,
     })
     .await
     .context("run E2E quality suite")?;
