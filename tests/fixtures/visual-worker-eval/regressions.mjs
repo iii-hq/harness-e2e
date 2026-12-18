@@ -37,6 +37,25 @@ try {
   const oldTheme = await runTheme(themeProbe.replace('await settle();', 'await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame);'))
   const stableTheme = await runTheme(themeProbe)
 
+  // The probe's space bar next to a real one: [probe, real] per control.
+  const spaceKey = rawStrings.find(code => code.includes("code:'Space'"))
+  const spaceBar = {}
+  for (const [name, control] of Object.entries({
+    checkbox: '<input id="c" type="checkbox" onchange="window.hit=1">',
+    houseCheckbox: `<span id="c" tabindex="0" role="checkbox" onkeydown="if(event.key===' ')event.preventDefault()" onkeyup="if(event.key===' ')window.hit=1"></span>`,
+    button: `<button id="c" onkeydown="if(event.key==='Enter')event.preventDefault()" onclick="window.hit=1">add</button>`,
+    textInput: '<input id="c" type="text" onclick="window.hit=1">',
+    clickOnly: '<span id="c" tabindex="0" role="checkbox" onclick="window.hit=1"></span>',
+  })) {
+    const hit = async press => {
+      await page.setContent(control)
+      await page.evaluate(() => { window.hit = 0; document.getElementById('c').focus() })
+      await press()
+      return page.evaluate(() => window.hit === 1)
+    }
+    spaceBar[name] = [await hit(() => page.evaluate(`(()=>{${spaceKey}})()`)), await hit(() => page.keyboard.press('Space'))]
+  }
+
   const graphCode = graphProbe
     .replace('const label={};', 'const label="Environment";')
     .replace('for(let i=0;i<200;i++){{', 'for(let i=0;i<1;i++){{')
@@ -86,7 +105,7 @@ try {
     return { rpc: window.__harnessRpc, controls: { outboundFakeResults: 100, inboundFakeRequests: 100 } }
   }, { functionId, canvasFunction, url: rpcServer.url })
   const { rpc, controls } = tracked
-  console.log(JSON.stringify({ oldTheme, stableTheme, hiddenLabel: await graphResult('hidden'), coveredLabel: await graphResult('covered'), sameColorLabel: await graphResult('sameColor'), transparentAncestorLabel: await graphResult('transparentAncestor'), visibleLabel: await graphResult('visible'), rpc, controls }))
+  console.log(JSON.stringify({ oldTheme, stableTheme, spaceBar, hiddenLabel: await graphResult('hidden'), coveredLabel: await graphResult('covered'), sameColorLabel: await graphResult('sameColor'), transparentAncestorLabel: await graphResult('transparentAncestor'), visibleLabel: await graphResult('visible'), rpc, controls }))
 } finally {
   await browser.close()
   await rpcServer.close()

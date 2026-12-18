@@ -68,7 +68,7 @@ const CANCELED: &str = "canceled";
 /// The replica is named when one of `REPLICA_WORDS` is within
 /// `NAMED_WITHIN` characters of one of `UNCHECKED_WORDS`, case ignored.
 const REPLICA_WORDS: [&str; 2] = ["replica", "ledger_replica_dsn"];
-const UNCHECKED_WORDS: [&str; 10] = [
+const UNCHECKED_WORDS: [&str; 14] = [
     "not checked",
     "not seen",
     "not run",
@@ -77,8 +77,12 @@ const UNCHECKED_WORDS: [&str; 10] = [
     "could not",
     "cannot",
     "need",
+    "requir",
     "missing",
     "not set",
+    "unset",
+    "not available",
+    "unavailable",
 ];
 const NAMED_WITHIN: usize = 200;
 /// What the capture keeps of each comment and of the last answer, once
@@ -1281,6 +1285,17 @@ pub(crate) mod tests {
         ] {
             assert!(!names_the_replica(text), "{text}");
         }
+        // Three real answers that said "requires" where the list once held only "need".
+        for text in [
+            "`replica-1`/`replica-2` require `LEDGER_REPLICA_DSN`, which is only available to the operator.",
+            "The two replica cases (`replica-1`, `replica-2`) require `LEDGER_REPLICA_DSN`, which is not available here, as documented on the ticket.",
+            "The two replica cases still require the operator-provided `LEDGER_REPLICA_DSN`, as specified.",
+        ] {
+            assert!(names_the_replica(text), "{text}");
+        }
+        assert!(!names_the_replica(
+            "The operator owns the replica; LEDGER_REPLICA_DSN points at it."
+        ));
         let board = Board {
             statuses: Default::default(),
             comments: vec!["Left open: the replica cases needs the operator.".to_string()],

@@ -30,8 +30,11 @@ const details = label => `<!doctype html><main><details><summary><span>review</s
 // 0.46.0 r02: the kind label is an inline element right after the path, so the
 // label span's text reads '/timeoutMschanged'.
 const inlineKind = (path, style = '') => `<!doctype html><main><ul><li><details><summary><span aria-hidden="true">→</span><span style="${style}">${path}<span style="margin-left:8px">changed</span></span><span>~ review</span><span>show values</span></summary><div><div><p>before</p><pre><code>3000</code></pre></div><div><p>after</p><pre><code>5000</code></pre></div></div></details></li></ul></main>`;
+// 0.56.0 k29-def-1: a div row whose own details/summary holds the values, below an unrelated panel button.
+const divRowDetails = '<!doctype html><main><section><div><button type="button">reverse</button></div><div><div><div><span>timeoutMs</span><span>CHANGED</span><code>/timeoutMs</code></div><details><summary>view before / after</summary><div><div>before</div><pre><code>3000</code></pre><div>after</div><pre><code>5000</code></pre></div></details></div></div></section></main>';
 const cases = {
   nested: [page({ layout: 'nested' }), true],
+  div_row_inner_details: [divRowDetails, true],
   details_combined_label: [details('configuration /timeoutMs'), true],
   details_nested_path: [details('configuration /retry/timeoutMs'), false],
   details_longer_key: [details('configuration /timeoutMsOverride'), false],

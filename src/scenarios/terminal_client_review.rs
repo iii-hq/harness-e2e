@@ -142,7 +142,9 @@ Acceptance:
             // Far above what the task needs: a limit is never the difficulty.
             execution: ExecutionPolicy {
                 max_turns: Some(400),
-                max_output_tokens: Some(32_768),
+                // 32,768 was one reply of reasoning alone: three such cuts in a
+                // row end the turn, and one attempt scored 0 that way.
+                max_output_tokens: Some(65_536),
                 max_total_tokens: Some(12_000_000),
                 stuck_timeout_seconds: 3_600,
                 max_validation_retries: None,

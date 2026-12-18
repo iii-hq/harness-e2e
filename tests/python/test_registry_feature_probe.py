@@ -40,7 +40,7 @@ class RegistryFeatureProbeTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         accepted = {name for name, passed in json.loads(result.stdout)["disclosure"].items() if passed}
-        self.assertEqual(accepted, {"nested", "controlled_sibling", "details_combined_label", "details_inline_kind",
+        self.assertEqual(accepted, {"nested", "div_row_inner_details", "controlled_sibling", "details_combined_label", "details_inline_kind",
                                     "details_inline_split_path", "details_inline_split_word",
                                     "details_inline_invisible_neighbour"})
 

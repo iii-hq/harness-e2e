@@ -30,6 +30,11 @@ class VisualWorkerEvalRegressionsTest(unittest.TestCase):
         result = json.loads(completed.stdout)
         self.assertFalse(result["oldTheme"]["passed"])
         self.assertTrue(result["stableTheme"]["passed"])
+        # The probe's space bar acts as a real one: it toggles what a keyboard can, and nothing else.
+        self.assertEqual(result["spaceBar"], {
+            "checkbox": [True, True], "houseCheckbox": [True, True], "button": [True, True],
+            "textInput": [False, False], "clickOnly": [False, False],
+        })
         self.assertFalse(result["hiddenLabel"]["rendered_graph"])
         self.assertFalse(result["coveredLabel"]["rendered_graph"])
         self.assertFalse(result["sameColorLabel"]["rendered_graph"])

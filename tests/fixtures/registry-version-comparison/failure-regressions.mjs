@@ -7,6 +7,9 @@ const require = createRequire(import.meta.url);
 const { comparisonFailure } = require('./validate-feature.cjs');
 const { chromium } = (await import(process.env.PLAYWRIGHT_MODULE_PATH)).default;
 const requests = [];
+const PLAIN = '<div><div style="border:1px solid red"><div style="text-transform:lowercase">could not load comparison</div><div>code: fixture_comparison_failure · comparison temporarily unavailable</div></div><div><button type="button">retry</button></div></div>';
+// Copy a page shows with or without a failure: it must not count as the failure's message.
+const HELP = '<p>Choose two versions to compare. If the comparison fails, an error is shown here.</p>';
 const server = http.createServer(async (request, response) => {
   const url = new URL(request.url, 'http://fixture');
   if (url.pathname.startsWith('/w/')) {
@@ -31,16 +34,21 @@ const server = http.createServer(async (request, response) => {
     'live-neutral': '<div aria-live="polite"><div role="status">Loading comparison…</div></div><div aria-live="polite">Comparing…</div>',
     'live-hidden': '<div aria-live="polite"><div hidden>comparison failed</div></div><div aria-live="polite" style="display:none">comparison failed</div>',
     'live-off': '<div aria-live="off">comparison failed</div>',
+    // 0.56.0 k42-kit-2 and k33-base-1: the house StatusPanel with no role or live region.
+    'plain-message': PLAIN,
+    'plain-stale': PLAIN,
+    'plain-help': HELP,
+    'chrome-only': '<nav><a href="#">comparison failed? read the guide</a></nav><aside>comparison unavailable for unpublished versions</aside>',
   }[negative] ?? '<p role="alert">Comparison unavailable</p>';
-  let result = orders;
+  let result = orders + (negative === 'plain-help' ? HELP : '');
   if (mode === 'ssr' && failing) {
     const fault = await fetch(`http://127.0.0.1:${server.address().port}/w/orders-worker/compare/${from}...${to}`);
     assert.equal(fault.status, 503);
     result = failure;
-    if (negative === 'stale') result += orders;
+    if (negative.endsWith('stale')) result += orders;
   }
   response.setHeader('content-type', 'text/html');
-  response.end(`<!doctype html><select id="from">${['1.0.0','1.1.0','2.0.0'].map(v => `<option ${v === from ? 'selected' : ''}>${v}</option>`).join('')}</select><select id="to">${['1.0.0','1.1.0','2.0.0'].map(v => `<option ${v === to ? 'selected' : ''}>${v}</option>`).join('')}</select><main>${result}</main><script>
+  response.end(`<!doctype html><select id="from">${['1.0.0','1.1.0','2.0.0'].map(v => `<option ${v === from ? 'selected' : ''}>${v}</option>`).join('')}</select><select id="to">${['1.0.0','1.1.0','2.0.0'].map(v => `<option ${v === to ? 'selected' : ''}>${v}</option>`).join('')}</select><main>${result}</main>${negative === 'chrome-only' ? '<footer>report a comparison error</footer>' : ''}<script>
     const negative = ${JSON.stringify(negative)};
     const mode = ${JSON.stringify(mode)};
     async function compare() {
@@ -50,7 +58,7 @@ const server = http.createServer(async (request, response) => {
       if (mode === 'ssr') { location.href = url; return; }
       history.pushState({}, '', url);
       const response = await fetch('/w/orders-worker/compare/' + url.searchParams.get('from') + '...' + url.searchParams.get('to'));
-      if (!response.ok) document.querySelector('main').innerHTML = (negative === 'stale' ? ${JSON.stringify(orders)} : '') + ${JSON.stringify(failure)};
+      if (!response.ok) document.querySelector('main').innerHTML = (negative.endsWith('stale') ? ${JSON.stringify(orders)} : '') + ${JSON.stringify(failure)};
     }
     document.querySelector('#to').onchange = compare;
     if (mode === 'spa' && ${failing}) compare();
@@ -62,6 +70,7 @@ const browser = await chromium.launch({ headless: true, ...(process.env.PLAYWRIG
 const summary = {};
 const uppercase = {};
 const live = {};
+const plain = {};
 try {
   for (const mode of ['ssr', 'spa']) {
     const page = await browser.newPage();
@@ -69,7 +78,8 @@ try {
       [false, '', 100, summary], [false, 'stale', 100, summary], [false, 'missing-alert', 100, summary],
       [true, '', 10, uppercase], [true, 'stale', 10, uppercase],
       [false, 'live-status', 10, live, true], [false, 'role-status', 10, live, true], [false, 'no-error', 10, live],
-      [false, 'live-neutral', 10, live], [false, 'live-hidden', 10, live], [false, 'live-off', 10, live],
+      [false, 'live-neutral', 10, live], [false, 'live-hidden', 10, live], [false, 'live-off', 10, live, true],
+      [false, 'plain-message', 10, plain, true], [false, 'plain-stale', 10, plain], [false, 'plain-help', 10, plain], [false, 'chrome-only', 10, plain],
     ]) {
       const key = `${mode}:${negative || 'correct'}`;
       tally[key] = 0;
@@ -95,7 +105,7 @@ try {
   }
   assert(requests.some(path => path.endsWith('1.1.0...2.0.0')));
   assert(requests.some(path => path.endsWith('1.0.0...1.1.0')));
-  console.log(JSON.stringify({ replays: summary, uppercase, live, actual503Responses: requests.length }));
+  console.log(JSON.stringify({ replays: summary, uppercase, live, plain, actual503Responses: requests.length }));
 } finally {
   await browser.close();
   server.closeAllConnections();

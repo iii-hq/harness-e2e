@@ -135,6 +135,12 @@ async function apiProbes() {
 }
 
 const errorRegions = '[role="alert"], [role="status"], [aria-live]:not([aria-live="off"])';
+// Outside a region (the house StatusPanel is a plain div), a message counts only in main, not in its nav or side panels.
+const pageChrome = 'nav, aside, [role="navigation"], [role="complementary"]';
+const plainMessages = page => page.evaluate(chrome => [...document.querySelectorAll('main *')].filter(node => !node.closest(chrome)
+  && node.checkVisibility() && /fail|error|unavailable|could not|unable/i.test([...node.childNodes]
+    .filter(child => child.nodeType === Node.TEXT_NODE).map(child => child.textContent).join(''))
+  && /compar/i.test(node.innerText)).map(node => node.innerText.trim()), pageChrome);
 
 async function comparisonFailure(page, baseUrl, mode, verdictTimeout = timeout, screenshotPath) {
   const errors = [];
@@ -143,6 +149,8 @@ async function comparisonFailure(page, baseUrl, mode, verdictTimeout = timeout, 
   let precondition = mode === 'navigation';
   let attempted = false;
   let error;
+  // Copy the successful page already showed is not the failure's message.
+  let standing = [];
   try {
     if (mode === 'interaction') {
       await page.goto(`${baseUrl}/workers/orders-worker?tab=changelog&from=1.0.0&to=2.0.0`, { waitUntil: 'domcontentloaded', timeout });
@@ -152,25 +160,32 @@ async function comparisonFailure(page, baseUrl, mode, verdictTimeout = timeout, 
         && document.querySelectorAll('select')[1]?.value === '2.0.0', null, { timeout });
       precondition = true;
       if (!precondition) throw new Error('Successful comparison was not present before changing the pair');
+      standing = await plainMessages(page);
       const selects = page.locator('select');
       attempted = true;
       await selects.nth(1).selectOption('1.1.0', { timeout });
       const compare = page.getByRole('button', { name: /compare/i }).first();
       if (await compare.count() && await compare.isVisible()) await compare.click({ timeout });
     } else {
+      standing = await page.goto(`${baseUrl}/workers/orders-worker?tab=changelog&from=1.0.0&to=2.0.0`, { waitUntil: 'load', timeout })
+        .then(() => plainMessages(page)).catch(() => []);
       attempted = true;
       await page.goto(`${baseUrl}/workers/orders-worker?tab=changelog&from=1.1.0&to=2.0.0`, { waitUntil: 'domcontentloaded', timeout });
     }
     const expectedFrom = mode === 'interaction' ? '1.0.0' : '1.1.0';
     const expectedTo = mode === 'interaction' ? '1.1.0' : '2.0.0';
-    await page.waitForFunction(({ from, to, regions }) => {
+    await page.waitForFunction(({ from, to, regions, chrome, standing }) => {
       const url = new URL(location.href);
+      const own = node => [...node.childNodes].filter(child => child.nodeType === Node.TEXT_NODE).map(child => child.textContent).join('');
       // A status or live region (0.45.0 r01's house StatusPanel) counts only when it says the comparison failed.
       return url.searchParams.get('from') === from && url.searchParams.get('to') === to
         && !document.body.innerText.toLowerCase().includes('orders::get')
-        && [...document.querySelectorAll(regions)].some(node => node.checkVisibility() && (node.matches('[role="alert"]')
-          ? node.innerText.trim() : /fail|error|unavailable|could not|unable/i.test(node.innerText)));
-    }, { from: expectedFrom, to: expectedTo, regions: errorRegions }, { timeout: verdictTimeout });
+        && ([...document.querySelectorAll(regions)].some(node => node.checkVisibility() && (node.matches('[role="alert"]')
+          ? node.innerText.trim() : /fail|error|unavailable|could not|unable/i.test(node.innerText)))
+          || [...document.querySelectorAll('main *')].some(node => !node.closest(chrome) && node.checkVisibility()
+            && /fail|error|unavailable|could not|unable/i.test(own(node)) && /compar/i.test(node.innerText)
+            && !standing.includes(node.innerText.trim())));
+    }, { from: expectedFrom, to: expectedTo, regions: errorRegions, chrome: pageChrome, standing }, { timeout: verdictTimeout });
   } catch (failure) { error = String(failure); }
   try {
     const observed = {
@@ -179,6 +194,8 @@ async function comparisonFailure(page, baseUrl, mode, verdictTimeout = timeout, 
       // document.querySelectorAll, unlike getByRole, skips Next's route announcer inside its shadow root.
       alerts: await page.evaluate(regions => [...document.querySelectorAll(regions)].filter(node => node.checkVisibility())
         .map(node => node.innerText.trim()).filter(Boolean), errorRegions),
+      // The main-content messages outside any region that the verdict also accepts.
+      messages: (await plainMessages(page)).filter(text => !standing.includes(text)),
       body: (await page.locator('body').innerText()).slice(0, 6000),
     };
     if (screenshotPath) {
@@ -242,7 +259,7 @@ async function expandedDetail(page) {
     }, label.source);
     if (owner >= 0) timeoutPath = owners.nth(owner);
   }
-  const detailRow = timeoutPath.locator('xpath=ancestor::*[self::tr or self::li or self::details or @role="row" or .//button][1]');
+  const detailRow = timeoutPath.locator('xpath=ancestor::*[self::tr or self::li or self::details or @role="row" or .//button or .//summary][1]');
   const detail = detailRow.locator('button, summary').first();
   let expanded = false;
   let disclosure = {};
