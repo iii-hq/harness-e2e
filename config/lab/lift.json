@@ -14,8 +14,13 @@
   ],
   "versions": [
     {"id": "v1.23.2", "role": "current", "harness": {"ref": "harness/v1.23.2", "lab": true}},
-    {"id": "main", "role": "experimental", "harness": {"ref": "origin/main", "fresh_config": true}},
-    {"id": "v1.9.14", "role": "previous", "harness": {"ref": "harness/v1.9.14", "fresh_config": true}}
+    {"id": "main", "role": "experimental", "harness": {"ref": "8ff639190f22002905b529700ce67a098cd4638f", "fresh_config": true},
+     "note": "workers main on 2026-12-17"},
+    {"id": "v1.10.0", "role": "previous", "harness": {"ref": "harness/v1.10.0", "fresh_config": true}}
+  ],
+  "versions_refused": [
+    {"ref": "harness/v1.9.14",
+     "reason": "Every harness::send fails before the model runs: this engine's state worker answers RESERVED_SCOPE, `harness_idem` is private worker bookkeeping. v1.9.19 is the first Harness that reads that scope through the private API; v1.10.0 is the release a month before v1.23.2 that runs here."}
   ],
   "profiles": {
     "full": [],
@@ -26,7 +31,7 @@
     {"version": "v1.23.2", "profile": "minimal", "budget": "default"},
     {"version": "v1.23.2", "profile": "full", "budget": "default"},
     {"version": "main", "profile": "full", "budget": "default"},
-    {"version": "v1.9.14", "profile": "full", "budget": "default"},
+    {"version": "v1.10.0", "profile": "full", "budget": "default"},
     {"version": "v1.23.2", "profile": "minimal", "budget": "low"},
     {"version": "v1.23.2", "profile": "full", "budget": "low"}
   ]

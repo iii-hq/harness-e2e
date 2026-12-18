@@ -15,7 +15,7 @@ import harness_lab as lab  # noqa: E402
 def run(criteria: dict, completed: bool = True, cause: str = "evaluated", **metrics) -> dict:
     """One flattened run: criteria maps id -> (awarded, possible)."""
     return {
-        "scenario": "s", "behavior": "b", "model": "m", "cause": cause,
+        "scenario": "s", "attempt": metrics.get("attempt"), "behavior": "b", "model": "m", "cause": cause,
         "counted": cause in lab.COUNTED, "completed": completed,
         "score": sum(a for a, _ in criteria.values()), "cost_usd": metrics.get("cost_usd", 0.01),
         "wall_s": 10.0, "tokens": 100, "turns": 2,
@@ -43,9 +43,28 @@ class DetectionTest(unittest.TestCase):
 
     def test_runs_lost_to_the_environment_never_count_as_caught(self):
         found = lab.detection({"criteria": ["guard"]},
-                              [run(BROKEN, cause="test_environment_incomplete")] * 3, [run(GOOD)] * 3)
+                              [run(GOOD, cause="provider_infrastructure")] * 3, [run(GOOD)] * 3)
         self.assertEqual(found["outcome"], "wrong_reason")
         self.assertEqual(found["bug"]["counted"], 0)
+
+    def test_red_on_the_check_but_put_on_the_model_is_the_wrong_reason(self):
+        bug = [run(BROKEN, attempt=f"a{i}") for i in range(3)]
+        on_model = {f"a{i}": {"component": "model", "confidence": "medium", "reason": ""} for i in range(3)}
+        found = lab.detection({"criteria": ["guard"]}, bug, [run(GOOD)] * 3, on_model)
+        self.assertEqual(found["outcome"], "wrong_reason")
+        self.assertEqual(found["outcome_by_criteria"], "detected")
+        self.assertEqual(found["attribution"]["red_runs_by_component"], {"model": 3})
+        on_product = {key: {**value, "component": "product"} for key, value in on_model.items()}
+        self.assertEqual(lab.detection({"criteria": ["guard"]}, bug, [run(GOOD)] * 3, on_product)["outcome"],
+                         "detected")
+        # a low-confidence guess or an undetermined reading does not outweigh the red check
+        guess = {key: {**value, "confidence": "low"} for key, value in on_model.items()}
+        self.assertEqual(lab.detection({"criteria": ["guard"]}, bug, [run(GOOD)] * 3, guess)["outcome"], "detected")
+
+    def test_a_defect_seen_but_blamed_on_the_environment_is_excluded(self):
+        found = lab.detection({"criteria": ["guard"]},
+                              [run(BROKEN, cause="evaluation_environment")] * 3, [run(GOOD)] * 3)
+        self.assertEqual(found["outcome"], "excluded")
 
     def test_a_bug_the_runs_do_not_see_is_missed(self):
         found = lab.detection({"criteria": ["guard"]}, [run(GOOD)] * 3, [run(GOOD)] * 3)

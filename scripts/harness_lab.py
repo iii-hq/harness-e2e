@@ -236,6 +236,7 @@ def runs_of(directory: Path) -> list[dict]:
                 totals = (run.get("metrics") or {}).get("totals") or {}
                 rows.append({
                     "scenario": scenario["scenario_id"],
+                    "attempt": run.get("attempt_id"),
                     "behavior": scenario.get("behavior_sha256"),
                     "model": model,
                     "cause": cause or "earlier_rule",
@@ -369,7 +370,53 @@ def baseline_runs(campaign: Path, scenarios: list[str], tag: str | None = None) 
     return [run for s in scenarios for run in runs_of(campaign / baseline_id(s, tag))]
 
 
-def detection(entry: dict, bug: list[dict], fixed: list[dict]) -> dict:
+def reference_red(campaign: Path) -> dict:
+    """The checks the lab build with no switch loses in most of its counted
+    runs, per reference arm, with one reason: what the current Harness
+    already fails, before any defect is injected."""
+    found = {}
+    for arm in sorted(campaign.glob("baseline--*")):
+        runs = [run for run in runs_of(arm) if run["counted"]] if arm.is_dir() else []
+        lost = defaultdict(list)
+        for run in runs:
+            for criterion, got in run["criteria"].items():
+                if (got["awarded"] or 0) < got["possible"]:
+                    lost[criterion].append(got["reason"] or "")
+        red = {c: {"lost": len(reasons), "of": len(runs), "reason": reasons[0][:240]}
+               for c, reasons in sorted(lost.items()) if len(reasons) * 2 > len(runs)}
+        if red:
+            found[arm.name.removeprefix("baseline--")] = red
+    return found
+
+
+ATTRIBUTION_NOTE = ("A red run is red for the right reason when an expected check lost points and front 2's "
+                    "attribution (harness-e2e insights) does not put the failure on another component (model, "
+                    "provider, infrastructure, evaluator) with medium or high confidence: the injected defect is "
+                    "the Harness's. on_product counts only the detections it put on the product; "
+                    "by_criteria_only drops the attribution.")
+INSIGHTS = Path(os.environ.get("HARNESS_E2E_INSIGHTS_BIN", RUNNER))
+
+
+def blame(paths: list[Path]) -> dict[str, dict]:
+    """Front 2's failure attribution (`harness-e2e insights`) for every run
+    that fell short in `paths`, by attempt id: which component the failure
+    belongs to (product, model, provider, infrastructure, evaluator,
+    undetermined), with its confidence. The passing runs read alongside are
+    the paths the attribution compares against. Empty when it cannot run."""
+    paths = [path for path in paths if path.exists()]
+    if not paths:
+        return {}
+    result = subprocess.run([str(INSIGHTS), "insights", *map(str, paths), "--json"],
+                            capture_output=True, text=True, timeout=600)
+    if result.returncode != 0:
+        log(f"insights failed on {paths[0].name}: {result.stderr[-300:]}")
+        return {}
+    found = (json.loads(result.stdout).get("attribution") or {}).get("runs") or []
+    return {row["attempt"]: {"component": row["component"], "confidence": row["confidence"],
+                             "reason": (row.get("reason") or "")[:240]} for row in found if row.get("attempt")}
+
+
+def detection(entry: dict, bug: list[dict], fixed: list[dict], blamed: dict | None = None) -> dict:
     """Did the E2E tell the version with the bug from the fixed one, for the
     right reason? A bug-side run is red for the right reason when one of the
     entry's criteria lost points; with no criteria named, when a criterion
@@ -378,40 +425,71 @@ def detection(entry: dict, bug: list[dict], fixed: list[dict]) -> dict:
     most of its runs keep those criteria whole."""
     bug_runs = [run for run in bug if run["counted"]]
     fixed_runs = [run for run in fixed if run["counted"]]
-    whole = defaultdict(int)
+    whole, seen = defaultdict(int), defaultdict(int)
     for run in fixed_runs:
         for criterion, got in run["criteria"].items():
+            seen[criterion] += 1
             whole[criterion] += (got["awarded"] or 0) >= got["possible"]
-    kept = {c for c, n in whole.items() if n * 2 > len(fixed_runs)}
+    # Kept: whole in most of the fixed runs that score it (an arm may hold
+    # several scenarios, each with its own criteria).
+    kept = {c for c, n in whole.items() if n * 2 > seen[c]}
     named = entry.get("criteria") or []
     # A named check the fixed side already loses cannot tell the two apart.
     expected = [c for c in named if c in kept] if named else sorted(kept)
     unusable = [c for c in named if c not in kept]
     red = [run for run in bug_runs if criterion_failed(run, expected)]
-    other_red = [run for run in bug_runs if run not in red and (not run["completed"] or (run["score"] or 0) < 100)]
+    # Red elsewhere: on a check the fixed side keeps; one it loses too tells nothing.
+    others = sorted(kept - set(expected))
+    other_red = [run for run in bug_runs if run not in red and criterion_failed(run, others)]
     green = [run for run in fixed_runs if not criterion_failed(run, expected)]
     lost = defaultdict(int)
     for run in red:
         for criterion in criterion_failed(run, expected):
             lost[criterion] += 1
+    # Front 2's reading of the red runs: the bug is the Harness's, so the
+    # right reason is a failure put on the product.
+    readings = [blamed.get(run["attempt"]) or {} for run in red] if blamed is not None else []
+    components = _count(reading.get("component", "unattributed") for reading in readings)
+    on_product = components.get("product", 0)
+    # Put elsewhere: on a named component other than the product, with medium
+    # or high confidence. Undetermined, or a low-confidence guess, does not
+    # outweigh the check that went red.
+    elsewhere = _count(reading["component"] for reading in readings
+                       if reading.get("component") not in (None, "product", "undetermined")
+                       and reading.get("confidence") in ("high", "medium"))
     if bug and not bug_runs and fixed_runs:
-        outcome = "wrong_reason"  # every run failed outside the subject: environment, provider
+        # Every run was left out of the score. When the expected checks lost
+        # points anyway, the E2E saw the defect and blamed the environment.
+        seen = [run for run in bug if criterion_failed(run, expected)]
+        outcome = "excluded" if len(seen) * 2 > len(bug) else "wrong_reason"
     elif not bug_runs or not fixed_runs:
         outcome = "not_run"
     elif not expected or len(green) * 2 <= len(fixed_runs):
         outcome = "inconclusive"  # the fixed side is red on the same checks
+    elif len(red) * 2 > len(bug_runs) and sum(elsewhere.values()) * 2 > len(red):
+        outcome = "wrong_reason"  # the expected check went red, but the failure was put elsewhere
     elif len(red) * 2 > len(bug_runs):
         outcome = "detected"
     elif len(other_red) * 2 > len(bug_runs):
         outcome = "wrong_reason"
     else:
         outcome = "missed"
+    by_criteria = "detected" if outcome == "wrong_reason" and len(red) * 2 > len(bug_runs) else outcome
     return {
         "outcome": outcome,
+        "outcome_by_criteria": by_criteria,
+        "attribution": {"red_runs_by_component": dict(sorted(components.items())),
+                        "on_product": len(red) > 0 and on_product * 2 > len(red),
+                        "put_elsewhere": dict(sorted(elsewhere.items())),
+                        "examples": [{"attempt": run["attempt"], **blamed[run["attempt"]]}
+                                     for run in red if run["attempt"] in blamed][:3]}
+        if blamed is not None else None,
         "reason": "named" if entry.get("criteria") else "unnamed",
         "checked_criteria": expected,
         "reference_red_criteria": unusable,
         "bug": {**arm_summary(bug), "red_right_reason": len(red), "red_other_reason": len(other_red),
+                "other_criteria_lost": dict(sorted(_count(c for run in other_red
+                                                           for c in criterion_failed(run, others)).items())),
                 "gate_failed": sum(not run["completed"] for run in red),
                 "criteria_lost": dict(sorted(lost.items())),
                 "excluded_causes": dict(sorted(_count(run["cause"] for run in bug if not run["counted"]).items()))},
@@ -428,14 +506,16 @@ def historical(args) -> dict:
     for entry in catalog["entries"]:
         bug, fixed = runs_of(campaign / f"hist--{entry['id']}"), baseline_runs(campaign, entry["scenarios"])
         error = next((p.read_text()[:300] for p in campaign.glob(f"hist--{entry['id']}.error")), None)
+        blamed = blame([campaign / f"hist--{entry['id']}",
+                        *(campaign / baseline_id(s) for s in entry["scenarios"])]) if args.attribution else None
         rows.append({key: entry[key] for key in ("id", "fix", "pr", "date", "bug_title", "category", "critical",
                                                   "scenarios", "expected")}
-                    | detection(entry, bug, fixed) | ({"error": error} if error and not (bug and fixed) else {}))
+                    | detection(entry, bug, fixed, blamed) | ({"error": error} if error and not (bug and fixed) else {}))
     ran = [row for row in rows if row["outcome"] != "not_run"]
     decided = [row for row in ran if row["outcome"] != "inconclusive"]
 
-    def rate(group: list[dict]) -> dict:
-        return rate_of(sum(row["outcome"] == "detected" for row in group), len(group))
+    def rate(group: list[dict], key: str = "outcome") -> dict:
+        return rate_of(sum(row[key] == "detected" for row in group), len(group))
 
     categories = defaultdict(list)
     for row in decided:
@@ -448,6 +528,10 @@ def historical(args) -> dict:
         "campaign": campaign_cost(campaign),
         "summary": {
             "historical_regression_detection_rate": rate(decided),
+            "by_criteria_only": rate(decided, "outcome_by_criteria"),
+            "on_product": rate_of(sum(row["outcome"] == "detected" and (row["attribution"] or {}).get("on_product", False)
+                                      for row in decided), len(decided)),
+            "attribution": ATTRIBUTION_NOTE if args.attribution else None,
             "critical": rate([row for row in decided if row["critical"]]),
             "non_critical": rate([row for row in decided if not row["critical"]]),
             "outcomes": dict(sorted(_count(row["outcome"] for row in rows).items())),
@@ -455,6 +539,7 @@ def historical(args) -> dict:
             "targets": {"critical": 1.0, "non_critical": 0.95},
             "by_category": {key: rate(group) for key, group in sorted(categories.items())},
         },
+        "reference_red": reference_red(campaign),
         "entries": rows,
     }
 
@@ -516,8 +601,14 @@ def mutations(args) -> dict:
             row |= {"outcome": "caught" if caught else "missed", "reading": reading,
                     "mutated": arm_summary(mutated), "reference": arm_summary(reference)}
         else:
-            found = detection({"criteria": signal.get("criteria") or []}, mutated, reference)
-            row |= {"outcome": {"detected": "caught"}.get(found["outcome"], found["outcome"]),
+            blamed = blame([campaign / f"mut--{entry['id']}",
+                            *(campaign / baseline_id(s, entry.get("config")) for s in entry["scenarios"])]) \
+                if args.attribution else None
+            found = detection({"criteria": signal.get("criteria") or []}, mutated, reference, blamed)
+            caught = {"detected": "caught"}
+            row |= {"outcome": caught.get(found["outcome"], found["outcome"]),
+                    "outcome_by_criteria": caught.get(found["outcome_by_criteria"], found["outcome_by_criteria"]),
+                    "attribution": found["attribution"],
                     "checked_criteria": found["checked_criteria"],
                     "mutated": found["bug"], "reference": found["fixed"]}
         # What else moved: cost, time and the first useful answer, either way.
@@ -528,8 +619,8 @@ def mutations(args) -> dict:
         rows.append(row)
     decided = [row for row in rows if row["outcome"] not in ("not_run", "inconclusive")]
 
-    def rate(group: list[dict]) -> dict:
-        return rate_of(sum(row["outcome"] == "caught" for row in group), len(group))
+    def rate(group: list[dict], key: str = "outcome") -> dict:
+        return rate_of(sum(row.get(key, row["outcome"]) == "caught" for row in group), len(group))
 
     return {
         "kind": "mutations",
@@ -539,10 +630,17 @@ def mutations(args) -> dict:
         "campaign": campaign_cost(campaign),
         "summary": {
             "mutation_detection_rate": rate(decided),
+            "by_criteria_only": rate(decided, "outcome_by_criteria"),
+            # over the entries the attribution reads: a metric signal leaves no run red
+            "on_product": rate_of(sum(row["outcome"] == "caught" and row["attribution"]["on_product"]
+                                      for row in decided if row.get("attribution")),
+                                  sum(bool(row.get("attribution")) for row in decided)),
+            "attribution": ATTRIBUTION_NOTE if args.attribution else None,
             "critical": rate([row for row in decided if row["critical"]]),
             "outcomes": dict(sorted(_count(row["outcome"] for row in rows).items())),
             "targets": {"critical": 1.0, "overall": 0.9},
         },
+        "reference_red": reference_red(campaign),
         "entries": rows,
     }
 
@@ -803,6 +901,7 @@ def lift(args) -> dict:
         "scenarios": catalog["scenarios"],
         "models": [model_key(m) for m in catalog["models"]],
         "versions": catalog["versions"],
+        "versions_refused": catalog.get("versions_refused", []),
         "profiles": catalog["profiles"],
         "budgets": catalog["budgets"],
         "campaign": campaign_cost(campaign),
@@ -834,6 +933,8 @@ def main() -> int:
         p.add_argument("--only", nargs="*", help="only these entries")
         p.add_argument("--campaign", required=True, help="directory of the arms' results")
         p.add_argument("--out", help="write the summary JSON here (default: print it)")
+        p.add_argument("--no-attribution", dest="attribution", action="store_false",
+                       help="read red runs by their checks only, without harness-e2e insights")
     args = parser.parse_args()
     if args.command == "build":
         print(build(args.ref, args.lab))

@@ -260,19 +260,25 @@ def run_continuation(trunk: dict, variant: dict, replicate: int, out: Path) -> d
     return row
 
 
-def run(campaign: Path, trunks: int, replicates: int) -> None:
+def run(campaign: Path, trunks: int, replicates: int, trunk_switches: list[str] | None = None,
+        only: list[str] | None = None, first_seed: int = 1) -> None:
+    """Trunks `first_seed`.. run with `trunk_switches` on (none by default),
+    then the continuations of every variant, or of those `only` names."""
     campaign.mkdir(parents=True, exist_ok=True)
+    (campaign / "campaign.json").write_text(json.dumps(
+        {"trunk_switches": trunk_switches or [], "variants": only or [v["id"] for v in VARIANTS]}, indent=2))
     binary = lab.build(lab.LAB_BUILD["ref"], True)
-    lab.switch(binary, {})
+    lab.switch(binary, {"HARNESS_LAB": ",".join(trunk_switches)} if trunk_switches else {})
     loaded = []
-    for seed in range(1, trunks + 1):
+    for seed in range(first_seed, first_seed + trunks):
         path = campaign / f"trunk-{seed}.json"
         loaded.append(json.loads(path.read_text()) if path.exists() else run_trunk(seed, campaign))
         lab.log(f"trunk {seed}: {loaded[-1]['session_id']} compaction finished {loaded[-1]['compaction_finished']}")
     # One Harness restart per set of switches: every continuation that shares them runs together.
-    for switches in sorted({tuple(v["switches"]) for v in VARIANTS}):
+    chosen = [v for v in VARIANTS if not only or v["id"] in only]
+    for switches in sorted({tuple(v["switches"]) for v in chosen}):
         lab.switch(binary, {"HARNESS_LAB": ",".join(switches)} if switches else {})
-        for variant in (v for v in VARIANTS if tuple(v["switches"]) == switches):
+        for variant in (v for v in chosen if tuple(v["switches"]) == switches):
             for trunk in loaded:
                 for replicate in range(1, replicates + 1):
                     if (campaign / f"fork-{trunk['seed']}-{variant['id']}-{replicate}.json").exists():
@@ -321,7 +327,8 @@ def summarize(campaign: Path) -> dict:
     trunks = [json.loads(p.read_text()) for p in sorted(campaign.glob("trunk-*.json"))]
     rows = [json.loads(p.read_text()) for p in sorted(campaign.glob("fork-*.json"))]
     variants = []
-    for variant in VARIANTS:
+    present = {r["variant"] for r in rows}
+    for variant in (v for v in VARIANTS if v["id"] in present):
         against = variant.get("against", "original")
         reference = [r for r in rows if r["variant"] == against]
         mine = [r for r in rows if r["variant"] == variant["id"]]
@@ -335,7 +342,13 @@ def summarize(campaign: Path) -> dict:
                  "cost_usd": round(sum(costs) / len(costs), 6) if costs else None,
                  "by_trunk": {str(t["seed"]): sum(r["success"] for r in mine if r["trunk"] == t["seed"])
                               for t in trunks}}
-        if variant["id"] != "original" and n and rn:
+        originals = [r for r in rows if r["variant"] == "original"]
+        ok, on = sum(r["success"] for r in originals), len(originals)
+        if variant["id"] != "original" and n and on:
+            entry["vs_original_pp"] = {"value": round((k / n - ok / on) * 100, 1),
+                                       "ci95": [round(x * 100, 1) for x in newcombe(k, n, ok, on)]}
+        if variant["id"] != against and n and rn:
+            # the one-variable comparison: against the variant this one changes
             entry["against"] = against
             entry["vs_reference_pp"] = {"value": round((k / n - rk / rn) * 100, 1),
                                         "ci95": [round(x * 100, 1) for x in newcombe(k, n, rk, rn)]}
@@ -353,11 +366,14 @@ def summarize(campaign: Path) -> dict:
         "kind": "execution_forking",
         "generated_at": lab.now(),
         "model": f"{MODEL['provider']}/{MODEL['model']}",
-        "task": {"name": "ledger_across_compaction", "batches_before_compaction": BATCHES,
-                 "checks": ["stored_exact", "numbering", "ref_line", "total"],
-                 "description": "A charter turn sets house rules (key numbering, exact value format, a reference "
-                                "line closing every reply); receipt batches are recorded in state; /compact runs; "
-                                "each continuation records one more receipt and answers the total."},
+        "task": {"name": "ledger_hidden_rules_across_compaction", "batches_before_compaction": BATCHES,
+                 "checks": ["converted", "approval", "stored_exact", "ref_line", "total"],
+                 "description": "A charter turn sets four house rules: key numbering and exact value format, euro "
+                                "conversion at 1.10, an approval flag on office expenses of 50 USD or more, a "
+                                "reference line closing every reply. The trunk's receipts are USD travel and food, "
+                                "so the euro and approval rules never apply before /compact; the continuation "
+                                "records a euro office receipt above 50 USD and answers the total."},
+        "trunk_switches": _campaign_meta(campaign).get("trunk_switches", []),
         "trunks": [{key: t[key] for key in ("seed", "session_id", "compaction_id", "compaction_finished",
                                              "cost_usd", "wall_s")}
                    | {"boundaries": [{key: b[key] for key in ("label", "entry_id", "entries")}
@@ -368,7 +384,27 @@ def summarize(campaign: Path) -> dict:
         "campaign": {"trunks": len(trunks), "continuations": len(rows), "cost_usd": round(total, 4)},
         "shared_bank_pass": crossed_conversations(campaign.parent / (campaign.name + "-shared-bank")),
         "visible_rules_pass": visible_rules(campaign.parent / (campaign.name + "-visible-rules")),
+        "channels": _json_or_none(campaign / "probe-channels.json"),
+        "memoryless_trunks": _memoryless(campaign.parent / (campaign.name + "-memoryless")),
     }
+
+
+def _json_or_none(path: Path):
+    return json.loads(path.read_text()) if path.exists() else None
+
+
+def _campaign_meta(campaign: Path) -> dict:
+    return _json_or_none(campaign / "campaign.json") or {}
+
+
+def _memoryless(directory: Path) -> dict | None:
+    """The pass whose trunks ran with memory off from the start, so no memory
+    guidance was ever written into their transcripts."""
+    if not list(directory.glob("fork-*.json")):
+        return None
+    found = summarize(directory)
+    return {"trunk_switches": found["trunk_switches"], "trunks": found["trunks"],
+            "variants": found["variants"], "campaign": found["campaign"]}
 
 
 def visible_rules(directory: Path) -> dict | None:
@@ -392,10 +428,13 @@ def main() -> int:
     parser.add_argument("--out")
     parser.add_argument("--trunks", type=int, default=2)
     parser.add_argument("--replicates", type=int, default=3)
+    parser.add_argument("--trunk-switches", nargs="*", default=[], help="HARNESS_LAB switches the trunks run with")
+    parser.add_argument("--only", nargs="*", help="only these variants")
+    parser.add_argument("--first-seed", type=int, default=1)
     args = parser.parse_args()
     campaign = Path(args.campaign)
     if args.run:
-        run(campaign, args.trunks, args.replicates)
+        run(campaign, args.trunks, args.replicates, args.trunk_switches, args.only, args.first_seed)
     text = json.dumps(summarize(campaign), indent=2, ensure_ascii=False) + "\n"
     if args.out:
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)
