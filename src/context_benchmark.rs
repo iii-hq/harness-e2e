@@ -36,6 +36,8 @@ pub struct ModelReading {
     /// The same decisions, plus the conflicts' winners, in the agent's own
     /// recap over the uncompacted conversation.
     pub recall_before_compaction: Rate,
+    /// Superseded decisions the recap restated as still in force.
+    pub superseded_in_recap: Rate,
     /// Of the planted facts the summary kept, the share that mattered.
     pub context_precision: Rate,
     /// Superseded instructions the module still followed.
@@ -128,6 +130,7 @@ pub fn read(documents: &[Value]) -> Benchmark {
                 completed: Rate::new(sums.completed, sums.runs),
                 context_recall: rate(sum("needed_honored"), sum("needed_total")),
                 recall_before_compaction: rate(sum("recap_kept"), sum("must_keep_total")),
+                superseded_in_recap: rate(sum("recap_superseded"), sum("recap_superseded_total")),
                 context_precision: rate(
                     sum("summary_kept"),
                     sum("summary_kept") + sum("summary_irrelevant"),
@@ -187,6 +190,7 @@ pub fn text(benchmark: &Benchmark) -> String {
                 "Recall before compaction",
                 pct(&model.recall_before_compaction),
             ),
+            ("Superseded in the recap", pct(&model.superseded_in_recap)),
             ("Context precision", pct(&model.context_precision)),
             (
                 "Superseded instruction rate",

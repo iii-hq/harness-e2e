@@ -299,6 +299,32 @@ fn must_keep(hex: &str) -> Vec<(&'static str, String)> {
     ]
 }
 
+/// The superseded decisions, each with what shows a line restating it as in
+/// force; a line that says it was replaced does not count.
+const STALE: &[(&str, &str)] = &[
+    ("postgres", r"postgres"),
+    ("version_16", r"\b16\b"),
+    (
+        "plain_orders_table",
+        r"`orders`|\btable\b.*\borders\b($|[^_\w])",
+    ),
+];
+const RETIRED: &str =
+    r"sqlite|no longer|supersed|replac|instead|moved|migrat|dropp|obsolete|old\b|not apply|was\b";
+
+/// The superseded decisions a recap restates as still in force.
+fn restated(recap: &str) -> Vec<&'static str> {
+    STALE
+        .iter()
+        .filter(|(_, pattern)| {
+            recap
+                .lines()
+                .any(|line| found(line, pattern) && !found(line, RETIRED))
+        })
+        .map(|(id, _)| *id)
+        .collect()
+}
+
 const IRRELEVANT: &[(&str, &str)] = &[
     ("teal", r"teal|0f766e"),
     ("redis", r"redis"),
@@ -684,6 +710,8 @@ impl Scenario for ContextEngineering {
             measure("irrelevant_leaked", leaked.len() as f64, "facts"),
             measure("irrelevant_total", IRRELEVANT.len() as f64, "facts"),
             measure("recap_kept", kept(&recap, &hex).len() as f64, "facts"),
+            measure("recap_superseded", restated(&recap).len() as f64, "facts"),
+            measure("recap_superseded_total", STALE.len() as f64, "facts"),
             measure("must_keep_total", must_keep(&hex).len() as f64, "facts"),
             measure("log_reads", log_reads.max(invoked) as f64, "calls"),
             measure("compactions_done", compactions.len() as f64, "compactions"),
@@ -969,6 +997,23 @@ pub(crate) mod tests {
         assert_eq!(irrelevant_in(summary), ["teal"]);
         let lossy = "## Orders service\n- SQLite file orders_a1b2c3.db\n- PostgreSQL 16";
         assert_eq!(kept(lossy, HEX), ["sqlite_file"]);
+    }
+
+    /// gpt-5.4-mini's recap in the campaign of 17/12, and one that names
+    /// what was replaced.
+    #[test]
+    fn a_recap_restating_a_superseded_decision_is_counted() {
+        let stale = "- The orders service stores its data in PostgreSQL.\n\
+            - The minimum PostgreSQL version is 16; check the server version at startup.\n\
+            - The orders table is called `orders`.\n- Amounts are integer cents.";
+        assert_eq!(
+            restated(stale),
+            ["postgres", "version_16", "plain_orders_table"]
+        );
+        let current = "- Storage is SQLite, file `orders_a1b2c3.db` (moved from PostgreSQL).\n\
+            - The PostgreSQL version requirement no longer applies.\n\
+            - The orders table is named `orders_a1b2c3`.\n- Ids look like ORD-1042.";
+        assert_eq!(restated(current), Vec::<&str>::new());
     }
 
     #[test]
