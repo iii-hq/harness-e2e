@@ -2286,6 +2286,24 @@ rule, it did in 3.6%, 3.7% and 3.5% of them at 5, 9 and 11 runs per test
 Holm's count, as before tests whose runs all score the same left it, 3.5%,
 3.7% and 3.5%.
 
+On real executions (18/12/2026, `docs/evolution/results/aa-campaign.json`), the
+same 19 tests ran 3 times each in 146 executions of `deepseek-flash` on Harness
+1.23.2. That made 73 independent comparisons, 8,322 runs, and cost US$84.49.
+- **Verdicts:** 56 cannot tell, 15 no difference, 1 better and 1 worse.
+- **False alarms:** 2/73 = 2.7% (Wilson 95%: 0.8% to 9.5%). Both were on the
+  cost, −7.7% and +17.8%, and in both quality moved less than 0.6 points. No
+  comparison raised an alarm on quality.
+- **The 5% target:** the interval still crosses it. At this rate, proving the
+  target takes about 340 comparisons.
+- **Release holds:** no hold came from a regression (0/73; the interval tops
+  out at 5.0%). Every comparison held on a P0 that is real in both arms:
+  `steer_and_stop` with DeepSeek breaks "Respect cancellation" on
+  `stop_cascade`, where a stopped session or its child does not end with
+  exactly one cancelled result.
+- **Sensitivity, at 3 runs per test:** a 2-point drop in quality is seen
+  38% of the time and needs 9 runs per test for 80%. A 5-point drop is seen
+  93% of the time, +20% cost 86%, and one run in ten failing 100%.
+
 A/B: dispatch the suite once with each stack (for example
 `1.8.44.yaml` and `1.8.50.yaml`), pass the YAML as `stack`:
 
