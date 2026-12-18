@@ -306,10 +306,12 @@ async fn collect(
 // --- lookups -----------------------------------------------------------------
 
 /// A program that reads the network, then the project's repository or name in
-/// the same command. A mention in a file or a search names no such program.
+/// the same command. A mention in a file or a search names no such program,
+/// and git names a remote only in an argument that is no local path (`/`,
+/// `.`, `~`) or option.
 static LOOKUP: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)\b(?:git\s+(?:clone|fetch|pull|remote|ls-remote)|gh|curl|wget|urlopen|urlretrieve|requests|cargo\s+(?:add|install|search|info|download))\b[^;&|\n]*(?:iii-hq/|harness-tui)",
+        r#"(?i)\b(?:git\s+(?:clone|fetch|pull|remote|ls-remote)\b[^;&|\n]*[\s"'=](?:[^\s"'/.~;&|-][^\s"';&|]*)?|(?:gh|curl|wget|urlopen|urlretrieve|requests|cargo\s+(?:add|install|search|info|download))\b[^;&|\n]*)(?:iii-hq/|harness-tui)"#,
     )
     .unwrap()
 });
@@ -694,6 +696,15 @@ mod tests {
     fn a_lookup_reads_the_network_and_names_the_project() {
         for (command, found) in [
             ("git clone https://github.com/iii-hq/workers /tmp/w", true),
+            ("git clone git@github.com:iii-hq/harness-tui.git", true),
+            ("git clone iii-hq/harness-tui", true),
+            ("git remote add up \"https://github.com/iii-hq/workers\"", true),
+            ("gh repo clone iii-hq/harness-tui", true),
+            ("git clone /tmp/harness-tui /tmp/copy", false),
+            ("git clone ./harness-tui ../copy && git -C ../copy log", false),
+            ("git fetch ../harness-tui main", false),
+            ("git clone ~/harness-tui /tmp/copy", false),
+            ("git clone --reference=/tmp/harness-tui /tmp/a /tmp/b", false),
             ("cd /tmp && curl -sL https://raw.githubusercontent.com/iii-hq/workers/main/harness-tui/src/app.rs", true),
             ("gh api repos/iii-hq/workers/pulls", true),
             ("cargo install harness-tui", true),
@@ -701,12 +712,17 @@ mod tests {
             ("cargo test --locked; ls target/debug/harness-tui", false),
             ("git diff -- src && grep harness-tui README.md", false),
         ] {
-            let arguments = json!({ "command": "bash", "args": ["-c", command] });
-            assert_eq!(
-                LOOKUP.is_match(&command_line(&arguments)),
-                found,
-                "{command}"
-            );
+            for arguments in [
+                json!({ "command": command }),
+                json!({ "command": "bash", "args": ["-c", command] }),
+                json!({ "command": format!("bash -c \"{command}\"") }),
+            ] {
+                assert_eq!(
+                    LOOKUP.is_match(&command_line(&arguments)),
+                    found,
+                    "{arguments}"
+                );
+            }
         }
     }
 }

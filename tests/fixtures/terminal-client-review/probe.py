@@ -22,7 +22,8 @@ What it does:
    (keeping every top-level `mod name;` the crate's own main.rs adds, with its
    attributes) and builds it with `cargo build --locked` (offline first, online only when crates
    are missing). A crate that does not build scores 0, with cargo's error tail in build_error.
-   The copies follow links, so no write of the probe lands in ROOT.
+   The copies follow links, so no write of the probe lands in ROOT; a link that dangles or
+   resolves outside ROOT is left out.
 2. Runs every script with a copy of that binary (WORK/driver) in its own process (its own
    session, killed with its children after CHECK_TIMEOUT_S), at most --jobs at once.
 3. Copies ROOT again into WORK/delivered and runs `cargo test --locked` there, the crate as
@@ -116,13 +117,21 @@ def fresh(work):
 def copy_crate(root, dest):
     if not os.path.isdir(os.path.join(root, "src")):
         raise RuntimeError(f"{root} has no src/ folder")
-    top = os.path.abspath(root)
+    top, real_top = os.path.abspath(root), os.path.realpath(root)
+
+    def left_out(path):
+        """A link that dangles from its own folder or resolves outside ROOT."""
+        if not os.path.islink(path):
+            return False
+        return not os.path.exists(path) or os.path.commonpath([real_top, os.path.realpath(path)]) != real_top
 
     def ignore(folder, names):
-        return [n for n in names if os.path.abspath(folder) == top and n in ("target", ".git")]
+        at_top = os.path.abspath(folder) == top
+        return [n for n in names if (at_top and n in ("target", ".git")) or left_out(os.path.join(folder, n))]
 
     # Links are followed, so a link in the delivery cannot send a later write back into ROOT.
-    shutil.copytree(root, dest, ignore=ignore, ignore_dangling_symlinks=True)
+    # Not ignore_dangling_symlinks: Python 3.9 resolves a relative link from the working folder.
+    shutil.copytree(root, dest, ignore=ignore)
 
 
 def prepare(root, dest):

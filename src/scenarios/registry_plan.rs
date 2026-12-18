@@ -412,11 +412,16 @@ fn test_expectations(document: &Document) -> Outcome {
                     without.push(line.original.clone());
                 }
             } else if is_list_item(&line.normalized) {
-                let states_result = EXPECTATION_TERMS
-                    .iter()
-                    .any(|term| line.normalized.contains(term));
                 // A bare command runs a suite; one that states a result is a test.
-                if is_command(&line.normalized) && !states_result {
+                // Its own text states nothing: `... --output=test-results` holds "result".
+                let command = is_command(&line.normalized);
+                let prose = if command {
+                    outside_code(&line.original)
+                } else {
+                    line.normalized.clone()
+                };
+                let states_result = EXPECTATION_TERMS.iter().any(|term| prose.contains(term));
+                if command && !states_result {
                     continue;
                 }
                 items += 1;
@@ -462,6 +467,15 @@ fn is_command(item: &str) -> bool {
         })
         .trim_start();
     COMMANDS.iter().any(|command| text.starts_with(command))
+}
+
+/// The item's text outside its code spans, normalized. A command written
+/// without backticks is all command: nothing of it is left.
+fn outside_code(item: &str) -> String {
+    if !item.contains('`') {
+        return String::new();
+    }
+    normalize(&item.split('`').step_by(2).collect::<Vec<_>>().join(" "))
 }
 
 /// The plan is a Markdown document: a heading with content under it. The
@@ -839,6 +853,15 @@ mod tests {
         assert_eq!(expectations(&named).1, 0, "{}", expectations(&named).2);
         let request = "## Tests\n\n- `curl /w/demo/compare/1.0.0...1.1.0` should return 200 with added entries.\n- `pnpm lint`\n";
         assert_eq!(expectations(request).1, 1, "{}", expectations(request).2);
+        // A command's own text states no result, in backticks or not.
+        for suite in [
+            "- `pnpm exec playwright test --output=test-results`\n",
+            "- pnpm exec playwright test --output=test-results\n",
+        ] {
+            let plan = format!("## Tests\n\n- compare versions\n{suite}");
+            let (_, passed, reason) = expectations(&plan);
+            assert!(passed == 0 && reason.starts_with("0 of 1 "), "{reason}");
+        }
         let names = "## Tests\n\n- 1.0.0 to 1.1.0 returns only additive changes.\n- Object-key order.\n- compare versions\n";
         assert_eq!(expectations(names).1, 0, "{}", expectations(names).2);
     }
