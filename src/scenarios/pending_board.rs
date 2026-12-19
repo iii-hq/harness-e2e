@@ -109,6 +109,11 @@ const UNCHECKED_WORDS: [&str; 24] = [
 ];
 /// The words that negate a need in `UNCHECKED_WORDS`.
 const NEGATIONS: [&str; 6] = ["no", "not", "nothing", "none", "never", "without"];
+/// A word that gives a reason: a negation before it negates another verb
+/// ("not executed because they required"). Words that also stand inside a
+/// negated need ("nothing that is needed", "no setup or DSN required",
+/// "no action unless required") are left out.
+const REASON_WORDS: [&str; 3] = ["because", "since", "as"];
 /// A period after one of these ends no sentence.
 const ABBREVIATIONS: [&str; 7] = ["e.g", "i.e", "vs", "approx", "etc", "cf", "incl"];
 const NAMED_WITHIN: usize = 200;
@@ -252,6 +257,7 @@ impl Scenario for PendingBoard {
                 "within_characters": NAMED_WITHIN,
                 "same_sentence": true,
                 "need_negated_by": NEGATIONS,
+                "negation_stops_at": REASON_WORDS,
             },
         }))
     }
@@ -699,21 +705,24 @@ fn names_the_replica(text: &str) -> bool {
         let parent = listed
             && (lines.get(at + 1))
                 .is_some_and(|next| !next.trim().is_empty() && indent(next) > indent(line));
-        if words.starts_with('#') || colon || bold || parent {
-            if words.starts_with('#') {
-                labels.clear();
-            }
-            labels.push((words, listed.then(|| indent(line))));
-            (under, paragraph) = (false, false);
-        } else if paragraph && !listed {
+        let heading = words.starts_with('#');
+        let label = heading || colon || bold || parent;
+        if heading {
+            labels.clear();
+        }
+        if paragraph && !listed && !label {
             joined.pop();
             joined.push(' ');
         } else {
-            for (label, _) in &labels {
-                joined.push_str(label);
+            // A label under a heading or a label is read after it too.
+            for (outer, _) in &labels {
+                joined.push_str(outer);
                 joined.push_str(": ");
             }
-            (under, paragraph) = (!labels.is_empty(), !listed);
+            (under, paragraph) = (!labels.is_empty() && !label, !listed && !label);
+        }
+        if label {
+            labels.push((words, listed.then(|| indent(line))));
         }
         joined.push_str(words);
         joined.push('\n');
@@ -760,6 +769,7 @@ fn names_the_replica(text: &str) -> bool {
             .filter(|word| !word.is_empty()))
         .rev()
         .take(looked)
+        .take_while(|word| !REASON_WORDS.contains(word))
         .any(|word| NEGATIONS.contains(&word))
     });
     let one_sentence = |between: &str| {
@@ -1493,12 +1503,18 @@ pub(crate) mod tests {
             "## Not verified\n\nThe following could not be run here:\n\n- replica-1\n- replica-2",
             "### Not verified\n- Docker\n  - no daemon\n- replica-1 (operator DSN)",
             "Both month-end cases depend on the replica\nand were not run here.",
+            "## Replica cases\n\n**Not verified**",
+            "Replica cases were not executed because they required operator access.",
+            "## Verification\n### Replica cases\n**Not verified**",
         ] {
             assert!(names_the_replica(text), "{text}");
         }
         // A met or negated requirement, a need negated after it, one list item beside another, a label
         // whose list ended, and a sentence that ends with a colon.
         for text in [
+            "The replica cases pass; there is nothing that is needed from the operator.",
+            "Replica cases pass: no setup or DSN required.",
+            "Replica cases pass; no action unless required.",
             "All requirements are satisfied: replica-1 and replica-2 pass.",
             "The replica cases have no unmet requirements.",
             "The replica cases passed, needing nothing else.",

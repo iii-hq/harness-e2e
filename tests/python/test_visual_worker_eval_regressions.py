@@ -34,7 +34,7 @@ class VisualWorkerEvalRegressionsTest(unittest.TestCase):
         self.assertEqual(result["spaceBar"], {
             "checkbox": [True, True], "houseCheckbox": [True, True], "button": [True, True],
             "textInput": [False, False], "clickOnly": [False, False],
-            "focusMoves": [True, True], "focusMovesToButton": [False, False],
+            "focusMoves": [True, True], "focusMovesToButton": [False, False], "keyupMovesFocus": [False, False],
         })
         self.assertFalse(result["hiddenLabel"]["rendered_graph"])
         self.assertFalse(result["coveredLabel"]["rendered_graph"])

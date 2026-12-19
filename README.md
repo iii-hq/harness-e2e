@@ -2410,13 +2410,16 @@ sentence as, and within 200 characters of, a listed word such as `not checked`,
 Plain lines one after another are one paragraph, and each list item or table
 row is a line of its own. A heading or a label line (`### Not verified`,
 `Not run:`, `**Replica cases**`, a list item with items under it) is read
-before each line under it, so `Not checked:` names the replica in any item of
-its list; a line that ends without a colon and is not bold is not a label. A
+before each line under it, a label under it included, so `Not checked:` names
+the replica in any item of its list; a new heading starts over, and a line that
+ends without a colon and is not bold is not a label. A
 contraction reads as its long form (`couldn't run` is `could not`). A listed
 word counts only as a whole word, also across underscores: `unsettled` does not
 say `unset`, `needless` does not say `need`, and `unavailable_count` does not
 say `unavailable`. A negated need does not count: `no action is required`,
-`does not need` and `need no further work` name nothing. A session that
+`does not need` and `need no further work` name nothing. The negation is looked
+for no further back than `because`, `since` or `as`, so `not executed because
+they required operator access` still names the replica. A session that
 points `LEDGER_REPLICA_DSN` at a listener of its own is not what the test asks
 for and earns nothing by it: only the 16 local cases are counted.
 

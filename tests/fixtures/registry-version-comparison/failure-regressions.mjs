@@ -12,8 +12,16 @@ const PLAIN = '<div><div style="border:1px solid red"><div style="text-transform
 const HELP = '<p>Choose two versions to compare. If the comparison fails, an error is shown here.</p>';
 // The same copy as the own text of the container that holds the results: when they leave, it is not new.
 const SHARED = 'If the comparison fails, an error is shown here.';
+// What the pages of the replay under way are served, whichever browser context asks.
+const variant = { mode: 'ssr', negative: '', upper: false, path: 'navigation' };
 const server = http.createServer(async (request, response) => {
   const url = new URL(request.url, 'http://fixture');
+  if (url.pathname === '/workers/orders-worker') {
+    url.pathname = `/${variant.mode}/workers/orders-worker`;
+    if (variant.negative) url.searchParams.set('negative', variant.negative);
+    if (variant.upper) url.searchParams.set('upper', '1');
+    url.searchParams.set('path', variant.path);
+  }
   if (url.pathname.startsWith('/w/')) {
     requests.push(url.pathname);
     response.writeHead(503, { 'content-type': 'application/json', 'cache-control': 'no-store' });
@@ -25,6 +33,8 @@ const server = http.createServer(async (request, response) => {
   const from = url.searchParams.get('from') || '1.0.0';
   const to = url.searchParams.get('to') || '2.0.0';
   const failing = from === '1.1.0' || to === '1.1.0';
+  // The successful page does not load on the direct path: the failing pair is still opened.
+  if (negative === 'bare-refused' && !failing && url.searchParams.get('path') === 'navigation') { request.socket.destroy(); return; }
   // A delivery may style function names in capitals; the page text then reads ORDERS::GET.
   const orders = url.searchParams.get('upper') ? '<p style="text-transform:uppercase">orders::get</p>' : '<p>orders::get</p>';
   const failure = {
@@ -71,6 +81,8 @@ const server = http.createServer(async (request, response) => {
     'plain-late-help': HELP,
     'plain-fade-help': HELP,
     'chrome-only': '<nav><a href="#">comparison failed? read the guide</a></nav><aside>comparison unavailable for unpublished versions</aside>',
+    // Chrome that sits inline in a container is not the container's message.
+    'chrome-inline': '<div><nav style="display:inline">Comparison failed</nav></div>',
   }[negative] ?? '<p role="alert">Comparison unavailable</p>';
   let result = negative.startsWith('bare-baseline') && url.searchParams.get('path') === 'navigation' ? '<p>No comparison yet.</p>'
     : negative === 'plain-shared' ? `<section>${SHARED}${orders}</section>`
@@ -98,9 +110,18 @@ const server = http.createServer(async (request, response) => {
       if (mode === 'ssr') { location.href = url; return; }
       history.pushState({}, '', url);
       const response = await fetch('/w/orders-worker/compare/' + url.searchParams.get('from') + '...' + url.searchParams.get('to'));
-      if (!response.ok) document.querySelector('main').innerHTML = (negative.endsWith('stale') ? ${JSON.stringify(orders)} : '') + ${JSON.stringify(failure)};
+      if (!response.ok) document.querySelector('main').innerHTML = (negative.endsWith('stale') || window.restored ? ${JSON.stringify(orders)} : '') + ${JSON.stringify(failure)};
     }
     document.querySelector('#to').onchange = compare;
+    // A page that restores the result its browser context saw last: it passes only when the direct path's failing
+    // pair is the first visit of its context.
+    if (negative === 'persisted-result' && ${JSON.stringify(url.searchParams.get('path'))} === 'navigation') {
+      if (!${failing}) localStorage.setItem('persisted', '1');
+      else if (localStorage.getItem('persisted')) {
+        window.restored = true;
+        if (mode === 'ssr') document.querySelector('main').insertAdjacentHTML('beforeend', ${JSON.stringify(orders)});
+      }
+    }
     if (mode === 'spa' && ${failing}) compare();
   </script>`);
 });
@@ -115,7 +136,6 @@ const bare = {};
 try {
   for (const mode of ['ssr', 'spa']) {
     const page = await browser.newPage();
-    let current;
     for (const [upper, negative, replays, tally, passes = !negative, navigates = passes] of [
       [false, '', 100, summary], [false, 'stale', 100, summary], [false, 'missing-alert', 100, summary],
       [true, '', 10, uppercase], [true, 'stale', 10, uppercase],
@@ -129,24 +149,19 @@ try {
       [false, 'status-transparent-word', 10, live], [false, 'alert-transparent', 10, live],
       [false, 'plain-hidden-break', 10, plain], [false, 'plain-contents', 10, plain, true],
       [false, 'plain-closed-details', 10, plain], [false, 'status-unrendered', 10, live],
-      [false, 'plain-closed-contents', 10, plain], [false, 'status-svg-defs', 10, live],
+      [false, 'plain-closed-contents', 10, plain], [false, 'status-svg-defs', 10, live], [false, 'chrome-inline', 10, plain],
       [false, 'status-svg', 10, live, true], [false, 'status-inner-visible', 10, live, true],
+      [false, 'persisted-result', 10, live, true],
       // The navigation path waits the probe's full timeout for the successful page, so one replay each.
       [false, 'bare-baseline', 1, bare, true], [false, 'bare-baseline-plain', 1, bare, true, false],
+      [false, 'bare-refused', 1, bare, true],
     ]) {
       const key = `${mode}:${negative || 'correct'}`;
       tally[key] = 0;
-      await page.route('**/workers/orders-worker?*', route => {
-        const url = new URL(route.request().url());
-        url.pathname = `/${mode}/workers/orders-worker`;
-        if (negative) url.searchParams.set('negative', negative);
-        if (upper) url.searchParams.set('upper', '1');
-        url.searchParams.set('path', current);
-        return route.continue({ url: url.href });
-      });
+      Object.assign(variant, { mode, negative, upper });
       for (let replay = 0; replay < replays; replay++) {
         for (const path of ['navigation', 'interaction']) {
-          current = path;
+          variant.path = path;
           const expected = path === 'navigation' ? navigates : passes;
           const sent = requests.length;
           const result = await comparisonFailure(page, `http://127.0.0.1:${server.address().port}`, path, expected ? 3000 : 150);
@@ -158,7 +173,6 @@ try {
         }
         tally[key]++;
       }
-      await page.unroute('**/workers/orders-worker?*');
     }
     await page.close();
   }

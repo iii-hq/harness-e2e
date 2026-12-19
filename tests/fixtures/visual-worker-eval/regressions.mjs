@@ -49,6 +49,8 @@ try {
     // keydown moves focus: keyup lands on the new focus, and neither button is clicked.
     focusMoves: `<span id="c" tabindex="0" role="checkbox" onkeydown="document.getElementById('d').focus()"></span><span id="d" tabindex="0" onkeyup="if(event.key===' ')window.hit=1"></span>`,
     focusMovesToButton: `<button id="c" onkeydown="if(event.key===' ')document.getElementById('d').focus()" onclick="window.hit=1">a</button><button id="d" onclick="window.hit=1">b</button>`,
+    // keyup moves focus: the control it left is not clicked.
+    keyupMovesFocus: `<input id="c" type="checkbox" onkeyup="document.getElementById('d').focus()" onchange="window.hit=1"><button id="d">b</button>`,
   })) {
     const hit = async press => {
       await page.setContent(control)

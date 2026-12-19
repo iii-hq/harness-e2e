@@ -1291,10 +1291,10 @@ return false;
 
 /// What a space bar does to the focused control: keydown to it, keyup to
 /// whatever has focus then, and the click a native button, checkbox or radio
-/// gets when focus stayed on it and neither event was cancelled.
+/// gets when focus is on it after both and neither was cancelled.
 const SPACE_KEY: &str = r#"const e=document.activeElement,init={key:' ',code:'Space',keyCode:32,which:32,bubbles:true,cancelable:true};
 const down=e.dispatchEvent(new KeyboardEvent('keydown',init)),t=document.activeElement,up=t.dispatchEvent(new KeyboardEvent('keyup',init));
-if(t===e&&(e instanceof HTMLButtonElement||(e instanceof HTMLInputElement&&['checkbox','radio','button','submit','reset','image'].includes(e.type)))&&down&&up)e.click();
+if(t===e&&document.activeElement===e&&(e instanceof HTMLButtonElement||(e instanceof HTMLInputElement&&['checkbox','radio','button','submit','reset','image'].includes(e.type)))&&down&&up)e.click();
 return {active_tag:e.tagName.toLowerCase(),keyup_tag:t.tagName.toLowerCase(),cancelled:!(down&&up)};"#;
 
 fn keyboard_and_theme_passed(keyboard: &Value, appearance: &Value) -> bool {

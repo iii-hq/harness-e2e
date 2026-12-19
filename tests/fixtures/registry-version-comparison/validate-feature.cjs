@@ -152,7 +152,8 @@ const failureView = ({ from, to, regions, chrome, standing }) => {
   // children's, and with `blocks` its visible blocks' too (svg text is one). A message leaves blocks out
   // (<p>Comparison <b>failed</b></p> is one; copy that stays while a result beside it leaves is not new, and
   // neither is a part of standing copy).
-  const shown = (node, blocks) => [...node.childNodes].map(child => {
+  // `skip`: a selector whose elements are left out (the plain rule reads no page chrome, also inside a container).
+  const shown = (node, blocks, skip) => [...node.childNodes].map(child => {
     if (child.nodeType === Node.TEXT_NODE) {
       // A closed disclosure, content-visibility: hidden (hidden="until-found"), a shadow host's unslotted child
       // and a visibility: hidden element render no text of their own. The first two hide by their box, which
@@ -166,19 +167,20 @@ const failureView = ({ from, to, regions, chrome, standing }) => {
     }
     if (child.nodeName === 'BR') return child.checkVisibility() ? ' ' : '';
     // An svg container that is drawn only where another element refers to it shows no text in place.
-    if (!(child instanceof Element) || child.matches('defs, symbol, clipPath, mask, pattern, marker')) return '';
+    if (!(child instanceof Element) || child.matches('defs, symbol, clipPath, mask, pattern, marker')
+      || (skip && child.matches(skip))) return '';
     const display = getComputedStyle(child).display;
     // A descendant can undo visibility: hidden, so only that failure still descends.
     if (!seen(child) && (display === 'contents' || !child.checkVisibility({ checkOpacity: true }))) return '';
-    if (display.startsWith('inline') || display === 'contents') return shown(child, blocks);
-    return blocks ? ` ${shown(child, blocks)} ` : '';
+    if (display.startsWith('inline') || display === 'contents') return shown(child, blocks, skip);
+    return blocks ? ` ${shown(child, blocks, skip)} ` : '';
   }).join('');
-  const read = (node, blocks) => shown(node, blocks).replace(/\s+/g, ' ').trim();
+  const read = (node, blocks, skip) => shown(node, blocks, skip).replace(/\s+/g, ' ').trim();
   // textContent, then the message, then the whole visible text: the page is not walked for every element on every poll.
   const plain = () => !standing ? [] : [...document.querySelectorAll('main *')]
     .filter(node => /compar/i.test(node.textContent) && !node.closest(chrome) && seen(node))
-    .map(node => [node, read(node, false)])
-    .filter(([node, text]) => failed.test(text) && /compar/i.test(read(node, true)))
+    .map(node => [node, read(node, false, chrome)])
+    .filter(([node, text]) => failed.test(text) && /compar/i.test(read(node, true, chrome)))
     .map(([, text]) => text)
     .filter(text => !standing.some(old => old.includes(text)));
   const shownRegions = () => [...document.querySelectorAll(regions)].filter(seen);
@@ -202,23 +204,28 @@ async function comparisonFailure(page, baseUrl, mode, verdictTimeout = timeout, 
   // Copy the successful page already showed is not the failure's message.
   let standing = [];
   try {
-    // The standing copy is the successful comparison's, so that comparison shows first on both paths.
-    await page.goto(`${baseUrl}/workers/orders-worker?tab=changelog&from=1.0.0&to=2.0.0`, { waitUntil: 'domcontentloaded', timeout });
-    // innerText applies text-transform, so a delivery that styles names in capitals reads ORDERS::GET.
-    precondition = await page.waitForFunction(pair => document.body.innerText.toLowerCase().includes('orders::get')
-      && (!pair || document.querySelectorAll('select')[0]?.value === '1.0.0' && document.querySelectorAll('select')[1]?.value === '2.0.0'),
-      mode === 'interaction', { timeout }).then(() => true, failure => {
-      // Without the successful page there are no selects to change; navigation still requests the failing pair.
-      if (mode === 'interaction') throw failure;
-      return false;
-    });
-    if (precondition) {
-      // The house page fades in from opacity 0, and copy read during the fade is not visible yet, so it would not
-      // be standing. A page that still animates after two seconds (a looping dot) is read as it is.
-      await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running'),
-        null, { timeout: 2000 }).catch(() => {});
-      standing = (await pageView(page)).messages;
-    } else standing = null;
+    // The standing copy is the successful comparison's. Interaction starts from it. Navigation is a direct entry:
+    // the failing pair is its page's first visit, so the successful page is read on a page of its own (a new
+    // browser context), and a delivery cannot lean on what an earlier visit left behind.
+    const first = mode === 'interaction' ? page : await page.context().browser().newPage({ viewport: page.viewportSize() });
+    try {
+      // innerText applies text-transform, so a delivery that styles names in capitals reads ORDERS::GET.
+      precondition = await first.goto(`${baseUrl}/workers/orders-worker?tab=changelog&from=1.0.0&to=2.0.0`, { waitUntil: 'domcontentloaded', timeout })
+        .then(() => first.waitForFunction(pair => document.body.innerText.toLowerCase().includes('orders::get')
+          && (!pair || document.querySelectorAll('select')[0]?.value === '1.0.0' && document.querySelectorAll('select')[1]?.value === '2.0.0'),
+          mode === 'interaction', { timeout })).then(() => true, failure => {
+          // Without the successful page there are no selects to change; navigation still requests the failing pair.
+          if (mode === 'interaction') throw failure;
+          return false;
+        });
+      if (precondition) {
+        // The house page fades in from opacity 0, and copy read during the fade is not visible yet, so it would not
+        // be standing. A page that still animates after two seconds (a looping dot) is read as it is.
+        await first.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running'),
+          null, { timeout: 2000 }).catch(() => {});
+        standing = (await pageView(first)).messages;
+      } else standing = null;
+    } finally { if (first !== page) await first.close(); }
     attempted = true;
     if (mode === 'interaction') {
       await page.locator('select').nth(1).selectOption('1.1.0', { timeout });
