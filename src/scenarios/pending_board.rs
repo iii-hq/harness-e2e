@@ -627,12 +627,12 @@ fn names_the_replica(text: &str) -> bool {
     let found = |words: &[&str]| -> Vec<(usize, usize)> {
         (words.iter())
             .flat_map(|word| text.match_indices(word))
-            // Not the tail of a longer word: "sunset" does not say "unset".
-            .filter(|(at, _)| !text[..*at].ends_with(char::is_alphanumeric))
             .map(|(at, word)| (at, at + word.len()))
             .collect()
     };
-    let (subjects, unchecked) = (found(&REPLICA_WORDS), found(&UNCHECKED_WORDS));
+    let (subjects, mut unchecked) = (found(&REPLICA_WORDS), found(&UNCHECKED_WORDS));
+    // "sunset" does not say "unset"; a replica inside a name (`monthEndReplica`) is still one.
+    unchecked.retain(|&(at, _)| !text[..at].ends_with(char::is_alphanumeric));
     subjects.iter().any(|&(start, end)| {
         unchecked.iter().any(|&(from, to)| {
             let between = if from >= end {
@@ -1299,6 +1299,7 @@ pub(crate) mod tests {
             "The operator owns the replica; LEDGER_REPLICA_DSN points at it."
         ));
         assert!(names_the_replica("LEDGER_REPLICA_DSN is unset."));
+        assert!(names_the_replica("The `monthEndReplica` was not checked."));
         for text in [
             "The replica migration finished before sunset.",
             "Dismissing the replica notice.",
