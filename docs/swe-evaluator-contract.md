@@ -115,9 +115,10 @@ need attempt-scoped HTTP 503 receipts. Missing receipts, restart or cleanup fail
 leave this observation unavailable; a proven request followed by incorrect UI is
 a measured failure. Other independent observations remain available. Faults are
 always cleared; seeded versions are not renamed to induce a failure. The probe's
-browser opens the app on `localhost`, not `127.0.0.1`: the fixture's Next dev server
-refuses its HMR socket to a `127.0.0.1` origin, and a page opened there never hydrates,
-so client-side version changes never ran. Subjects are given the same origin: the
+browser and the runner's screenshots open the app on `localhost`, not `127.0.0.1`: the
+fixture's Next dev server refuses its HMR socket to a `127.0.0.1` origin, and a page
+opened there never hydrates, so client-side version changes never ran and a page that
+fetches its data in the browser stayed loading. Subjects are given the same origin: the
 fixture's compose sets `E2E_APP_URL` on `localhost`, and for implementation and
 verification `inputs/environment.json` gives `web_url` on `localhost` and says why,
 because verification's pinned fixture still sets `E2E_APP_URL` on `127.0.0.1`. The API

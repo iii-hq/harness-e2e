@@ -669,11 +669,13 @@ async fn capture_browser_session(
     Ok(captures)
 }
 
-/// Browser captures show the measurement runner, never the subject's.
+/// Browser captures show the measurement runner, never the subject's, on
+/// `localhost` as the probe opens it: a page opened on `127.0.0.1` never
+/// hydrates, and one that fetches its data in the browser stays loading.
 fn capture_target(directory: &std::path::Path) -> Result<String> {
     let state: Value =
         serde_json::from_slice(&std::fs::read(directory.join("measurement/state.json"))?)?;
-    Ok(format!("http://127.0.0.1:{}", state["web_port"]))
+    Ok(format!("http://localhost:{}", state["web_port"]))
 }
 async fn capture_browser_evidence(context: &E2eContext, directory: &std::path::Path) -> Result<()> {
     let state: Value = serde_json::from_slice(&std::fs::read(directory.join("state.json"))?)?;
@@ -1108,7 +1110,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             capture_target(temp.path()).unwrap(),
-            "http://127.0.0.1:2222"
+            "http://localhost:2222"
         );
     }
     #[test]

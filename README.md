@@ -1992,7 +1992,8 @@ an anonymous volume, labelled like the container, at `/var/lib/docker`;
 stops its containers. Every container a scenario starts (Registry's runner,
 Kanban's, trending topics') is that daemon's, in the group's network, so the
 application the Registry fixture publishes on `127.0.0.1` is where its
-screenshots look, and it goes with the group's container and its volume
+screenshots look (as `localhost`, where its pages hydrate), and it goes with
+the group's container and its volume
 (`docker rm -fv` for one left behind). Each group starts with no image and
 pulls what its scenarios run.
 
