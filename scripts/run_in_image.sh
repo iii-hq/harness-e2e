@@ -9,7 +9,9 @@
 # The image holds only tools (the Dockerfile beside scripts/). The scripts are
 # this checkout's: its root is mounted read-only at the same path (for a group,
 # only the parts its scripts and its case's runner read), and only the
-# target/ directory, where every phase writes, read-write. What a pinned
+# target/ directory, where every phase writes, read-write (for a group, a
+# target/ of its own: the contract, the stack's template and its case's
+# fixtures, read-only but for the Kanban checkout, and its artifacts). What a pinned
 # commit's build, the stack's runner or a group's subject writes stays below
 # target/; the scripts the host runs afterwards are out of its reach (short of
 # the root a group's user can reach, below). No container can gain privileges,
@@ -129,22 +131,65 @@ mounts=(--volume "$root:$root:ro" --volume "$root/target:$root/target")
 if [[ "$phase" == group ]]; then
   # A group's subject has a shell: it sees what the group's scripts and its
   # case's released runner read from disk, never the evaluator's source,
-  # fixtures or expected outputs (src/, the rest of tests/, docs/).
-  readable=(scripts config stacks schemas)
+  # fixtures or expected outputs (src/, the rest of tests/, docs/). Of
+  # target/, which one checkout's groups share where it runs them all (the
+  # Console's Docker executions), it sees the contract, the stack's template
+  # and its own case's fixtures, read-only, and its own artifacts: not another
+  # group's evidence, an earlier attempt or another test's fixture, and not
+  # the runner the groups after it start to rewrite it (short of the root its
+  # daemon gives it, above).
+  readable=(scripts config stacks schemas target/harness-e2e-contract target/execution-template)
+  writable=""
   # By group id, which names only a group's first case: a test fails if any
   # case below is grouped (no_case_whose_fixture_is_mounted_by_group_id_is_grouped).
+  # The target/ checkouts are the ones scripts/executor.sh routes that group to.
   case "${HARNESS_E2E_CAMPAIGN_GROUP_ID:-}" in
-    case-kanban-*) readable+=(src/scenarios/kanban/catalog.json) ;;
+    # The bootstrap installs the fixture's node_modules in its checkout, which
+    # every Kanban group of the checkout shares, writable.
+    case-kanban-*) readable+=(src/scenarios/kanban/catalog.json) writable=target/kanban-fixture ;;
     case-chess-engine-build) readable+=(tests/fixtures/chess-worker) ;;
     case-form-flow-build | case-state-machine-canvas-build) readable+=(tests/fixtures/visual-worker) ;;
     case-release-train-recovery) readable+=(fixtures/release_train_recovery) ;;
     case-cross-repo-contract-migration) readable+=(fixtures/cross_repo_contract_migration) ;;
+    case-registry-verification) readable+=(target/registry-sources/registry target/registry-verification-fixture) ;;
+    case-registry-*) readable+=(target/registry-sources/registry target/registry-sources/e2e-fixture) ;;
+    case-trending-topics-build) readable+=(target/trending-topics-fixture) ;;
   esac
-  mounts=()
-  for path in "${readable[@]}"; do
-    [[ ! -e "$root/$path" ]] || mounts+=(--volume "$root/$path:$root/$path:ro")
+  # Artifacts lose the executable bit on their way to a group job; the
+  # workers built from a commit get it back here, read-only as the group has them.
+  # Whether a path is where its name says. The host resolves what it binds
+  # and what it changes: through a link a build left below target/, that
+  # would be a directory outside the checkout.
+  in_place() { [[ -e "$1" && ! -L "$1" && "$(cd "${1%/*}" && pwd -P)/${1##*/}" == "$1" ]]; }
+  # Files only, for the same reason.
+  ! in_place "$root/target/harness-e2e-contract/workers" ||
+    find "$root/target/harness-e2e-contract/workers" -path '*/bin/*' -type f \
+      -exec chmod a+x {} + 2>/dev/null || true
+  # Whatever else a group writes below target/ goes with its container: in
+  # memory, so no more than a stray file's worth. Quoted for a comma in the path.
+  mounts=(--mount "type=tmpfs,\"dst=$root/target\",tmpfs-size=67108864")
+  for path in "${readable[@]}" ${writable:+"$writable"}; do
+    in_place "$root/$path" || continue
+    [[ "$path" == "$writable" ]] && mode="" || mode=:ro
+    mounts+=(--volume "$root/$path:$root/$path$mode")
   done
-  mounts+=(--volume "$root/target:$root/target")
+  # Its artifacts, made and bound where their name says, below target/, or
+  # the group does not start: the launcher refuses any other, and left
+  # unbound its evidence would go with the container.
+  artifacts=${HARNESS_E2E_ARTIFACTS_DIR:-$root/target/harness-e2e-shadow}
+  [[ "$artifacts" == /* ]] || artifacts=$root/$artifacts
+  artifacts=${artifacts%/}
+  own_artifacts() {
+    [[ "$artifacts" == "$root"/target/?* && "/$artifacts/" != */../* ]] || return
+    local parent=$artifacts
+    until [[ -e "$parent" ]]; do parent=${parent%/*}; done
+    in_place "$parent" && mkdir -p "$artifacts"
+  }
+  if ! own_artifacts; then
+    echo "the artifacts directory $artifacts is not a directory of its own below $root/target" >&2
+    exit 2
+  fi
+  mounts+=(--volume "$artifacts:$artifacts")
 fi
 args=(run --rm --init --cidfile "$cidfile" "${labels[@]}"
   --security-opt no-new-privileges

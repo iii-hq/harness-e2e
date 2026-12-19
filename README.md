@@ -1977,9 +1977,21 @@ aggregating them. Only `prepare resolve` and `prepare fixtures` get a
 `GITHUB_TOKEN`, and only `prepare resolve` the `FIXTURE_TOKEN` that reads the
 private fixture's head: a group's subject has a shell, and `prepare build`
 runs the commits a stack pins. `prepare` sees the checkout read-only but for
-`target/`, and `prepare` without a step runs resolve, build, materialize and
+`target/`. A `group` sees of the checkout what its scripts and its case's
+runner read and, of `target/`, the contract, the stack's template and its own
+case's fixtures read-only and its own artifacts. Where one checkout runs
+every group, as the Console's Docker executions do, a group has no other
+group's evidence, earlier attempt or other test's fixture before it, and
+does not rewrite the runner the next group starts, short of the root its own
+Docker daemon gives it (below). One fixture is an exception: the Kanban
+cases share their checkout, writable for the bootstrap's install. Whatever
+else a group writes below `target/` stays in its container's memory, 64 MiB
+at most, and goes with it. `prepare`
+without a step runs resolve, build, materialize and
 assemble, each in a container of its own. Interrupted, the wrapper stops its container; a group whose image or
-container never started still writes its `failure.json`.
+container never started still writes its `failure.json`. A group whose
+artifacts directory is not one of its own below `target/` (outside it, or
+reached through `..` or a link) does not start and writes none.
 
 No phase mounts the host's Docker socket or joins the host's network. Each
 container has a network of its own on Docker's default bridge, where a group's
