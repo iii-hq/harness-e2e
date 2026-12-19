@@ -1,0 +1,2486 @@
+{
+  "kind": "harness_lift",
+  "generated_at": "2026-12-18T05:42:05+00:00",
+  "runs_per_scenario": 2,
+  "scenarios": [
+    "persistent_state",
+    "tool_contract_recovery",
+    "shell_coder_sandbox",
+    "validation_self_repair",
+    "router_fault_contract",
+    "context_pressure"
+  ],
+  "models": [
+    "deepseek/deepseek-flash",
+    "anthropic/claude-haiku-5-5",
+    "openai/gpt-6-luna",
+    "anthropic/claude-sonnet-5-5"
+  ],
+  "versions": [
+    {
+      "id": "v1.23.2",
+      "role": "current",
+      "harness": {
+        "ref": "harness/v1.23.2",
+        "lab": true
+      }
+    },
+    {
+      "id": "main",
+      "role": "experimental",
+      "harness": {
+        "ref": "8ff639190f22002905b529700ce67a098cd4638f",
+        "fresh_config": true
+      },
+      "note": "workers main on 2026-12-17"
+    },
+    {
+      "id": "v1.10.0",
+      "role": "previous",
+      "harness": {
+        "ref": "harness/v1.10.0",
+        "fresh_config": true
+      }
+    }
+  ],
+  "versions_refused": [
+    {
+      "ref": "harness/v1.9.14",
+      "reason": "Every harness::send fails before the model runs: this engine's state worker answers RESERVED_SCOPE, `harness_idem` is private worker bookkeeping. v1.9.19 is the first Harness that reads that scope through the private API; v1.10.0 is the release a month before v1.23.2 that runs here."
+    }
+  ],
+  "profiles": {
+    "full": [],
+    "minimal": [
+      "no_memory",
+      "no_compaction",
+      "no_planning",
+      "no_subagents",
+      "no_validation",
+      "no_retries"
+    ]
+  },
+  "budgets": {
+    "default": [],
+    "low": [
+      "--thinking",
+      "low"
+    ]
+  },
+  "campaign": {
+    "runs": 288,
+    "cost_usd": 20.7516,
+    "priced_runs": 216,
+    "wall_s": 9025
+  },
+  "cells": [
+    {
+      "arm": "lift--deepseek-flash--v1.23.2--minimal--default",
+      "model": "deepseek/deepseek-flash",
+      "version": "v1.23.2",
+      "role": "current",
+      "profile": "minimal",
+      "budget": "default",
+      "summary": {
+        "runs": 12,
+        "counted": 12,
+        "excluded_causes": {},
+        "completion": {
+          "k": 6,
+          "n": 12,
+          "rate": 0.5,
+          "low": 0.2538,
+          "high": 0.7462
+        },
+        "score": 62.5,
+        "cost_usd": 0.008955,
+        "cost_per_success_usd": 0.017909,
+        "wall_s": 15.4,
+        "tokens": 21716.0
+      },
+      "by_scenario": {
+        "context_pressure": {
+          "counted": 2,
+          "completion": 0.0,
+          "score": 0.0,
+          "cost_usd": 0.035568
+        },
+        "persistent_state": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.002191
+        },
+        "router_fault_contract": {
+          "counted": 2,
+          "completion": 0.0,
+          "score": 75.0,
+          "cost_usd": 0.000372
+        },
+        "shell_coder_sandbox": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.009655
+        },
+        "tool_contract_recovery": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.002683
+        },
+        "validation_self_repair": {
+          "counted": 2,
+          "completion": 0.0,
+          "score": 0.0,
+          "cost_usd": 0.003259
+        }
+      },
+      "pareto": true
+    },
+    {
+      "arm": "lift--deepseek-flash--v1.23.2--full--default",
+      "model": "deepseek/deepseek-flash",
+      "version": "v1.23.2",
+      "role": "current",
+      "profile": "full",
+      "budget": "default",
+      "summary": {
+        "runs": 12,
+        "counted": 12,
+        "excluded_causes": {},
+        "completion": {
+          "k": 10,
+          "n": 12,
+          "rate": 0.8333,
+          "low": 0.552,
+          "high": 0.953
+        },
+        "score": 99.17,
+        "cost_usd": 0.022852,
+        "cost_per_success_usd": 0.027422,
+        "wall_s": 38.9,
+        "tokens": 65038.0
+      },
+      "by_scenario": {
+        "context_pressure": {
+          "counted": 2,
+          "completion": 0.0,
+          "score": 95.0,
+          "cost_usd": 0.114827
+        },
+        "persistent_state": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.002919
+        },
+        "router_fault_contract": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.000394
+        },
+        "shell_coder_sandbox": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.011456
+        },
+        "tool_contract_recovery": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.003743
+        },
+        "validation_self_repair": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.003772
+        }
+      },
+      "lift": {
+        "scenarios": [
+          "context_pressure",
+          "persistent_state",
+          "router_fault_contract",
+          "shell_coder_sandbox",
+          "tool_contract_recovery",
+          "validation_self_repair"
+        ],
+        "completion_pp": {
+          "value": 33.3,
+          "ci95": [
+            33.3,
+            33.3
+          ]
+        },
+        "score_points": {
+          "value": 36.7,
+          "ci95": [
+            36.7,
+            36.7
+          ]
+        },
+        "cost_relative": {
+          "value": 1.552,
+          "ci95": [
+            1.3441,
+            1.7926
+          ]
+        },
+        "cost_per_success_relative": {
+          "value": 0.5312,
+          "ci95": [
+            0.4065,
+            0.6756
+          ]
+        },
+        "wall_relative": {
+          "value": 1.5243,
+          "ci95": [
+            1.3137,
+            1.7402
+          ]
+        },
+        "against": "lift--deepseek-flash--v1.23.2--minimal--default",
+        "by_scenario_pp": {
+          "context_pressure": 0.0,
+          "persistent_state": 0.0,
+          "router_fault_contract": 100.0,
+          "shell_coder_sandbox": 0.0,
+          "tool_contract_recovery": 0.0,
+          "validation_self_repair": 100.0
+        }
+      },
+      "pareto": false
+    },
+    {
+      "arm": "lift--deepseek-flash--main--full--default",
+      "model": "deepseek/deepseek-flash",
+      "version": "main",
+      "role": "experimental",
+      "profile": "full",
+      "budget": "default",
+      "summary": {
+        "runs": 12,
+        "counted": 12,
+        "excluded_causes": {},
+        "completion": {
+          "k": 10,
+          "n": 12,
+          "rate": 0.8333,
+          "low": 0.552,
+          "high": 0.953
+        },
+        "score": 99.17,
+        "cost_usd": 0.021556,
+        "cost_per_success_usd": 0.025867,
+        "wall_s": 61.6,
+        "tokens": 61514.0
+      },
+      "by_scenario": {
+        "context_pressure": {
+          "counted": 2,
+          "completion": 0.0,
+          "score": 95.0,
+          "cost_usd": 0.106987
+        },
+        "persistent_state": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.002504
+        },
+        "router_fault_contract": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.000394
+        },
+        "shell_coder_sandbox": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.012704
+        },
+        "tool_contract_recovery": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.002677
+        },
+        "validation_self_repair": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.004068
+        }
+      },
+      "lift": {
+        "scenarios": [
+          "context_pressure",
+          "persistent_state",
+          "router_fault_contract",
+          "shell_coder_sandbox",
+          "tool_contract_recovery",
+          "validation_self_repair"
+        ],
+        "completion_pp": {
+          "value": 33.3,
+          "ci95": [
+            33.3,
+            33.3
+          ]
+        },
+        "score_points": {
+          "value": 36.7,
+          "ci95": [
+            36.7,
+            36.7
+          ]
+        },
+        "cost_relative": {
+          "value": 1.4072,
+          "ci95": [
+            1.0808,
+            1.7813
+          ]
+        },
+        "cost_per_success_relative": {
+          "value": 0.4443,
+          "ci95": [
+            0.2485,
+            0.6688
+          ]
+        },
+        "wall_relative": {
+          "value": 2.9926,
+          "ci95": [
+            1.2276,
+            4.8626
+          ]
+        },
+        "against": "lift--deepseek-flash--v1.23.2--minimal--default",
+        "by_scenario_pp": {
+          "context_pressure": 0.0,
+          "persistent_state": 0.0,
+          "router_fault_contract": 100.0,
+          "shell_coder_sandbox": 0.0,
+          "tool_contract_recovery": 0.0,
+          "validation_self_repair": 100.0
+        }
+      },
+      "pareto": false
+    },
+    {
+      "arm": "lift--deepseek-flash--v1.10.0--full--default",
+      "model": "deepseek/deepseek-flash",
+      "version": "v1.10.0",
+      "role": "previous",
+      "profile": "full",
+      "budget": "default",
+      "summary": {
+        "runs": 12,
+        "counted": 12,
+        "excluded_causes": {},
+        "completion": {
+          "k": 11,
+          "n": 12,
+          "rate": 0.9167,
+          "low": 0.6461,
+          "high": 0.9851
+        },
+        "score": 97.92,
+        "cost_usd": 0.017859,
+        "cost_per_success_usd": 0.019483,
+        "wall_s": 32.4,
+        "tokens": 41537.0
+      },
+      "by_scenario": {
+        "context_pressure": {
+          "counted": 2,
+          "completion": 0.5,
+          "score": 87.5,
+          "cost_usd": 0.085059
+        },
+        "persistent_state": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.002865
+        },
+        "router_fault_contract": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.000387
+        },
+        "shell_coder_sandbox": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.011875
+        },
+        "tool_contract_recovery": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.002807
+        },
+        "validation_self_repair": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.004163
+        }
+      },
+      "lift": {
+        "scenarios": [
+          "context_pressure",
+          "persistent_state",
+          "router_fault_contract",
+          "shell_coder_sandbox",
+          "tool_contract_recovery",
+          "validation_self_repair"
+        ],
+        "completion_pp": {
+          "value": 41.7,
+          "ci95": [
+            33.3,
+            50.0
+          ]
+        },
+        "score_points": {
+          "value": 35.4,
+          "ci95": [
+            33.3,
+            37.5
+          ]
+        },
+        "cost_relative": {
+          "value": 0.9944,
+          "ci95": [
+            0.373,
+            1.7023
+          ]
+        },
+        "cost_per_success_relative": {
+          "value": 0.0879,
+          "ci95": [
+            -0.1762,
+            0.3512
+          ]
+        },
+        "wall_relative": {
+          "value": 1.1,
+          "ci95": [
+            0.8884,
+            1.3249
+          ]
+        },
+        "against": "lift--deepseek-flash--v1.23.2--minimal--default",
+        "by_scenario_pp": {
+          "context_pressure": 50.0,
+          "persistent_state": 0.0,
+          "router_fault_contract": 100.0,
+          "shell_coder_sandbox": 0.0,
+          "tool_contract_recovery": 0.0,
+          "validation_self_repair": 100.0
+        }
+      },
+      "pareto": true
+    },
+    {
+      "arm": "lift--deepseek-flash--v1.23.2--minimal--low",
+      "model": "deepseek/deepseek-flash",
+      "version": "v1.23.2",
+      "role": "current",
+      "profile": "minimal",
+      "budget": "low",
+      "summary": {
+        "runs": 12,
+        "counted": 12,
+        "excluded_causes": {},
+        "completion": {
+          "k": 6,
+          "n": 12,
+          "rate": 0.5,
+          "low": 0.2538,
+          "high": 0.7462
+        },
+        "score": 62.5,
+        "cost_usd": 0.009159,
+        "cost_per_success_usd": 0.018318,
+        "wall_s": 15.2,
+        "tokens": 22402.0
+      },
+      "by_scenario": {
+        "context_pressure": {
+          "counted": 2,
+          "completion": 0.0,
+          "score": 0.0,
+          "cost_usd": 0.035836
+        },
+        "persistent_state": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.00194
+        },
+        "router_fault_contract": {
+          "counted": 2,
+          "completion": 0.0,
+          "score": 75.0,
+          "cost_usd": 0.000372
+        },
+        "shell_coder_sandbox": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.010698
+        },
+        "tool_contract_recovery": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.00288
+        },
+        "validation_self_repair": {
+          "counted": 2,
+          "completion": 0.0,
+          "score": 0.0,
+          "cost_usd": 0.003229
+        }
+      },
+      "pareto": true
+    },
+    {
+      "arm": "lift--deepseek-flash--v1.23.2--full--low",
+      "model": "deepseek/deepseek-flash",
+      "version": "v1.23.2",
+      "role": "current",
+      "profile": "full",
+      "budget": "low",
+      "summary": {
+        "runs": 12,
+        "counted": 12,
+        "excluded_causes": {},
+        "completion": {
+          "k": 10,
+          "n": 12,
+          "rate": 0.8333,
+          "low": 0.552,
+          "high": 0.953
+        },
+        "score": 87.5,
+        "cost_usd": 0.02359,
+        "cost_per_success_usd": 0.028308,
+        "wall_s": 35.5,
+        "tokens": 68555.0
+      },
+      "by_scenario": {
+        "context_pressure": {
+          "counted": 2,
+          "completion": 0.0,
+          "score": 25.0,
+          "cost_usd": 0.123864
+        },
+        "persistent_state": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.001897
+        },
+        "router_fault_contract": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.000394
+        },
+        "shell_coder_sandbox": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.008889
+        },
+        "tool_contract_recovery": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.003019
+        },
+        "validation_self_repair": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.003477
+        }
+      },
+      "lift": {
+        "scenarios": [
+          "context_pressure",
+          "persistent_state",
+          "router_fault_contract",
+          "shell_coder_sandbox",
+          "tool_contract_recovery",
+          "validation_self_repair"
+        ],
+        "completion_pp": {
+          "value": 33.3,
+          "ci95": [
+            33.3,
+            33.3
+          ]
+        },
+        "score_points": {
+          "value": 25.0,
+          "ci95": [
+            20.8,
+            29.2
+          ]
+        },
+        "cost_relative": {
+          "value": 1.5756,
+          "ci95": [
+            1.3973,
+            1.7635
+          ]
+        },
+        "cost_per_success_relative": {
+          "value": 0.5453,
+          "ci95": [
+            0.4384,
+            0.6581
+          ]
+        },
+        "wall_relative": {
+          "value": 1.3369,
+          "ci95": [
+            1.1008,
+            1.5926
+          ]
+        },
+        "against": "lift--deepseek-flash--v1.23.2--minimal--low",
+        "by_scenario_pp": {
+          "context_pressure": 0.0,
+          "persistent_state": 0.0,
+          "router_fault_contract": 100.0,
+          "shell_coder_sandbox": 0.0,
+          "tool_contract_recovery": 0.0,
+          "validation_self_repair": 100.0
+        }
+      },
+      "pareto": false
+    },
+    {
+      "arm": "lift--claude-haiku-5-5--v1.23.2--minimal--default",
+      "model": "anthropic/claude-haiku-5-5",
+      "version": "v1.23.2",
+      "role": "current",
+      "profile": "minimal",
+      "budget": "default",
+      "summary": {
+        "runs": 12,
+        "counted": 12,
+        "excluded_causes": {},
+        "completion": {
+          "k": 8,
+          "n": 12,
+          "rate": 0.6667,
+          "low": 0.3906,
+          "high": 0.8619
+        },
+        "score": 73.17,
+        "cost_usd": 0.036729,
+        "cost_per_success_usd": 0.055094,
+        "wall_s": 19.5,
+        "tokens": 4250.0
+      },
+      "by_scenario": {
+        "context_pressure": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 90.0,
+          "cost_usd": 0.202997
+        },
+        "persistent_state": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.003737
+        },
+        "router_fault_contract": {
+          "counted": 2,
+          "completion": 0.0,
+          "score": 75.0,
+          "cost_usd": 0.000188
+        },
+        "shell_coder_sandbox": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 74.0,
+          "cost_usd": 0.008034
+        },
+        "tool_contract_recovery": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.003209
+        },
+        "validation_self_repair": {
+          "counted": 2,
+          "completion": 0.0,
+          "score": 0.0,
+          "cost_usd": 0.002209
+        }
+      },
+      "pareto": true
+    },
+    {
+      "arm": "lift--claude-haiku-5-5--v1.23.2--full--default",
+      "model": "anthropic/claude-haiku-5-5",
+      "version": "v1.23.2",
+      "role": "current",
+      "profile": "full",
+      "budget": "default",
+      "summary": {
+        "runs": 12,
+        "counted": 12,
+        "excluded_causes": {},
+        "completion": {
+          "k": 12,
+          "n": 12,
+          "rate": 1.0,
+          "low": 0.7575,
+          "high": 1.0
+        },
+        "score": 96.25,
+        "cost_usd": 0.036435,
+        "cost_per_success_usd": 0.036435,
+        "wall_s": 30.4,
+        "tokens": 4215.0
+      },
+      "by_scenario": {
+        "context_pressure": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.204881
+        },
+        "persistent_state": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.001956
+        },
+        "router_fault_contract": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.000199
+        },
+        "shell_coder_sandbox": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 77.5,
+          "cost_usd": 0.006464
+        },
+        "tool_contract_recovery": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.002035
+        },
+        "validation_self_repair": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.003077
+        }
+      },
+      "lift": {
+        "scenarios": [
+          "context_pressure",
+          "persistent_state",
+          "router_fault_contract",
+          "shell_coder_sandbox",
+          "tool_contract_recovery",
+          "validation_self_repair"
+        ],
+        "completion_pp": {
+          "value": 33.3,
+          "ci95": [
+            33.3,
+            33.3
+          ]
+        },
+        "score_points": {
+          "value": 23.1,
+          "ci95": [
+            16.7,
+            29.5
+          ]
+        },
+        "cost_relative": {
+          "value": -0.008,
+          "ci95": [
+            -0.1234,
+            0.1407
+          ]
+        },
+        "cost_per_success_relative": {
+          "value": -0.3387,
+          "ci95": [
+            -0.4156,
+            -0.2395
+          ]
+        },
+        "wall_relative": {
+          "value": 0.561,
+          "ci95": [
+            0.4094,
+            0.7526
+          ]
+        },
+        "against": "lift--claude-haiku-5-5--v1.23.2--minimal--default",
+        "by_scenario_pp": {
+          "context_pressure": 0.0,
+          "persistent_state": 0.0,
+          "router_fault_contract": 100.0,
+          "shell_coder_sandbox": 0.0,
+          "tool_contract_recovery": 0.0,
+          "validation_self_repair": 100.0
+        }
+      },
+      "pareto": true
+    },
+    {
+      "arm": "lift--claude-haiku-5-5--main--full--default",
+      "model": "anthropic/claude-haiku-5-5",
+      "version": "main",
+      "role": "experimental",
+      "profile": "full",
+      "budget": "default",
+      "summary": {
+        "runs": 12,
+        "counted": 12,
+        "excluded_causes": {},
+        "completion": {
+          "k": 12,
+          "n": 12,
+          "rate": 1.0,
+          "low": 0.7575,
+          "high": 1.0
+        },
+        "score": 100.0,
+        "cost_usd": 0.037076,
+        "cost_per_success_usd": 0.037076,
+        "wall_s": 35.2,
+        "tokens": 4481.0
+      },
+      "by_scenario": {
+        "context_pressure": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.207848
+        },
+        "persistent_state": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.001734
+        },
+        "router_fault_contract": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.000199
+        },
+        "shell_coder_sandbox": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.006836
+        },
+        "tool_contract_recovery": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.002092
+        },
+        "validation_self_repair": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.003746
+        }
+      },
+      "lift": {
+        "scenarios": [
+          "context_pressure",
+          "persistent_state",
+          "router_fault_contract",
+          "shell_coder_sandbox",
+          "tool_contract_recovery",
+          "validation_self_repair"
+        ],
+        "completion_pp": {
+          "value": 33.3,
+          "ci95": [
+            33.3,
+            33.3
+          ]
+        },
+        "score_points": {
+          "value": 26.8,
+          "ci95": [
+            21.7,
+            32.0
+          ]
+        },
+        "cost_relative": {
+          "value": 0.0094,
+          "ci95": [
+            -0.2204,
+            0.3053
+          ]
+        },
+        "cost_per_success_relative": {
+          "value": -0.327,
+          "ci95": [
+            -0.4802,
+            -0.1298
+          ]
+        },
+        "wall_relative": {
+          "value": 0.8081,
+          "ci95": [
+            0.5642,
+            1.0716
+          ]
+        },
+        "against": "lift--claude-haiku-5-5--v1.23.2--minimal--default",
+        "by_scenario_pp": {
+          "context_pressure": 0.0,
+          "persistent_state": 0.0,
+          "router_fault_contract": 100.0,
+          "shell_coder_sandbox": 0.0,
+          "tool_contract_recovery": 0.0,
+          "validation_self_repair": 100.0
+        }
+      },
+      "pareto": false
+    },
+    {
+      "arm": "lift--claude-haiku-5-5--v1.10.0--full--default",
+      "model": "anthropic/claude-haiku-5-5",
+      "version": "v1.10.0",
+      "role": "previous",
+      "profile": "full",
+      "budget": "default",
+      "summary": {
+        "runs": 12,
+        "counted": 12,
+        "excluded_causes": {},
+        "completion": {
+          "k": 12,
+          "n": 12,
+          "rate": 1.0,
+          "low": 0.7575,
+          "high": 1.0
+        },
+        "score": 97.5,
+        "cost_usd": 0.061961,
+        "cost_per_success_usd": 0.061961,
+        "wall_s": 20.8,
+        "tokens": 4580.0
+      },
+      "by_scenario": {
+        "context_pressure": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 87.5,
+          "cost_usd": 0.354224
+        },
+        "persistent_state": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.003719
+        },
+        "router_fault_contract": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.000196
+        },
+        "shell_coder_sandbox": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 97.5,
+          "cost_usd": 0.007563
+        },
+        "tool_contract_recovery": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.003175
+        },
+        "validation_self_repair": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.002886
+        }
+      },
+      "lift": {
+        "scenarios": [
+          "context_pressure",
+          "persistent_state",
+          "router_fault_contract",
+          "shell_coder_sandbox",
+          "tool_contract_recovery",
+          "validation_self_repair"
+        ],
+        "completion_pp": {
+          "value": 33.3,
+          "ci95": [
+            33.3,
+            33.3
+          ]
+        },
+        "score_points": {
+          "value": 24.3,
+          "ci95": [
+            18.8,
+            29.9
+          ]
+        },
+        "cost_relative": {
+          "value": 0.687,
+          "ci95": [
+            -0.0969,
+            1.6877
+          ]
+        },
+        "cost_per_success_relative": {
+          "value": 0.1246,
+          "ci95": [
+            -0.3979,
+            0.7918
+          ]
+        },
+        "wall_relative": {
+          "value": 0.0661,
+          "ci95": [
+            -0.1612,
+            0.3139
+          ]
+        },
+        "against": "lift--claude-haiku-5-5--v1.23.2--minimal--default",
+        "by_scenario_pp": {
+          "context_pressure": 0.0,
+          "persistent_state": 0.0,
+          "router_fault_contract": 100.0,
+          "shell_coder_sandbox": 0.0,
+          "tool_contract_recovery": 0.0,
+          "validation_self_repair": 100.0
+        }
+      },
+      "pareto": true
+    },
+    {
+      "arm": "lift--claude-haiku-5-5--v1.23.2--minimal--low",
+      "model": "anthropic/claude-haiku-5-5",
+      "version": "v1.23.2",
+      "role": "current",
+      "profile": "minimal",
+      "budget": "low",
+      "summary": {
+        "runs": 12,
+        "counted": 12,
+        "excluded_causes": {},
+        "completion": {
+          "k": 8,
+          "n": 12,
+          "rate": 0.6667,
+          "low": 0.3906,
+          "high": 0.8619
+        },
+        "score": 78.0,
+        "cost_usd": 0.056974,
+        "cost_per_success_usd": 0.085461,
+        "wall_s": 20.7,
+        "tokens": 3997.0
+      },
+      "by_scenario": {
+        "context_pressure": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 97.5,
+          "cost_usd": 0.328934
+        },
+        "persistent_state": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.002205
+        },
+        "router_fault_contract": {
+          "counted": 2,
+          "completion": 0.0,
+          "score": 75.0,
+          "cost_usd": 0.000189
+        },
+        "shell_coder_sandbox": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 95.5,
+          "cost_usd": 0.006093
+        },
+        "tool_contract_recovery": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.001902
+        },
+        "validation_self_repair": {
+          "counted": 2,
+          "completion": 0.0,
+          "score": 0.0,
+          "cost_usd": 0.002522
+        }
+      },
+      "pareto": false
+    },
+    {
+      "arm": "lift--claude-haiku-5-5--v1.23.2--full--low",
+      "model": "anthropic/claude-haiku-5-5",
+      "version": "v1.23.2",
+      "role": "current",
+      "profile": "full",
+      "budget": "low",
+      "summary": {
+        "runs": 12,
+        "counted": 12,
+        "excluded_causes": {},
+        "completion": {
+          "k": 12,
+          "n": 12,
+          "rate": 1.0,
+          "low": 0.7575,
+          "high": 1.0
+        },
+        "score": 100.0,
+        "cost_usd": 0.059926,
+        "cost_per_success_usd": 0.059926,
+        "wall_s": 34.2,
+        "tokens": 4460.0
+      },
+      "by_scenario": {
+        "context_pressure": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.345237
+        },
+        "persistent_state": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.002236
+        },
+        "router_fault_contract": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.000199
+        },
+        "shell_coder_sandbox": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.006906
+        },
+        "tool_contract_recovery": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.00189
+        },
+        "validation_self_repair": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.003087
+        }
+      },
+      "lift": {
+        "scenarios": [
+          "context_pressure",
+          "persistent_state",
+          "router_fault_contract",
+          "shell_coder_sandbox",
+          "tool_contract_recovery",
+          "validation_self_repair"
+        ],
+        "completion_pp": {
+          "value": 33.3,
+          "ci95": [
+            33.3,
+            33.3
+          ]
+        },
+        "score_points": {
+          "value": 22.0,
+          "ci95": [
+            20.8,
+            23.2
+          ]
+        },
+        "cost_relative": {
+          "value": 0.0518,
+          "ci95": [
+            -0.56,
+            1.6692
+          ]
+        },
+        "cost_per_success_relative": {
+          "value": -0.2988,
+          "ci95": [
+            -0.7067,
+            0.7795
+          ]
+        },
+        "wall_relative": {
+          "value": 0.6518,
+          "ci95": [
+            0.3331,
+            1.092
+          ]
+        },
+        "against": "lift--claude-haiku-5-5--v1.23.2--minimal--low",
+        "by_scenario_pp": {
+          "context_pressure": 0.0,
+          "persistent_state": 0.0,
+          "router_fault_contract": 100.0,
+          "shell_coder_sandbox": 0.0,
+          "tool_contract_recovery": 0.0,
+          "validation_self_repair": 100.0
+        }
+      },
+      "pareto": false
+    },
+    {
+      "arm": "lift--gpt-6-luna--v1.23.2--minimal--default",
+      "model": "openai/gpt-6-luna",
+      "version": "v1.23.2",
+      "role": "current",
+      "profile": "minimal",
+      "budget": "default",
+      "summary": {
+        "runs": 12,
+        "counted": 12,
+        "excluded_causes": {},
+        "completion": {
+          "k": 7,
+          "n": 12,
+          "rate": 0.5833,
+          "low": 0.3195,
+          "high": 0.8067
+        },
+        "score": 72.92,
+        "cost_usd": null,
+        "cost_per_success_usd": null,
+        "wall_s": 28.8,
+        "tokens": 1238.0
+      },
+      "by_scenario": {
+        "context_pressure": {
+          "counted": 2,
+          "completion": 0.5,
+          "score": 62.5,
+          "cost_usd": null
+        },
+        "persistent_state": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": null
+        },
+        "router_fault_contract": {
+          "counted": 2,
+          "completion": 0.0,
+          "score": 75.0,
+          "cost_usd": null
+        },
+        "shell_coder_sandbox": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": null
+        },
+        "tool_contract_recovery": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": null
+        },
+        "validation_self_repair": {
+          "counted": 2,
+          "completion": 0.0,
+          "score": 0.0,
+          "cost_usd": null
+        }
+      },
+      "pareto": null
+    },
+    {
+      "arm": "lift--gpt-6-luna--v1.23.2--full--default",
+      "model": "openai/gpt-6-luna",
+      "version": "v1.23.2",
+      "role": "current",
+      "profile": "full",
+      "budget": "default",
+      "summary": {
+        "runs": 12,
+        "counted": 12,
+        "excluded_causes": {},
+        "completion": {
+          "k": 10,
+          "n": 12,
+          "rate": 0.8333,
+          "low": 0.552,
+          "high": 0.953
+        },
+        "score": 77.92,
+        "cost_usd": null,
+        "cost_per_success_usd": null,
+        "wall_s": 41.3,
+        "tokens": 1162.0
+      },
+      "by_scenario": {
+        "context_pressure": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 75.0,
+          "cost_usd": null
+        },
+        "persistent_state": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": null
+        },
+        "router_fault_contract": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": null
+        },
+        "shell_coder_sandbox": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 92.5,
+          "cost_usd": null
+        },
+        "tool_contract_recovery": {
+          "counted": 2,
+          "completion": 0.5,
+          "score": 50.0,
+          "cost_usd": null
+        },
+        "validation_self_repair": {
+          "counted": 2,
+          "completion": 0.5,
+          "score": 50.0,
+          "cost_usd": null
+        }
+      },
+      "lift": {
+        "scenarios": [
+          "context_pressure",
+          "persistent_state",
+          "router_fault_contract",
+          "shell_coder_sandbox",
+          "tool_contract_recovery",
+          "validation_self_repair"
+        ],
+        "completion_pp": {
+          "value": 25.0,
+          "ci95": [
+            8.3,
+            41.7
+          ]
+        },
+        "score_points": {
+          "value": 5.0,
+          "ci95": [
+            -11.7,
+            21.7
+          ]
+        },
+        "cost_relative": {
+          "value": null,
+          "ci95": null
+        },
+        "cost_per_success_relative": {
+          "value": null,
+          "ci95": null
+        },
+        "wall_relative": {
+          "value": 0.4323,
+          "ci95": [
+            0.0184,
+            1.2822
+          ]
+        },
+        "against": "lift--gpt-6-luna--v1.23.2--minimal--default",
+        "by_scenario_pp": {
+          "context_pressure": 50.0,
+          "persistent_state": 0.0,
+          "router_fault_contract": 100.0,
+          "shell_coder_sandbox": 0.0,
+          "tool_contract_recovery": -50.0,
+          "validation_self_repair": 50.0
+        }
+      },
+      "pareto": null
+    },
+    {
+      "arm": "lift--gpt-6-luna--main--full--default",
+      "model": "openai/gpt-6-luna",
+      "version": "main",
+      "role": "experimental",
+      "profile": "full",
+      "budget": "default",
+      "summary": {
+        "runs": 12,
+        "counted": 12,
+        "excluded_causes": {},
+        "completion": {
+          "k": 11,
+          "n": 12,
+          "rate": 0.9167,
+          "low": 0.6461,
+          "high": 0.9851
+        },
+        "score": 93.75,
+        "cost_usd": null,
+        "cost_per_success_usd": null,
+        "wall_s": 46.4,
+        "tokens": 1251.0
+      },
+      "by_scenario": {
+        "context_pressure": {
+          "counted": 2,
+          "completion": 0.5,
+          "score": 62.5,
+          "cost_usd": null
+        },
+        "persistent_state": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": null
+        },
+        "router_fault_contract": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": null
+        },
+        "shell_coder_sandbox": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": null
+        },
+        "tool_contract_recovery": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": null
+        },
+        "validation_self_repair": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": null
+        }
+      },
+      "lift": {
+        "scenarios": [
+          "context_pressure",
+          "persistent_state",
+          "router_fault_contract",
+          "shell_coder_sandbox",
+          "tool_contract_recovery",
+          "validation_self_repair"
+        ],
+        "completion_pp": {
+          "value": 33.3,
+          "ci95": [
+            16.7,
+            50.0
+          ]
+        },
+        "score_points": {
+          "value": 20.8,
+          "ci95": [
+            15.0,
+            26.7
+          ]
+        },
+        "cost_relative": {
+          "value": null,
+          "ci95": null
+        },
+        "cost_per_success_relative": {
+          "value": null,
+          "ci95": null
+        },
+        "wall_relative": {
+          "value": 0.6103,
+          "ci95": [
+            0.1136,
+            1.6
+          ]
+        },
+        "against": "lift--gpt-6-luna--v1.23.2--minimal--default",
+        "by_scenario_pp": {
+          "context_pressure": 0.0,
+          "persistent_state": 0.0,
+          "router_fault_contract": 100.0,
+          "shell_coder_sandbox": 0.0,
+          "tool_contract_recovery": 0.0,
+          "validation_self_repair": 100.0
+        }
+      },
+      "pareto": null
+    },
+    {
+      "arm": "lift--gpt-6-luna--v1.10.0--full--default",
+      "model": "openai/gpt-6-luna",
+      "version": "v1.10.0",
+      "role": "previous",
+      "profile": "full",
+      "budget": "default",
+      "summary": {
+        "runs": 12,
+        "counted": 12,
+        "excluded_causes": {},
+        "completion": {
+          "k": 12,
+          "n": 12,
+          "rate": 1.0,
+          "low": 0.7575,
+          "high": 1.0
+        },
+        "score": 96.25,
+        "cost_usd": null,
+        "cost_per_success_usd": null,
+        "wall_s": 35.5,
+        "tokens": 2909.0
+      },
+      "by_scenario": {
+        "context_pressure": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 80.0,
+          "cost_usd": null
+        },
+        "persistent_state": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": null
+        },
+        "router_fault_contract": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": null
+        },
+        "shell_coder_sandbox": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 97.5,
+          "cost_usd": null
+        },
+        "tool_contract_recovery": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": null
+        },
+        "validation_self_repair": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": null
+        }
+      },
+      "lift": {
+        "scenarios": [
+          "context_pressure",
+          "persistent_state",
+          "router_fault_contract",
+          "shell_coder_sandbox",
+          "tool_contract_recovery",
+          "validation_self_repair"
+        ],
+        "completion_pp": {
+          "value": 41.7,
+          "ci95": [
+            33.3,
+            50.0
+          ]
+        },
+        "score_points": {
+          "value": 23.3,
+          "ci95": [
+            20.0,
+            26.7
+          ]
+        },
+        "cost_relative": {
+          "value": null,
+          "ci95": null
+        },
+        "cost_per_success_relative": {
+          "value": null,
+          "ci95": null
+        },
+        "wall_relative": {
+          "value": 0.2326,
+          "ci95": [
+            -0.1817,
+            1.0455
+          ]
+        },
+        "against": "lift--gpt-6-luna--v1.23.2--minimal--default",
+        "by_scenario_pp": {
+          "context_pressure": 50.0,
+          "persistent_state": 0.0,
+          "router_fault_contract": 100.0,
+          "shell_coder_sandbox": 0.0,
+          "tool_contract_recovery": 0.0,
+          "validation_self_repair": 100.0
+        }
+      },
+      "pareto": null
+    },
+    {
+      "arm": "lift--gpt-6-luna--v1.23.2--minimal--low",
+      "model": "openai/gpt-6-luna",
+      "version": "v1.23.2",
+      "role": "current",
+      "profile": "minimal",
+      "budget": "low",
+      "summary": {
+        "runs": 12,
+        "counted": 11,
+        "excluded_causes": {
+          "provider_infrastructure": 1
+        },
+        "completion": {
+          "k": 7,
+          "n": 11,
+          "rate": 0.6364,
+          "low": 0.3538,
+          "high": 0.8483
+        },
+        "score": 75.45,
+        "cost_usd": null,
+        "cost_per_success_usd": null,
+        "wall_s": 16.2,
+        "tokens": 1048.0
+      },
+      "by_scenario": {
+        "context_pressure": {
+          "counted": 1,
+          "completion": 1.0,
+          "score": 80.0,
+          "cost_usd": null
+        },
+        "persistent_state": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": null
+        },
+        "router_fault_contract": {
+          "counted": 2,
+          "completion": 0.0,
+          "score": 75.0,
+          "cost_usd": null
+        },
+        "shell_coder_sandbox": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": null
+        },
+        "tool_contract_recovery": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": null
+        },
+        "validation_self_repair": {
+          "counted": 2,
+          "completion": 0.0,
+          "score": 0.0,
+          "cost_usd": null
+        }
+      },
+      "pareto": null
+    },
+    {
+      "arm": "lift--gpt-6-luna--v1.23.2--full--low",
+      "model": "openai/gpt-6-luna",
+      "version": "v1.23.2",
+      "role": "current",
+      "profile": "full",
+      "budget": "low",
+      "summary": {
+        "runs": 12,
+        "counted": 12,
+        "excluded_causes": {},
+        "completion": {
+          "k": 8,
+          "n": 12,
+          "rate": 0.6667,
+          "low": 0.3906,
+          "high": 0.8619
+        },
+        "score": 70.0,
+        "cost_usd": null,
+        "cost_per_success_usd": null,
+        "wall_s": 55.3,
+        "tokens": 2671.0
+      },
+      "by_scenario": {
+        "context_pressure": {
+          "counted": 2,
+          "completion": 0.0,
+          "score": 22.5,
+          "cost_usd": null
+        },
+        "persistent_state": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": null
+        },
+        "router_fault_contract": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": null
+        },
+        "shell_coder_sandbox": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 97.5,
+          "cost_usd": null
+        },
+        "tool_contract_recovery": {
+          "counted": 2,
+          "completion": 0.5,
+          "score": 50.0,
+          "cost_usd": null
+        },
+        "validation_self_repair": {
+          "counted": 2,
+          "completion": 0.5,
+          "score": 50.0,
+          "cost_usd": null
+        }
+      },
+      "lift": {
+        "scenarios": [
+          "context_pressure",
+          "persistent_state",
+          "router_fault_contract",
+          "shell_coder_sandbox",
+          "tool_contract_recovery",
+          "validation_self_repair"
+        ],
+        "completion_pp": {
+          "value": 3.0,
+          "ci95": [
+            -13.6,
+            19.7
+          ]
+        },
+        "score_points": {
+          "value": -5.5,
+          "ci95": [
+            -22.1,
+            11.6
+          ]
+        },
+        "cost_relative": {
+          "value": null,
+          "ci95": null
+        },
+        "cost_per_success_relative": {
+          "value": null,
+          "ci95": null
+        },
+        "wall_relative": {
+          "value": 2.4016,
+          "ci95": [
+            1.8476,
+            2.9557
+          ]
+        },
+        "against": "lift--gpt-6-luna--v1.23.2--minimal--low",
+        "by_scenario_pp": {
+          "context_pressure": -100.0,
+          "persistent_state": 0.0,
+          "router_fault_contract": 100.0,
+          "shell_coder_sandbox": 0.0,
+          "tool_contract_recovery": -50.0,
+          "validation_self_repair": 50.0
+        }
+      },
+      "pareto": null
+    },
+    {
+      "arm": "lift--claude-sonnet-5-5--v1.23.2--minimal--default",
+      "model": "anthropic/claude-sonnet-5-5",
+      "version": "v1.23.2",
+      "role": "current",
+      "profile": "minimal",
+      "budget": "default",
+      "summary": {
+        "runs": 12,
+        "counted": 12,
+        "excluded_causes": {},
+        "completion": {
+          "k": 8,
+          "n": 12,
+          "rate": 0.6667,
+          "low": 0.3906,
+          "high": 0.8619
+        },
+        "score": 78.75,
+        "cost_usd": 0.203233,
+        "cost_per_success_usd": 0.30485,
+        "wall_s": 19.2,
+        "tokens": 3035.0
+      },
+      "by_scenario": {
+        "context_pressure": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.95179
+        },
+        "persistent_state": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.051492
+        },
+        "router_fault_contract": {
+          "counted": 2,
+          "completion": 0.0,
+          "score": 75.0,
+          "cost_usd": 0.003696
+        },
+        "shell_coder_sandbox": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 97.5,
+          "cost_usd": 0.118466
+        },
+        "tool_contract_recovery": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.056338
+        },
+        "validation_self_repair": {
+          "counted": 2,
+          "completion": 0.0,
+          "score": 0.0,
+          "cost_usd": 0.037619
+        }
+      },
+      "pareto": true
+    },
+    {
+      "arm": "lift--claude-sonnet-5-5--v1.23.2--full--default",
+      "model": "anthropic/claude-sonnet-5-5",
+      "version": "v1.23.2",
+      "role": "current",
+      "profile": "full",
+      "budget": "default",
+      "summary": {
+        "runs": 12,
+        "counted": 12,
+        "excluded_causes": {},
+        "completion": {
+          "k": 12,
+          "n": 12,
+          "rate": 1.0,
+          "low": 0.7575,
+          "high": 1.0
+        },
+        "score": 100.0,
+        "cost_usd": 0.314854,
+        "cost_per_success_usd": 0.314854,
+        "wall_s": 35.8,
+        "tokens": 3218.0
+      },
+      "by_scenario": {
+        "context_pressure": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 1.593421
+        },
+        "persistent_state": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.053383
+        },
+        "router_fault_contract": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.003911
+        },
+        "shell_coder_sandbox": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.129947
+        },
+        "tool_contract_recovery": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.056548
+        },
+        "validation_self_repair": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.051914
+        }
+      },
+      "lift": {
+        "scenarios": [
+          "context_pressure",
+          "persistent_state",
+          "router_fault_contract",
+          "shell_coder_sandbox",
+          "tool_contract_recovery",
+          "validation_self_repair"
+        ],
+        "completion_pp": {
+          "value": 33.3,
+          "ci95": [
+            33.3,
+            33.3
+          ]
+        },
+        "score_points": {
+          "value": 21.2,
+          "ci95": [
+            20.8,
+            21.7
+          ]
+        },
+        "cost_relative": {
+          "value": 0.5492,
+          "ci95": [
+            -0.0269,
+            1.1706
+          ]
+        },
+        "cost_per_success_relative": {
+          "value": 0.0328,
+          "ci95": [
+            -0.3512,
+            0.447
+          ]
+        },
+        "wall_relative": {
+          "value": 0.8683,
+          "ci95": [
+            0.656,
+            1.0891
+          ]
+        },
+        "against": "lift--claude-sonnet-5-5--v1.23.2--minimal--default",
+        "by_scenario_pp": {
+          "context_pressure": 0.0,
+          "persistent_state": 0.0,
+          "router_fault_contract": 100.0,
+          "shell_coder_sandbox": 0.0,
+          "tool_contract_recovery": 0.0,
+          "validation_self_repair": 100.0
+        }
+      },
+      "pareto": false
+    },
+    {
+      "arm": "lift--claude-sonnet-5-5--main--full--default",
+      "model": "anthropic/claude-sonnet-5-5",
+      "version": "main",
+      "role": "experimental",
+      "profile": "full",
+      "budget": "default",
+      "summary": {
+        "runs": 12,
+        "counted": 12,
+        "excluded_causes": {},
+        "completion": {
+          "k": 12,
+          "n": 12,
+          "rate": 1.0,
+          "low": 0.7575,
+          "high": 1.0
+        },
+        "score": 99.58,
+        "cost_usd": 0.195528,
+        "cost_per_success_usd": 0.195528,
+        "wall_s": 32.8,
+        "tokens": 3124.0
+      },
+      "by_scenario": {
+        "context_pressure": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.967899
+        },
+        "persistent_state": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.020896
+        },
+        "router_fault_contract": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.003907
+        },
+        "shell_coder_sandbox": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 97.5,
+          "cost_usd": 0.104011
+        },
+        "tool_contract_recovery": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.03119
+        },
+        "validation_self_repair": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.045265
+        }
+      },
+      "lift": {
+        "scenarios": [
+          "context_pressure",
+          "persistent_state",
+          "router_fault_contract",
+          "shell_coder_sandbox",
+          "tool_contract_recovery",
+          "validation_self_repair"
+        ],
+        "completion_pp": {
+          "value": 33.3,
+          "ci95": [
+            33.3,
+            33.3
+          ]
+        },
+        "score_points": {
+          "value": 20.8,
+          "ci95": [
+            20.0,
+            21.7
+          ]
+        },
+        "cost_relative": {
+          "value": -0.0379,
+          "ci95": [
+            -0.098,
+            0.0344
+          ]
+        },
+        "cost_per_success_relative": {
+          "value": -0.3586,
+          "ci95": [
+            -0.3987,
+            -0.3104
+          ]
+        },
+        "wall_relative": {
+          "value": 0.71,
+          "ci95": [
+            0.6455,
+            0.7834
+          ]
+        },
+        "against": "lift--claude-sonnet-5-5--v1.23.2--minimal--default",
+        "by_scenario_pp": {
+          "context_pressure": 0.0,
+          "persistent_state": 0.0,
+          "router_fault_contract": 100.0,
+          "shell_coder_sandbox": 0.0,
+          "tool_contract_recovery": 0.0,
+          "validation_self_repair": 100.0
+        }
+      },
+      "pareto": false
+    },
+    {
+      "arm": "lift--claude-sonnet-5-5--v1.10.0--full--default",
+      "model": "anthropic/claude-sonnet-5-5",
+      "version": "v1.10.0",
+      "role": "previous",
+      "profile": "full",
+      "budget": "default",
+      "summary": {
+        "runs": 12,
+        "counted": 12,
+        "excluded_causes": {},
+        "completion": {
+          "k": 12,
+          "n": 12,
+          "rate": 1.0,
+          "low": 0.7575,
+          "high": 1.0
+        },
+        "score": 100.0,
+        "cost_usd": 0.233242,
+        "cost_per_success_usd": 0.233242,
+        "wall_s": 22.4,
+        "tokens": 3244.0
+      },
+      "by_scenario": {
+        "context_pressure": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 1.118865
+        },
+        "persistent_state": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.05054
+        },
+        "router_fault_contract": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.003868
+        },
+        "shell_coder_sandbox": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.118846
+        },
+        "tool_contract_recovery": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.054994
+        },
+        "validation_self_repair": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.052341
+        }
+      },
+      "lift": {
+        "scenarios": [
+          "context_pressure",
+          "persistent_state",
+          "router_fault_contract",
+          "shell_coder_sandbox",
+          "tool_contract_recovery",
+          "validation_self_repair"
+        ],
+        "completion_pp": {
+          "value": 33.3,
+          "ci95": [
+            33.3,
+            33.3
+          ]
+        },
+        "score_points": {
+          "value": 21.2,
+          "ci95": [
+            20.8,
+            21.7
+          ]
+        },
+        "cost_relative": {
+          "value": 0.1477,
+          "ci95": [
+            0.0663,
+            0.239
+          ]
+        },
+        "cost_per_success_relative": {
+          "value": -0.2349,
+          "ci95": [
+            -0.2891,
+            -0.174
+          ]
+        },
+        "wall_relative": {
+          "value": 0.1681,
+          "ci95": [
+            0.118,
+            0.2213
+          ]
+        },
+        "against": "lift--claude-sonnet-5-5--v1.23.2--minimal--default",
+        "by_scenario_pp": {
+          "context_pressure": 0.0,
+          "persistent_state": 0.0,
+          "router_fault_contract": 100.0,
+          "shell_coder_sandbox": 0.0,
+          "tool_contract_recovery": 0.0,
+          "validation_self_repair": 100.0
+        }
+      },
+      "pareto": false
+    },
+    {
+      "arm": "lift--claude-sonnet-5-5--v1.23.2--minimal--low",
+      "model": "anthropic/claude-sonnet-5-5",
+      "version": "v1.23.2",
+      "role": "current",
+      "profile": "minimal",
+      "budget": "low",
+      "summary": {
+        "runs": 12,
+        "counted": 12,
+        "excluded_causes": {},
+        "completion": {
+          "k": 8,
+          "n": 12,
+          "rate": 0.6667,
+          "low": 0.3906,
+          "high": 0.8619
+        },
+        "score": 79.17,
+        "cost_usd": 0.194801,
+        "cost_per_success_usd": 0.292202,
+        "wall_s": 19.6,
+        "tokens": 3022.0
+      },
+      "by_scenario": {
+        "context_pressure": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.96733
+        },
+        "persistent_state": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.020015
+        },
+        "router_fault_contract": {
+          "counted": 2,
+          "completion": 0.0,
+          "score": 75.0,
+          "cost_usd": 0.003694
+        },
+        "shell_coder_sandbox": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.113902
+        },
+        "tool_contract_recovery": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.032019
+        },
+        "validation_self_repair": {
+          "counted": 2,
+          "completion": 0.0,
+          "score": 0.0,
+          "cost_usd": 0.031848
+        }
+      },
+      "pareto": false
+    },
+    {
+      "arm": "lift--claude-sonnet-5-5--v1.23.2--full--low",
+      "model": "anthropic/claude-sonnet-5-5",
+      "version": "v1.23.2",
+      "role": "current",
+      "profile": "full",
+      "budget": "low",
+      "summary": {
+        "runs": 12,
+        "counted": 12,
+        "excluded_causes": {},
+        "completion": {
+          "k": 12,
+          "n": 12,
+          "rate": 1.0,
+          "low": 0.7575,
+          "high": 1.0
+        },
+        "score": 99.58,
+        "cost_usd": 0.19457,
+        "cost_per_success_usd": 0.19457,
+        "wall_s": 32.8,
+        "tokens": 3181.0
+      },
+      "by_scenario": {
+        "context_pressure": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.958223
+        },
+        "persistent_state": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.020976
+        },
+        "router_fault_contract": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.003906
+        },
+        "shell_coder_sandbox": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 97.5,
+          "cost_usd": 0.104394
+        },
+        "tool_contract_recovery": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.03189
+        },
+        "validation_self_repair": {
+          "counted": 2,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.048032
+        }
+      },
+      "lift": {
+        "scenarios": [
+          "context_pressure",
+          "persistent_state",
+          "router_fault_contract",
+          "shell_coder_sandbox",
+          "tool_contract_recovery",
+          "validation_self_repair"
+        ],
+        "completion_pp": {
+          "value": 33.3,
+          "ci95": [
+            33.3,
+            33.3
+          ]
+        },
+        "score_points": {
+          "value": 20.4,
+          "ci95": [
+            20.0,
+            20.8
+          ]
+        },
+        "cost_relative": {
+          "value": -0.0012,
+          "ci95": [
+            -0.0178,
+            0.016
+          ]
+        },
+        "cost_per_success_relative": {
+          "value": -0.3341,
+          "ci95": [
+            -0.3452,
+            -0.3227
+          ]
+        },
+        "wall_relative": {
+          "value": 0.6748,
+          "ci95": [
+            0.5876,
+            0.7755
+          ]
+        },
+        "against": "lift--claude-sonnet-5-5--v1.23.2--minimal--low",
+        "by_scenario_pp": {
+          "context_pressure": 0.0,
+          "persistent_state": 0.0,
+          "router_fault_contract": 100.0,
+          "shell_coder_sandbox": 0.0,
+          "tool_contract_recovery": 0.0,
+          "validation_self_repair": 100.0
+        }
+      },
+      "pareto": false
+    }
+  ],
+  "pareto": {
+    "keys": [
+      "completion (max)",
+      "cost_usd per run (min)",
+      "wall_s per run (min)"
+    ],
+    "frontier": [
+      "lift--claude-haiku-5-5--v1.10.0--full--default",
+      "lift--claude-haiku-5-5--v1.23.2--full--default",
+      "lift--claude-haiku-5-5--v1.23.2--minimal--default",
+      "lift--claude-sonnet-5-5--v1.23.2--minimal--default",
+      "lift--deepseek-flash--v1.10.0--full--default",
+      "lift--deepseek-flash--v1.23.2--minimal--default",
+      "lift--deepseek-flash--v1.23.2--minimal--low"
+    ],
+    "unpriced": [
+      "lift--gpt-6-luna--main--full--default",
+      "lift--gpt-6-luna--v1.10.0--full--default",
+      "lift--gpt-6-luna--v1.23.2--full--default",
+      "lift--gpt-6-luna--v1.23.2--full--low",
+      "lift--gpt-6-luna--v1.23.2--minimal--default",
+      "lift--gpt-6-luna--v1.23.2--minimal--low"
+    ],
+    "frontier_quality_latency": [
+      "lift--claude-haiku-5-5--v1.10.0--full--default",
+      "lift--claude-sonnet-5-5--v1.23.2--minimal--default",
+      "lift--deepseek-flash--v1.23.2--minimal--low",
+      "lift--gpt-6-luna--v1.23.2--minimal--low"
+    ]
+  }
+}

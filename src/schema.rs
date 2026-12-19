@@ -65,6 +65,12 @@ pub fn history_record() -> RootSchema {
     root_schema_for::<HistoryRecord>()
 }
 
+/// What `harness-e2e insights --json` prints: the readings and analyses of
+/// a set of results (docs/evolution/analyses.md).
+pub fn insights() -> RootSchema {
+    root_schema_for::<crate::intelligence::Insights>()
+}
+
 fn root_schema_for<T: JsonSchema>() -> RootSchema {
     SchemaSettings::draft07()
         .into_generator()
@@ -114,6 +120,11 @@ mod tests {
     #[test]
     fn history_record_schema_matches_snapshot() {
         assert_snapshot("history-record.json", &history_record());
+    }
+
+    #[test]
+    fn insights_schema_matches_snapshot() {
+        assert_snapshot("insights.json", &insights());
     }
 
     fn assert_snapshot(name: &str, schema: &impl Serialize) {

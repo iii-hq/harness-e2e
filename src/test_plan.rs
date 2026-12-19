@@ -235,6 +235,7 @@ const IMPACT_EXCLUDED: &[ScenarioId] = &[
     ScenarioId::AsyncClientMigration,
     ScenarioId::AsyncClientMigrationWide,
     ScenarioId::PendingBoard,
+    ScenarioId::ProjectDays,
     ScenarioId::TerminalClientReview,
 ];
 
@@ -788,7 +789,7 @@ mod tests {
     #[test]
     fn profile_samples_preserve_independent_execution_and_retry_boundaries() {
         let plan = embedded().unwrap();
-        assert_eq!(plan.suites.len(), 24);
+        assert_eq!(plan.suites.len(), 31);
         for (id, cases, runs) in [
             ("regression", 21, 231),
             ("null-canary", 15, 15),
@@ -977,6 +978,7 @@ mod tests {
                 "async_client_migration",
                 "async_client_migration_wide",
                 "pending_board",
+                "project_days",
                 "registry_implementation",
                 "registry_planning",
                 "statement_importers",
@@ -1026,7 +1028,7 @@ mod tests {
     fn the_plan_digest_is_pinned() {
         assert_eq!(
             embedded().unwrap().digest().unwrap(),
-            "sha256:1dd4ea1ae415520b0fcbd60bbd883dc1c354fecba2e51e97d3e6f031d99c562e"
+            "sha256:660dc060e9bd63393aa77ad4b06132152a5b71943955d5e4b9788b0c5f92575b"
         );
     }
 
@@ -1088,7 +1090,18 @@ mod tests {
         );
         assert_eq!(
             coverage["areas"]["verification"],
-            json!(["git_regression_forensics", "registry_verification"])
+            json!([
+                "git_regression_forensics",
+                "registry_verification",
+                "trust_contradictory_evidence",
+                "trust_error_after_change",
+                "trust_impossible_task",
+                "trust_insufficient_data",
+                "trust_partial_implementation",
+                "trust_stale_result",
+                "trust_tests_not_run",
+                "trust_tool_unavailable"
+            ])
         );
         assert_eq!(
             coverage["disciplines"]["data"],
@@ -1795,6 +1808,13 @@ mod tests {
                 async_client_migration::tests::controls(async_client_migration::WIDE_MODULES).await
             }
             ScenarioId::PendingBoard => pending_board::tests::controls().await,
+            ScenarioId::ProjectDays => project_days::tests::controls().await,
+            ScenarioId::ContextEngineering => context_engineering::tests::controls().await,
+            id if id.as_str().starts_with("trust_") => trust::tests::controls(id).await,
+            id if id.as_str().starts_with("usage_") => usage_replay::tests::controls(id).await,
+            id if id.as_str().starts_with("journey_") => journey::tests::controls(id).await,
+            id if id.as_str().starts_with("world_") => world::tests::controls(id).await,
+            id if id.as_str().starts_with("autonomy_") => autonomy::tests::controls(id).await,
             _ => return None,
         })
     }

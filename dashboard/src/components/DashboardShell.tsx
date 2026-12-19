@@ -18,6 +18,7 @@ import { SectionNav } from '@/components/shell/SectionNav'
 import { useContainerNarrow } from '@/hooks/use-container-narrow'
 import {
   type DashboardRoute,
+  hashForIntelligence,
   hashForStacks,
   hashForSuites,
   hashForTrends,
@@ -30,6 +31,7 @@ import '@/design-system/styles.css'
 import './dashboard-shell.css'
 
 export type DashboardSection =
+  | 'intelligence'
   | 'tests'
   | 'executions'
   | 'trends'
@@ -69,6 +71,7 @@ export function sectionForRoute(route: DashboardRoute): DashboardSection {
   if (route.page === 'suites') return 'suites'
   if (route.page === 'stacks') return 'stacks'
   if (route.page === 'trends') return 'trends'
+  if (route.page === 'intelligence') return 'intelligence'
   if (
     route.page === 'execution' ||
     route.page === 'compare' ||
@@ -90,10 +93,12 @@ function hashForSection(section: DashboardSection): string {
   if (section === 'suites') return hashForSuites()
   if (section === 'stacks') return hashForStacks()
   if (section === 'trends') return hashForTrends()
+  if (section === 'intelligence') return hashForIntelligence()
   return hashForWorkspace(section as WorkspaceView)
 }
 
 const navigation: Array<{ value: DashboardSection; label: string }> = [
+  { value: 'intelligence', label: 'Intelligence' },
   { value: 'tests', label: 'Tests' },
   { value: 'executions', label: 'Executions' },
   { value: 'trends', label: 'Trends' },

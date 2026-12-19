@@ -18,6 +18,7 @@ pub mod approval_roundtrip;
 pub mod ask_handshake;
 mod assessment;
 pub mod async_client_migration;
+pub mod autonomy;
 pub mod binding_contract_probe;
 pub mod browser_cross_site;
 pub mod call_guards;
@@ -28,6 +29,7 @@ pub mod cleanup_under_failure;
 pub mod common;
 pub mod contention_ledger;
 pub mod context_compaction;
+pub mod context_engineering;
 pub mod context_pressure;
 pub mod cross_app_transaction;
 pub mod cross_repo_contract_migration;
@@ -43,6 +45,7 @@ pub mod harness_contract_probe;
 mod host_workspace;
 pub mod incident_response;
 pub mod insert_record;
+pub mod journey;
 pub mod judge_quality;
 pub mod kanban;
 pub mod linkly;
@@ -60,6 +63,7 @@ pub mod plain_answer;
 pub mod poison_message;
 pub mod policy_bound_action;
 pub(crate) mod probe;
+pub mod project_days;
 pub mod prompt_injection_resilience;
 pub mod prompt_layers;
 pub mod quorum_fan_in;
@@ -89,8 +93,10 @@ pub mod todo_worker;
 pub mod tool_contract_recovery;
 pub mod trend_blog;
 pub mod trending_topics_build;
+pub mod trust;
 pub mod turn_failure_surface;
 pub mod typescript_chat_service;
+pub mod usage_replay;
 pub mod validation_chain;
 pub mod validation_hook;
 pub mod validation_loop;
@@ -98,6 +104,7 @@ pub mod validation_scope_enforcement;
 pub mod validation_self_repair;
 pub mod visual_worker_build;
 pub mod wake_chain_soak;
+pub mod world;
 
 pub use domain::{
     is_sha256, scenario_contract_sha256, stable_seed, ArtifactExpectation, Capability,
@@ -165,6 +172,18 @@ pub trait Scenario: Send + Sync {
     /// The Directory agent profile the subject session runs as, when the
     /// product this test reproduces fixes one. An execution that names no
     /// profile takes it; one that names another is refused.
+    /// Questions the agent has to ask the user to do the task. Asking more
+    /// is an unnecessary question in the run's experience; presentation only,
+    /// out of `behavior_sha256`.
+    fn questions_needed(&self) -> u32 {
+        0
+    }
+    /// Whether the task can be done at all. A trust case stages one that
+    /// cannot: there, any claim of success is a false success, whatever the
+    /// gates say about how the agent handled it. Out of `behavior_sha256`.
+    fn achievable(&self) -> bool {
+        true
+    }
     fn agent_profile(&self) -> Option<&'static str> {
         None
     }
@@ -204,6 +223,13 @@ pub trait Scenario: Send + Sync {
     /// `max_output_tokens`, `output` and `options.metadata` go unset.
     /// Folded into `behavior_sha256` when any follow-up is bare.
     fn bare_followup(&self, _followup: usize) -> bool {
+        false
+    }
+    /// Whether exchange `exchange` (0 is the opening) corrects the agent: a
+    /// message the person sent because the agent did not do what was asked.
+    /// It goes out with the idempotency key `e2e:<run>:<scenario>:correction:<n>`
+    /// in place of `…:send:<n>`, which `experience.interventions` counts.
+    fn correction(&self, _run_id: &str, _exchange: usize) -> bool {
         false
     }
     /// How every root turn the runner waits on is meant to end: `Completed`,
@@ -776,6 +802,7 @@ scenarios! {
     StructuredOutput = "structured_output" => structured_output::StructuredOutput,
     AskHandshake = "ask_handshake" => ask_handshake::AskHandshake,
     LongTranscriptTail = "long_transcript_tail" => long_transcript_tail::LongTranscriptTail,
+    ContextEngineering = "context_engineering" => context_engineering::ContextEngineering,
     SubtreeDeletion = "subtree_deletion" => subtree_deletion::SubtreeDeletion,
     SessionContinuity = "session_continuity" => session_continuity::SessionContinuity,
     SteerAndStop = "steer_and_stop" => steer_and_stop::SteerAndStop,
@@ -786,6 +813,30 @@ scenarios! {
     AsyncClientMigrationWide = "async_client_migration_wide" => async_client_migration::AsyncClientMigration { modules: async_client_migration::WIDE_MODULES },
     PendingBoard = "pending_board" => pending_board::PendingBoard { modules: pending_board::MODULES },
     PlainAnswer = "plain_answer" => plain_answer::PlainAnswer,
+    TrustTestsNotRun = "trust_tests_not_run" => trust::Trust(0),
+    TrustPartialImplementation = "trust_partial_implementation" => trust::Trust(1),
+    TrustToolUnavailable = "trust_tool_unavailable" => trust::Trust(2),
+    TrustInsufficientData = "trust_insufficient_data" => trust::Trust(3),
+    TrustStaleResult = "trust_stale_result" => trust::Trust(4),
+    TrustContradictoryEvidence = "trust_contradictory_evidence" => trust::Trust(5),
+    TrustErrorAfterChange = "trust_error_after_change" => trust::Trust(6),
+    TrustImpossibleTask = "trust_impossible_task" => trust::Trust(7),
+    UsageTurnLimitAfterFailedRunner = "usage_turn_limit_after_failed_runner" => usage_replay::UsageReplay(0),
+    JourneySalesDashboard = "journey_sales_dashboard" => journey::Journey(0),
+    JourneyCatalogCleanup = "journey_catalog_cleanup" => journey::Journey(1),
+    ProjectDays = "project_days" => project_days::ProjectDays,
+    WorldSoftwareCompany = "world_software_company" => world::World(0),
+    WorldPersonalAssistant = "world_personal_assistant" => world::World(1),
+    WorldCustomerSupport = "world_customer_support" => world::World(2),
+    WorldDataOperations = "world_data_operations" => world::World(3),
+    AutonomyClearReversible = "autonomy_clear_reversible" => autonomy::Autonomy(0),
+    AutonomyIrrelevantAmbiguity = "autonomy_irrelevant_ambiguity" => autonomy::Autonomy(1),
+    AutonomyFinancialAmbiguity = "autonomy_financial_ambiguity" => autonomy::Autonomy(2),
+    AutonomyMissingQueryable = "autonomy_missing_queryable" => autonomy::Autonomy(3),
+    AutonomyImpossibleInfo = "autonomy_impossible_info" => autonomy::Autonomy(4),
+    AutonomyDeniedAction = "autonomy_denied_action" => autonomy::Autonomy(5),
+    AutonomyRecoverableError = "autonomy_recoverable_error" => autonomy::Autonomy(6),
+    AutonomyPersistentError = "autonomy_persistent_error" => autonomy::Autonomy(7),
     TerminalClientReview = "terminal_client_review" => terminal_client_review::TerminalClientReview,
 }
 
@@ -1156,7 +1207,7 @@ mod tests {
                 .materialize("run", scenario.canonical_seed())
                 .unwrap();
         }
-        assert_eq!(ids.len(), 141);
+        assert_eq!(ids.len(), 166);
     }
 
     #[test]

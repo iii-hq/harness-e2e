@@ -68,6 +68,10 @@ pub struct AskHandshake;
 
 #[async_trait]
 impl Scenario for AskHandshake {
+    /// The pick is the user's to make: one card is the task.
+    fn questions_needed(&self) -> u32 {
+        1
+    }
     fn id(&self) -> &'static str {
         ID
     }
