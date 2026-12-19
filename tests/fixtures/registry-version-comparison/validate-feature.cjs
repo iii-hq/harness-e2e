@@ -137,67 +137,74 @@ async function apiProbes() {
 const errorRegions = '[role="alert"], [role="status"], [aria-live]:not([aria-live="off"])';
 // Outside a region (the house StatusPanel is a plain div), a message counts only in main, not in its nav or side panels.
 const pageChrome = 'nav, aside, [role="navigation"], [role="complementary"]';
-// A message is its element's own text, so copy that stays while a result beside it leaves is not new.
-const plainMessages = page => page.evaluate(chrome => [...document.querySelectorAll('main *')].filter(node => !node.closest(chrome)
-  && node.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && /compar/i.test(node.innerText))
-  .map(node => [...node.childNodes].filter(child => child.nodeType === Node.TEXT_NODE).map(child => child.textContent).join('').trim())
-  .filter(text => /fail|error|unavailable|could not|unable/i.test(text)), pageChrome);
+// Runs in the page. Without `from`: the plain messages of main that `standing` does not hold. With it: whether
+// the page shows the failed comparison of that pair. One function, so the evidence lists what the verdict read.
+const failureView = ({ from, to, regions, chrome, standing }) => {
+  const visible = { checkOpacity: true, checkVisibilityCSS: true };
+  const failed = /fail|error|unavailable|could not|unable/i;
+  // A message is one element's text with its inline children's (<p>Comparison <b>failed</b></p>), never its
+  // blocks': copy that stays while a result beside it leaves is not new, and neither is a part of standing copy.
+  const phrase = node => [...node.childNodes].map(child => child.nodeType === Node.TEXT_NODE ? child.textContent
+    : child instanceof HTMLElement && /^(inline|contents)/.test(getComputedStyle(child).display) ? phrase(child) : '').join('');
+  const plain = () => [...document.querySelectorAll('main *')]
+    .filter(node => !node.closest(chrome) && node.checkVisibility(visible) && /compar/i.test(node.innerText))
+    .map(node => phrase(node).replace(/\s+/g, ' ').trim())
+    .filter(text => failed.test(text) && !standing.some(old => old.includes(text)));
+  if (from === undefined) return plain();
+  const url = new URL(location.href);
+  // A status or live region (0.45.0 r01's house StatusPanel) counts only when it says the comparison failed.
+  return url.searchParams.get('from') === from && url.searchParams.get('to') === to
+    && !document.body.innerText.toLowerCase().includes('orders::get')
+    && ([...document.querySelectorAll(regions)].some(node => node.checkVisibility(visible) && (node.matches('[role="alert"]')
+      ? node.innerText.trim() : failed.test(node.innerText))) || plain().length > 0);
+};
+const plainMessages = (page, standing = []) => page.evaluate(failureView, { chrome: pageChrome, standing });
 
 async function comparisonFailure(page, baseUrl, mode, verdictTimeout = timeout, screenshotPath) {
   const errors = [];
   const onError = error => errors.push(String(error));
   page.on('pageerror', onError);
-  let precondition = mode === 'navigation';
+  let precondition = false;
   let attempted = false;
   let error;
   // Copy the successful page already showed is not the failure's message.
   let standing = [];
   try {
+    // The standing copy is the successful comparison's, so that comparison shows first on both paths.
+    await page.goto(`${baseUrl}/workers/orders-worker?tab=changelog&from=1.0.0&to=2.0.0`, { waitUntil: 'domcontentloaded', timeout });
+    // innerText applies text-transform, so a delivery that styles names in capitals reads ORDERS::GET.
+    await page.waitForFunction(pair => document.body.innerText.toLowerCase().includes('orders::get')
+      && (!pair || document.querySelectorAll('select')[0]?.value === '1.0.0' && document.querySelectorAll('select')[1]?.value === '2.0.0'),
+      mode === 'interaction', { timeout });
+    precondition = true;
+    // The house page fades in from opacity 0, and copy read during the fade is not visible yet, so it would not
+    // be standing. A page that still animates after two seconds (a looping dot) is read as it is.
+    await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running'),
+      null, { timeout: 2000 }).catch(() => {});
+    standing = await plainMessages(page);
+    attempted = true;
     if (mode === 'interaction') {
-      await page.goto(`${baseUrl}/workers/orders-worker?tab=changelog&from=1.0.0&to=2.0.0`, { waitUntil: 'domcontentloaded', timeout });
-      // innerText applies text-transform, so a delivery that styles names in capitals reads ORDERS::GET.
-      await page.waitForFunction(() => document.body.innerText.toLowerCase().includes('orders::get')
-        && document.querySelectorAll('select')[0]?.value === '1.0.0'
-        && document.querySelectorAll('select')[1]?.value === '2.0.0', null, { timeout });
-      precondition = true;
-      if (!precondition) throw new Error('Successful comparison was not present before changing the pair');
-      standing = await plainMessages(page);
-      const selects = page.locator('select');
-      attempted = true;
-      await selects.nth(1).selectOption('1.1.0', { timeout });
+      await page.locator('select').nth(1).selectOption('1.1.0', { timeout });
       const compare = page.getByRole('button', { name: /compare/i }).first();
       if (await compare.count() && await compare.isVisible()) await compare.click({ timeout });
     } else {
-      standing = await page.goto(`${baseUrl}/workers/orders-worker?tab=changelog&from=1.0.0&to=2.0.0`, { waitUntil: 'load', timeout })
-        .then(() => plainMessages(page)).catch(() => []);
-      attempted = true;
       await page.goto(`${baseUrl}/workers/orders-worker?tab=changelog&from=1.1.0&to=2.0.0`, { waitUntil: 'domcontentloaded', timeout });
     }
     const expectedFrom = mode === 'interaction' ? '1.0.0' : '1.1.0';
     const expectedTo = mode === 'interaction' ? '1.1.0' : '2.0.0';
-    await page.waitForFunction(({ from, to, regions, chrome, standing }) => {
-      const url = new URL(location.href);
-      const own = node => [...node.childNodes].filter(child => child.nodeType === Node.TEXT_NODE).map(child => child.textContent).join('');
-      // A status or live region (0.45.0 r01's house StatusPanel) counts only when it says the comparison failed.
-      return url.searchParams.get('from') === from && url.searchParams.get('to') === to
-        && !document.body.innerText.toLowerCase().includes('orders::get')
-        && ([...document.querySelectorAll(regions)].some(node => node.checkVisibility() && (node.matches('[role="alert"]')
-          ? node.innerText.trim() : /fail|error|unavailable|could not|unable/i.test(node.innerText)))
-          || [...document.querySelectorAll('main *')].some(node => !node.closest(chrome)
-            && node.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
-            && /fail|error|unavailable|could not|unable/i.test(own(node)) && /compar/i.test(node.innerText)
-            && !standing.includes(own(node).trim())));
-    }, { from: expectedFrom, to: expectedTo, regions: errorRegions, chrome: pageChrome, standing }, { timeout: verdictTimeout });
+    await page.waitForFunction(failureView,
+      { from: expectedFrom, to: expectedTo, regions: errorRegions, chrome: pageChrome, standing }, { timeout: verdictTimeout });
   } catch (failure) { error = String(failure); }
   try {
     const observed = {
       mode, precondition, attempted, error, errors, url: page.url(),
       selected: await page.locator('select').evaluateAll(nodes => nodes.map(node => node.value)),
       // document.querySelectorAll, unlike getByRole, skips Next's route announcer inside its shadow root.
-      alerts: await page.evaluate(regions => [...document.querySelectorAll(regions)].filter(node => node.checkVisibility())
+      alerts: await page.evaluate(regions => [...document.querySelectorAll(regions)]
+        .filter(node => node.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }))
         .map(node => node.innerText.trim()).filter(Boolean), errorRegions),
-      // The main-content messages outside any region that the verdict also accepts.
-      messages: (await plainMessages(page)).filter(text => !standing.includes(text)),
+      // The messages of main that the plain rule accepts, a region's own text included.
+      messages: await plainMessages(page, standing),
       body: (await page.locator('body').innerText()).slice(0, 6000),
     };
     if (screenshotPath) {

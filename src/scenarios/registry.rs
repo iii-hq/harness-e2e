@@ -214,9 +214,10 @@ impl Scenario for Registry {
         true
     }
 
-    /// Revision 1: validate-feature.cjs opens a row's own disclosure and reads
-    /// a failure message outside an ARIA region. Verification runs the probe
-    /// too, on a pinned delivery whose verdicts did not move.
+    /// Revision 1: validate-feature.cjs opens a row's own disclosure, reads a
+    /// failure message outside an ARIA region and no longer counts a
+    /// transparent one. Verification runs the probe too, on a pinned delivery
+    /// whose verdicts did not move.
     fn grader_revision(&self) -> u32 {
         u32::from(self.0 == 2)
     }

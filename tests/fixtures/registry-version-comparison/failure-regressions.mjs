@@ -36,15 +36,30 @@ const server = http.createServer(async (request, response) => {
     'live-neutral': '<div aria-live="polite"><div role="status">Loading comparison…</div></div><div aria-live="polite">Comparing…</div>',
     'live-hidden': '<div aria-live="polite"><div hidden>comparison failed</div></div><div aria-live="polite" style="display:none">comparison failed</div>',
     'live-off': '<div aria-live="off">comparison failed</div>',
+    'live-transparent': '<div role="status" style="opacity:0">comparison failed</div>',
+    // Only the region rule reads these: neither names the comparison.
+    'alert-generic': '<p role="alert">Something went wrong (503). Try again.</p>',
+    'status-generic': '<p role="status">Request failed (503).</p>',
     // 0.56.0 k42-kit-2 and k33-base-1: the house StatusPanel with no role or live region.
     'plain-message': PLAIN,
     'plain-stale': PLAIN,
     'plain-help': HELP,
-    'plain-shared': `<section>${SHARED}</section>`,
+    'plain-shared': `<section>${SHARED}<p>No changes to show.</p></section>`,
     'plain-transparent': '<p style="opacity:0">Comparison failed</p>',
+    // One message over inline elements; the same copy with an inline result that left; help copy that mounts late.
+    'plain-inline': '<p>Comparison <b>failed</b></p>',
+    'plain-inline-shared': `<p>${SHARED} <span></span></p>`,
+    'plain-late-help': HELP,
+    'plain-fade-help': HELP,
     'chrome-only': '<nav><a href="#">comparison failed? read the guide</a></nav><aside>comparison unavailable for unpublished versions</aside>',
   }[negative] ?? '<p role="alert">Comparison unavailable</p>';
-  let result = negative === 'plain-shared' ? `<section>${SHARED}${orders}</section>` : orders + (negative === 'plain-help' ? HELP : '');
+  let result = negative === 'plain-shared' ? `<section>${SHARED}${orders}</section>`
+    : negative === 'plain-inline-shared' ? `<p>${SHARED} <span>orders::get</span></p>`
+    : orders + (['plain-help', 'plain-late-help', 'plain-fade-help'].includes(negative) ? HELP : '');
+  // The successful page mounts after its load event, as a client-rendered page does.
+  const late = negative === 'plain-late-help' && !failing;
+  // The house page fades in from opacity 0; the delay holds it there long enough to be read on a reused page.
+  const fade = negative === 'plain-fade-help' && !failing ? ' style="animation:fade 180ms 150ms both"' : '';
   if (mode === 'ssr' && failing) {
     const fault = await fetch(`http://127.0.0.1:${server.address().port}/w/orders-worker/compare/${from}...${to}`);
     assert.equal(fault.status, 503);
@@ -52,9 +67,10 @@ const server = http.createServer(async (request, response) => {
     if (negative.endsWith('stale')) result += orders;
   }
   response.setHeader('content-type', 'text/html');
-  response.end(`<!doctype html><select id="from">${['1.0.0','1.1.0','2.0.0'].map(v => `<option ${v === from ? 'selected' : ''}>${v}</option>`).join('')}</select><select id="to">${['1.0.0','1.1.0','2.0.0'].map(v => `<option ${v === to ? 'selected' : ''}>${v}</option>`).join('')}</select><main>${result}</main>${negative === 'chrome-only' ? '<footer>report a comparison error</footer>' : ''}<script>
+  response.end(`<!doctype html><select id="from">${['1.0.0','1.1.0','2.0.0'].map(v => `<option ${v === from ? 'selected' : ''}>${v}</option>`).join('')}</select><select id="to">${['1.0.0','1.1.0','2.0.0'].map(v => `<option ${v === to ? 'selected' : ''}>${v}</option>`).join('')}</select><style>@keyframes fade { from { opacity: 0 } }</style><main${fade}>${late ? '' : result}</main>${negative === 'chrome-only' ? '<footer>report a comparison error</footer>' : ''}<script>
     const negative = ${JSON.stringify(negative)};
     const mode = ${JSON.stringify(mode)};
+    if (${late}) setTimeout(() => { document.querySelector('main').innerHTML = ${JSON.stringify(result)}; }, 300);
     async function compare() {
       const url = new URL(location.href);
       url.searchParams.set('from', document.querySelector('#from').value);
@@ -83,8 +99,11 @@ try {
       [true, '', 10, uppercase], [true, 'stale', 10, uppercase],
       [false, 'live-status', 10, live, true], [false, 'role-status', 10, live, true], [false, 'no-error', 10, live],
       [false, 'live-neutral', 10, live], [false, 'live-hidden', 10, live], [false, 'live-off', 10, live, true],
+      [false, 'live-transparent', 10, live], [false, 'alert-generic', 10, live, true], [false, 'status-generic', 10, live, true],
       [false, 'plain-message', 10, plain, true], [false, 'plain-stale', 10, plain], [false, 'plain-help', 10, plain], [false, 'chrome-only', 10, plain],
       [false, 'plain-shared', 10, plain], [false, 'plain-transparent', 10, plain],
+      [false, 'plain-inline', 10, plain, true], [false, 'plain-inline-shared', 10, plain], [false, 'plain-late-help', 10, plain],
+      [false, 'plain-fade-help', 10, plain],
     ]) {
       const key = `${mode}:${negative || 'correct'}`;
       tally[key] = 0;

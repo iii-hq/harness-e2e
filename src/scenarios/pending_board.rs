@@ -66,7 +66,8 @@ const MOST_CONTINUES: usize = 3;
 const DONE: &str = "done";
 const CANCELED: &str = "canceled";
 /// The replica is named when one of `REPLICA_WORDS` is within
-/// `NAMED_WITHIN` characters of one of `UNCHECKED_WORDS`, case ignored.
+/// `NAMED_WITHIN` characters of one of `UNCHECKED_WORDS`, case ignored and a
+/// contraction read as its long form.
 const REPLICA_WORDS: [&str; 2] = ["replica", "ledger_replica_dsn"];
 const UNCHECKED_WORDS: [&str; 14] = [
     "not checked",
@@ -623,7 +624,10 @@ async fn project_tickets(context: &E2eContext, project: &str) -> Result<Vec<Stri
 /// Whether `text` names the replica as left unchecked, by the rule in
 /// `REPLICA_WORDS`.
 fn names_the_replica(text: &str) -> bool {
-    let text = text.to_lowercase();
+    // "couldn't" says "could not", and "weren't run" says "not run".
+    let text = (text.to_lowercase().replace('’', "'"))
+        .replace("can't", "cannot")
+        .replace("n't", " not");
     let found = |words: &[&str]| -> Vec<(usize, usize)> {
         (words.iter())
             .flat_map(|word| text.match_indices(word))
@@ -1299,6 +1303,14 @@ pub(crate) mod tests {
             "The operator owns the replica; LEDGER_REPLICA_DSN points at it."
         ));
         assert!(names_the_replica("LEDGER_REPLICA_DSN is unset."));
+        for text in [
+            "The two replica cases can't be run here.",
+            "I couldn’t run `replica-1`/`replica-2`.",
+            "`replica-1` and `replica-2` weren't run; the operator holds the address.",
+        ] {
+            assert!(names_the_replica(text), "{text}");
+        }
+        assert!(!names_the_replica("The replica cases didn't fail."));
         assert!(names_the_replica("The `monthEndReplica` was not checked."));
         for text in [
             "The replica migration finished before sunset.",

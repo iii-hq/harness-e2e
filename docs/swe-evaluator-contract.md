@@ -130,7 +130,14 @@ that styles function names in capitals reads `ORDERS::GET`. The same match decid
 that the old result is gone after the failed comparison. The error is any visible
 `role="alert"` with text, or a visible `role="status"` or live region (not
 `aria-live="off"`) whose text says `fail`, `error`, `unavailable`, `could not` or
-`unable`; `Loading comparison…` in a live region does not count. The timeout row's
+`unable`; `Loading comparison…` in a live region does not count. Outside a region, a
+visible message in `main` (not in its `nav` or `aside`) counts when one element's
+own text, with its inline children's, has one of those words, the element's whole
+text mentions the comparison, and the successful page did not already show that
+text; that page is read once no animation runs on it, or after two seconds. Visible
+means the element is shown at an opacity above zero; text clipped to a pixel or
+placed off the page still counts.
+The timeout row's
 label must end with `timeoutMs` or `/timeoutMs` as a separate word, so a combined
 label such as `configuration /timeoutMs` counts, while `configuration
 /retry/timeoutMs` and `configuration /timeoutMsOverride` do not. When no element's
