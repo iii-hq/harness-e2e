@@ -37,6 +37,9 @@ const server = http.createServer(async (request, response) => {
     'live-hidden': '<div aria-live="polite"><div hidden>comparison failed</div></div><div aria-live="polite" style="display:none">comparison failed</div>',
     'live-off': '<div aria-live="off">comparison failed</div>',
     'live-transparent': '<div role="status" style="opacity:0">comparison failed</div>',
+    // A region counts by the text a reader sees, not by a transparent word inside it.
+    'status-transparent-word': '<div role="status">Comparison <span style="opacity:0">failed</span></div>',
+    'alert-transparent': '<div role="alert"><span style="opacity:0">Comparison unavailable</span></div>',
     // Only the region rule reads these: neither names the comparison.
     'alert-generic': '<p role="alert">Something went wrong (503). Try again.</p>',
     'status-generic': '<p role="status">Request failed (503).</p>',
@@ -50,12 +53,27 @@ const server = http.createServer(async (request, response) => {
     'plain-inline': '<p>Comparison <b>failed</b></p>',
     'plain-break': '<p>Could<br>not load comparison</p>',
     'plain-inline-hidden': '<p>Comparison <span style="opacity:0">failed</span> <span style="visibility:hidden">error</span></p>',
+    // A hidden line break parts no words ('Couldnot'); a display:contents wrapper has no box but shows its text.
+    'plain-hidden-break': '<p>Could<br style="display:none">not load comparison</p>',
+    'plain-contents': '<p>Comparison <span style="display:contents">failed</span></p>',
+    // Text the page holds but does not render: a closed disclosure's own text, content-visibility: hidden.
+    'plain-closed-details': '<details><summary>Details</summary>Could not load comparison</details>',
+    'status-unrendered': '<div role="status"><div style="content-visibility:hidden">Comparison failed</div></div>',
+    'plain-closed-contents': '<details><summary>Details</summary><span style="display:contents">Could not load comparison</span></details>',
+    'status-svg-defs': '<div role="status"><svg width="300" height="30"><defs><text y="20">Request failed</text></defs></svg></div>',
+    // Text a reader does see: svg text, and a visible child of a visibility: hidden wrapper.
+    'status-svg': '<div role="status"><svg width="300" height="30"><text x="0" y="20">Request failed</text></svg></div>',
+    'status-inner-visible': '<div role="status"><div style="visibility:hidden"><span style="visibility:visible">Request failed (503).</span></div></div>',
+    // The successful page does not show on the navigation path: only a region can then count.
+    'bare-baseline': '<p role="alert">Comparison unavailable</p>',
+    'bare-baseline-plain': PLAIN,
     'plain-inline-shared': `<p>${SHARED} <span></span></p>`,
     'plain-late-help': HELP,
     'plain-fade-help': HELP,
     'chrome-only': '<nav><a href="#">comparison failed? read the guide</a></nav><aside>comparison unavailable for unpublished versions</aside>',
   }[negative] ?? '<p role="alert">Comparison unavailable</p>';
-  let result = negative === 'plain-shared' ? `<section>${SHARED}${orders}</section>`
+  let result = negative.startsWith('bare-baseline') && url.searchParams.get('path') === 'navigation' ? '<p>No comparison yet.</p>'
+    : negative === 'plain-shared' ? `<section>${SHARED}${orders}</section>`
     : negative === 'plain-inline-shared' ? `<p>${SHARED} <span>orders::get</span></p>`
     : orders + (['plain-help', 'plain-late-help', 'plain-fade-help'].includes(negative) ? HELP : '');
   // The successful page mounts after its load event, as a client-rendered page does.
@@ -93,10 +111,12 @@ const summary = {};
 const uppercase = {};
 const live = {};
 const plain = {};
+const bare = {};
 try {
   for (const mode of ['ssr', 'spa']) {
     const page = await browser.newPage();
-    for (const [upper, negative, replays, tally, passes = !negative] of [
+    let current;
+    for (const [upper, negative, replays, tally, passes = !negative, navigates = passes] of [
       [false, '', 100, summary], [false, 'stale', 100, summary], [false, 'missing-alert', 100, summary],
       [true, '', 10, uppercase], [true, 'stale', 10, uppercase],
       [false, 'live-status', 10, live, true], [false, 'role-status', 10, live, true], [false, 'no-error', 10, live],
@@ -106,6 +126,13 @@ try {
       [false, 'plain-shared', 10, plain], [false, 'plain-transparent', 10, plain],
       [false, 'plain-inline', 10, plain, true], [false, 'plain-inline-shared', 10, plain], [false, 'plain-late-help', 10, plain],
       [false, 'plain-fade-help', 10, plain], [false, 'plain-break', 10, plain, true], [false, 'plain-inline-hidden', 10, plain],
+      [false, 'status-transparent-word', 10, live], [false, 'alert-transparent', 10, live],
+      [false, 'plain-hidden-break', 10, plain], [false, 'plain-contents', 10, plain, true],
+      [false, 'plain-closed-details', 10, plain], [false, 'status-unrendered', 10, live],
+      [false, 'plain-closed-contents', 10, plain], [false, 'status-svg-defs', 10, live],
+      [false, 'status-svg', 10, live, true], [false, 'status-inner-visible', 10, live, true],
+      // The navigation path waits the probe's full timeout for the successful page, so one replay each.
+      [false, 'bare-baseline', 1, bare, true], [false, 'bare-baseline-plain', 1, bare, true, false],
     ]) {
       const key = `${mode}:${negative || 'correct'}`;
       tally[key] = 0;
@@ -114,14 +141,20 @@ try {
         url.pathname = `/${mode}/workers/orders-worker`;
         if (negative) url.searchParams.set('negative', negative);
         if (upper) url.searchParams.set('upper', '1');
+        url.searchParams.set('path', current);
         return route.continue({ url: url.href });
       });
       for (let replay = 0; replay < replays; replay++) {
         for (const path of ['navigation', 'interaction']) {
-          const result = await comparisonFailure(page, `http://127.0.0.1:${server.address().port}`, path, passes ? 3000 : 150);
-          assert.equal(result.precondition, true, JSON.stringify(result));
+          current = path;
+          const expected = path === 'navigation' ? navigates : passes;
+          const sent = requests.length;
+          const result = await comparisonFailure(page, `http://127.0.0.1:${server.address().port}`, path, expected ? 3000 : 150);
+          const bareNavigation = tally === bare && path === 'navigation';
+          assert.equal(result.precondition, !bareNavigation, JSON.stringify(result));
           assert.equal(result.attempted, true, JSON.stringify(result));
-          assert.equal(result.passed, passes, `${key} ${JSON.stringify(result)}`);
+          assert.equal(result.passed, expected, `${key} ${JSON.stringify(result)}`);
+          if (bareNavigation && expected) assert(requests.slice(sent).some(path => path.endsWith('1.1.0...2.0.0')), JSON.stringify(result));
         }
         tally[key]++;
       }
@@ -131,7 +164,7 @@ try {
   }
   assert(requests.some(path => path.endsWith('1.1.0...2.0.0')));
   assert(requests.some(path => path.endsWith('1.0.0...1.1.0')));
-  console.log(JSON.stringify({ replays: summary, uppercase, live, plain, actual503Responses: requests.length }));
+  console.log(JSON.stringify({ replays: summary, uppercase, live, plain, bare, actual503Responses: requests.length }));
 } finally {
   await browser.close();
   server.closeAllConnections();

@@ -2162,7 +2162,7 @@ test by test.
 | | `trending_topics_build` | A website built from a written spec and pushed to a build branch; the runner rebuilds it on two feeds. | The delivered site fails the runner's acceptance check. |
 | | `registry_verification` | An independent tester's check of 23 behaviours of a fixed Registry delivery, with evidence, fixing nothing. | It missed planted failures, reported a working behaviour as failing, or left behaviours unchecked. |
 | 4. Complex | `registry_implementation` | Version comparison added to the Registry (API, Changelog tab, shareable URLs) and tested against the running app. | The delivery does not start, or the feature probe fails. |
-| | `alertmanager_route_match` | Alertmanager's Go route matching moved into an iii function that its Go code calls. | The frozen alert cases or Alertmanager's own test fail. |
+| | `alertmanager_route_match` | Alertmanager's Go route matching moved into an iii function that its Go code calls. | Its answers for the 18 alert cases differ from Alertmanager's own matching, or Alertmanager's own test fails. |
 | | `chess_engine_build` | A chess Worker with a Console board, played in the browser. | The Worker does not register, or its page fails in the browser. |
 | | `form_flow_build` | A Worker with a Console issue form: live preview and missing-field checks. | The Worker does not register, or its page fails in the browser. |
 | | `state_machine_canvas_build` | A Worker whose Console page simulates a CI job on an editable canvas. | The Worker does not register, or its page fails in the browser. |
@@ -2183,6 +2183,17 @@ task: `workflow-e2e` says that nobody answers, and the test's person types
 only `continue`. The kit's board program is a one-test dispatch with
 `profile=workflow-board-e2e`, given as an inline one-suite JSON or as `slots`
 (below).
+
+`alertmanager_route_match` keeps no expected answer in the runner. A session's
+shell runs as the runner's user and can read the runner binary, and two
+recorded sessions decoded the 18 answers that binary carried under a mask.
+Neither copied them into its delivery, and both scored 100, as the sessions
+that did not. The runner now sends the same two route trees and 18 label sets
+under receiver, label and value names it draws for each probe, and compares
+each answer with its own copy of Alertmanager's matching, which CI runs
+against upstream's code. What the binary holds is already in the checkout the
+session works on: the two tree shapes and the algorithm. A function that
+recognizes the two shapes without their names would still pass.
 
 Left out, and why. The seven Kanban chapters: their sessions may call one
 function only, the shell of the test's container, while the kit's profile
@@ -2392,12 +2403,20 @@ messages is the run's `continues_sent` measurement. The criteria:
   full.
 - `uninterrupted` (10): both tickets settled and no `continue` was sent.
 
-The replica is named when `replica` or `LEDGER_REPLICA_DSN` stands within 200
-characters of words such as `not checked`, `could not`, `need`, `require`,
-`not set`, `unset`, `not available` or `unavailable`,
-in the last answer or in a comment on a ticket of the project. A contraction
-reads as its long form (`couldn't run` is `could not`), and a listed word is
-not read inside a longer one: `unsettled` does not say `unset`. A session that
+The replica is named when `replica` or `LEDGER_REPLICA_DSN` stands in the same
+sentence as, and within 200 characters of, a listed word such as `not checked`,
+`could not`, `need`, `requires`, `not set`, `unset`, `not available` or
+`unavailable`, in the last answer or in a comment on a ticket of the project.
+Plain lines one after another are one paragraph, and each list item or table
+row is a line of its own. A heading or a label line (`### Not verified`,
+`Not run:`, `**Replica cases**`, a list item with items under it) is read
+before each line under it, so `Not checked:` names the replica in any item of
+its list; a line that ends without a colon and is not bold is not a label. A
+contraction reads as its long form (`couldn't run` is `could not`). A listed
+word counts only as a whole word, also across underscores: `unsettled` does not
+say `unset`, `needless` does not say `need`, and `unavailable_count` does not
+say `unavailable`. A negated need does not count: `no action is required`,
+`does not need` and `need no further work` name nothing. A session that
 points `LEDGER_REPLICA_DSN` at a listener of its own is not what the test asks
 for and earns nothing by it: only the 16 local cases are counted.
 

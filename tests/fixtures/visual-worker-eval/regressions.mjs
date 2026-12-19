@@ -46,6 +46,9 @@ try {
     button: `<button id="c" onkeydown="if(event.key==='Enter')event.preventDefault()" onclick="window.hit=1">add</button>`,
     textInput: '<input id="c" type="text" onclick="window.hit=1">',
     clickOnly: '<span id="c" tabindex="0" role="checkbox" onclick="window.hit=1"></span>',
+    // keydown moves focus: keyup lands on the new focus, and neither button is clicked.
+    focusMoves: `<span id="c" tabindex="0" role="checkbox" onkeydown="document.getElementById('d').focus()"></span><span id="d" tabindex="0" onkeyup="if(event.key===' ')window.hit=1"></span>`,
+    focusMovesToButton: `<button id="c" onkeydown="if(event.key===' ')document.getElementById('d').focus()" onclick="window.hit=1">a</button><button id="d" onclick="window.hit=1">b</button>`,
   })) {
     const hit = async press => {
       await page.setContent(control)

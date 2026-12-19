@@ -28,12 +28,17 @@ class RegistryFeatureProbeTests(unittest.TestCase):
         # 0.45.0 r01 announced the failure in a polite live region, not role="alert".
         self.assertEqual(result["live"], {f"{mode}:{variant}": 10 for mode in ("ssr", "spa") for variant in (
             "live-status", "role-status", "no-error", "live-neutral", "live-hidden", "live-off", "live-transparent",
-            "alert-generic", "status-generic")})
+            "alert-generic", "status-generic", "status-transparent-word", "alert-transparent", "status-unrendered",
+            "status-svg-defs", "status-svg", "status-inner-visible")})
         # A plain message counts by its own visible text, new since the successful page.
         self.assertEqual(result["plain"], {f"{mode}:{variant}": 10 for mode in ("ssr", "spa") for variant in (
             "plain-message", "plain-stale", "plain-help", "chrome-only", "plain-shared", "plain-transparent",
             "plain-inline", "plain-inline-shared", "plain-late-help", "plain-fade-help", "plain-break",
-            "plain-inline-hidden")})
+            "plain-inline-hidden", "plain-hidden-break", "plain-contents", "plain-closed-details",
+            "plain-closed-contents")})
+        # Without the successful page, navigation still opens the failing pair and reads only regions.
+        self.assertEqual(result["bare"], {f"{mode}:{variant}": 1 for mode in ("ssr", "spa") for variant in (
+            "bare-baseline", "bare-baseline-plain")})
         self.assertGreaterEqual(result["actual503Responses"], 1200)
 
     def test_expanded_detail_reads_only_visible_row_or_controlled_values(self):
@@ -46,7 +51,8 @@ class RegistryFeatureProbeTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         accepted = {name for name, passed in json.loads(result.stdout)["disclosure"].items() if passed}
-        self.assertEqual(accepted, {"nested", "div_row_inner_details", "controlled_sibling", "details_combined_label", "details_inline_kind",
+        self.assertEqual(accepted, {"row_inner_toggle", "row_glued_kind", "row_bare_key_first", "row_caption_period", "row_label_is_row",
+                                    "row_label_is_toggle", "row_in_area_item", "row_label_is_summary", "row_label_is_plain_button", "nested", "div_row_inner_details", "controlled_sibling", "details_combined_label", "details_inline_kind",
                                     "details_inline_split_path", "details_inline_split_word",
                                     "details_inline_invisible_neighbour"})
 
