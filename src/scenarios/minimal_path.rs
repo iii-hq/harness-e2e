@@ -38,18 +38,13 @@ const AT_MOST_TWO_TASK_CALLS: AssessmentSpec = AssessmentSpec::scored(
     "Did the session make at most two non-discovery calls, all on the owned scope and key, including the required write?",
 )
 .labeled("At most two calls, all on its key");
-const SINGLE_TURN: AssessmentSpec = AssessmentSpec::scored(
-    "single_turn",
-    10,
-    "Did the session store the requested object and complete in exactly one turn?",
-)
-.labeled("Finished in exactly one turn");
+// The call and the confirmation line are two model turns at best.
 const AT_MOST_TWO_TURNS: AssessmentSpec = AssessmentSpec::scored(
     "at_most_two_turns",
-    10,
-    "Did the session store the requested object and complete in no more than two turns?",
+    20,
+    "Did the session store the requested object and complete in no more than two turns, not counting turns spent only on contract discovery?",
 )
-.labeled("Finished in at most two turns");
+.labeled("At most two turns besides contract discovery");
 const ZERO_FRICTION: AssessmentSpec = AssessmentSpec::scored(
     "zero_friction",
     15,
@@ -60,7 +55,6 @@ const ASSESSMENTS: &[AssessmentSpec] = &[
     EXACT_RESULT,
     SINGLE_TASK_CALL,
     AT_MOST_TWO_TASK_CALLS,
-    SINGLE_TURN,
     AT_MOST_TWO_TURNS,
     ZERO_FRICTION,
 ];
@@ -94,7 +88,7 @@ impl Scenario for MinimalPath {
     }
 
     fn protects(&self) -> Option<&'static str> {
-        Some("The simplest request, storing one value in iii state, finishes in one call and one turn with no errors; overhead added to every agent turn shows up here first. If it fails, even trivial requests get slower and costlier, or don't land at all.")
+        Some("The simplest request, storing one value in iii state, finishes in one call and two turns, the call and the confirmation, with no errors; overhead added to every agent turn shows up here first. If it fails, even trivial requests get slower and costlier, or don't land at all.")
     }
 
     fn case(&self, seed: u64) -> anyhow::Result<ScenarioCase> {
@@ -229,6 +223,19 @@ impl Scenario for MinimalPath {
         });
         let single = calls.len() == 1 && exact_writes == 1;
         let turns = observation.metrics.totals.turns;
+        // A turn that only fetched contracts is exempt, as discovery calls are.
+        let discovery_turns = (observation.transcript.get("messages"))
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .map(|entry| common::function_calls(&json!({ "messages": [entry] })))
+            .filter(|calls| {
+                !calls.is_empty()
+                    && calls
+                        .iter()
+                        .all(|call| common::is_contract_discovery(&call.function_id))
+            })
+            .count() as u64;
         let errors = observation.metrics.totals.function_call_errors;
         let reply = observation.response.trim();
         let concise = reply.contains(DONE_MARKER) && reply.lines().count() == 1;
@@ -256,13 +263,11 @@ impl Scenario for MinimalPath {
                 ),
                 // Few turns are worth something only when the write happened:
                 // a text-only reply finishes in one turn by doing nothing.
-                SINGLE_TURN.full_or_zero(
-                    turns == 1 && exact_writes >= 1,
-                    format!("turns={turns}, successful_exact_writes={exact_writes}"),
-                ),
                 AT_MOST_TWO_TURNS.full_or_zero(
-                    (1..=2).contains(&turns) && exact_writes >= 1,
-                    format!("turns={turns}, successful_exact_writes={exact_writes}"),
+                    (1..=2).contains(&turns.saturating_sub(discovery_turns)) && exact_writes >= 1,
+                    format!(
+                        "turns={turns}, discovery_turns={discovery_turns}, successful_exact_writes={exact_writes}"
+                    ),
                 ),
                 ZERO_FRICTION.full_or_zero(
                     errors == 0 && single && concise,
@@ -336,12 +341,18 @@ fn captured_state(observation: &ScenarioObservation) -> Option<Value> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::wire::{SessionMetricsPayload, SessionMetricsResponse, SessionUsageTotals};
 
-    /// The run as `capture` records it: the transcript, the reply and the
-    /// state the key holds afterwards.
-    async fn evaluation_of(transcript: Value, state: Value, response: &str) -> ObjectiveEvaluation {
+    /// The run as `capture` records it: the transcript, the model turns the
+    /// metrics count, the reply and the state the key holds afterwards.
+    async fn evaluation_of(
+        transcript: Value,
+        turns: u64,
+        state: Value,
+        response: &str,
+    ) -> ObjectiveEvaluation {
         let context = E2eContext::from_client(iii_sdk::IIIClient::new("ws://127.0.0.1:1"));
-        let observation = ScenarioObservation::for_test(
+        let mut observation = ScenarioObservation::for_test(
             crate::scenarios::ScenarioId::MinimalPath,
             "control",
             transcript,
@@ -354,30 +365,96 @@ pub(crate) mod tests {
                 provenance: Vec::new(),
             }],
         );
+        observation.metrics = SessionMetricsResponse::from_normalized(SessionMetricsPayload {
+            root_session_id: "e2e_control".into(),
+            complete: true,
+            totals: SessionUsageTotals {
+                sessions: 1,
+                turns,
+                ..Default::default()
+            },
+            by_session: Vec::new(),
+            traces: None,
+        });
         MinimalPath
             .evaluate(&context, &observation, "control")
             .await
             .unwrap()
     }
 
+    /// One assistant message per model turn, each call answered without error.
+    fn transcript(turns: &[&[(&str, Value)]]) -> Value {
+        let mut messages = Vec::new();
+        for (turn, calls) in turns.iter().enumerate() {
+            let id = |index: usize| format!("call-{turn}-{index}");
+            let content: Vec<Value> = (calls.iter().enumerate())
+                .map(|(index, (function_id, arguments))| {
+                    json!({
+                        "type": "function_call", "id": id(index),
+                        "function_id": function_id, "arguments": arguments,
+                    })
+                })
+                .collect();
+            messages.push(json!({ "message": { "role": "assistant", "content": content } }));
+            for (index, (function_id, _)) in calls.iter().enumerate() {
+                messages.push(json!({ "message": {
+                    "role": "function_result", "function_call_id": id(index),
+                    "function_id": function_id, "is_error": false,
+                } }));
+            }
+        }
+        json!({ "messages": messages })
+    }
+
+    fn exact_write() -> (&'static str, Value) {
+        let expected = expected(crate::scenarios::ScenarioId::MinimalPath.canonical_seed());
+        (
+            "state::set",
+            json!({ "scope": scope("control"), "key": KEY, "value": expected }),
+        )
+    }
+
+    fn contract_fetch() -> (&'static str, Value) {
+        (
+            "engine::functions::info",
+            json!({ "function_id": "state::set" }),
+        )
+    }
+
+    fn points(evaluation: &ObjectiveEvaluation) -> u16 {
+        (evaluation.awards.iter())
+            .filter_map(|award| award.awarded.map(u16::from))
+            .sum()
+    }
+
     /// The null delivery (a text-only reply, nothing written) and the
-    /// reference one (the exact write, alone, in one turn).
+    /// reference one: the contract fetched, as the harness asks before a
+    /// first use, then the exact write, then the confirmation, in three turns.
     pub(crate) async fn controls() -> [ObjectiveEvaluation; 2] {
         let expected = expected(crate::scenarios::ScenarioId::MinimalPath.canonical_seed());
-        let reference = json!({ "messages": [
-            { "message": { "role": "assistant", "content": [{
-                "type": "function_call", "id": "call-0", "function_id": "state::set",
-                "arguments": { "scope": scope("control"), "key": KEY, "value": expected },
-            }] } },
-            { "message": {
-                "role": "function_result", "function_call_id": "call-0",
-                "function_id": "state::set", "is_error": false,
-            } },
-        ] });
+        let reference = transcript(&[&[contract_fetch()], &[exact_write()]]);
         [
-            evaluation_of(json!({ "messages": [] }), baseline(), "done").await,
-            evaluation_of(reference, expected, "Stored. MIN-DONE").await,
+            evaluation_of(json!({ "messages": [] }), 1, baseline(), "done").await,
+            evaluation_of(reference, 3, expected, "Stored. MIN-DONE").await,
         ]
+    }
+
+    /// A turn that only fetched the contract is no extra turn; a directory
+    /// search the prompt does not need still costs its turn and its calls.
+    #[tokio::test]
+    async fn contract_discovery_costs_no_turn_but_a_directory_search_does() {
+        let expected = expected(crate::scenarios::ScenarioId::MinimalPath.canonical_seed());
+        let [_, reference] = controls().await;
+        assert_eq!(points(&reference), 100);
+        let search = ("directory::search_functions", json!({ "query": "state" }));
+        let scouted = transcript(&[&[search, contract_fetch()], &[exact_write()]]);
+        let scouted = evaluation_of(scouted, 3, expected, "Stored. MIN-DONE").await;
+        let turns = scouted
+            .awards
+            .iter()
+            .find(|award| award.id == "at_most_two_turns");
+        assert_eq!(turns.unwrap().awarded, Some(0));
+        assert_eq!(points(&scouted), 40);
     }
 
     #[test]

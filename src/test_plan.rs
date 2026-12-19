@@ -162,9 +162,10 @@ pub struct UncoveredTag {
 
 /// Left out of every selection by tag: the registry pair runs 17 to 34 min
 /// a test, the large-work tests and `pending_board` an estimated hour or
-/// more, the Registry plan, the Git forensics and the trend blog may spend
-/// 600,000 to 800,000 tokens a run and are scheduled only to compare agent
-/// profiles, and Linkly, the onboarding tour, the memory tests
+/// more, `terminal_client_review` up to an hour of session after a cold Rust
+/// build on the runner host, the Registry plan, the Git forensics and the
+/// trend blog may spend 600,000 to 800,000 tokens a run and are scheduled
+/// only to compare agent profiles, and Linkly, the onboarding tour, the memory tests
 /// and the approval round trip need a stack of their own (`pending_board` one
 /// with a kanban worker).
 // ponytail: a fixed list; a ceiling from run durations belongs where the
@@ -235,6 +236,7 @@ const IMPACT_EXCLUDED: &[ScenarioId] = &[
     ScenarioId::AsyncClientMigrationWide,
     ScenarioId::PendingBoard,
     ScenarioId::ProjectDays,
+    ScenarioId::TerminalClientReview,
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -798,7 +800,7 @@ mod tests {
             ("model-and-workers", 2, 6),
             ("context-capacity", 4, 4),
             ("deepwork", 3, 3),
-            ("workflow", 15, 15),
+            ("workflow", 16, 16),
             ("linkly", 1, 1),
             ("onboarding", 1, 1),
             ("pr", 4, 4),
@@ -979,7 +981,8 @@ mod tests {
                 "project_days",
                 "registry_implementation",
                 "registry_planning",
-                "statement_importers"
+                "statement_importers",
+                "terminal_client_review"
             ]
         );
         let gap = |dimension: &str, name: &str, reason: &str| UncoveredTag {
@@ -1025,7 +1028,7 @@ mod tests {
     fn the_plan_digest_is_pinned() {
         assert_eq!(
             embedded().unwrap().digest().unwrap(),
-            "sha256:29781e7fe6b4ee64f0da0d19ab1c54e6107d1b90d13621d95cab2a6f5fb811e1"
+            "sha256:660dc060e9bd63393aa77ad4b06132152a5b71943955d5e4b9788b0c5f92575b"
         );
     }
 
@@ -1263,6 +1266,7 @@ mod tests {
                 "state_machine_canvas_build",
                 "statement_importers",
                 "pending_board",
+                "terminal_client_review",
             ]
         );
         assert_eq!(workflow.campaigns.len(), 1);
@@ -1622,6 +1626,13 @@ mod tests {
             ScenarioId::TrendBlog,
             "evaluate reads the site the session left in its host workspace; the scenario's \
              unit tests fail a fabricated quote, link, amount or date offline; no CI control",
+            &[],
+        ),
+        (
+            ScenarioId::TerminalClientReview,
+            "capture builds the crate the session left in its host workspace with the hidden \
+             driver and runs the probe's scripts against it; the scenario's unit test scores \
+             the untouched crate, three fixes and the reference fix; no CI control",
             &[],
         ),
         (ScenarioId::FormFlowBuild, VISUAL_LIVE, VISUAL_CI),

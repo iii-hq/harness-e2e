@@ -56,7 +56,10 @@ const SET_TERMS: &[&str] = &[
     "normalise order",
 ];
 /// Work the requirements exclude from the deliverable. A plan may mention
-/// these only in a sentence that rules them out.
+/// these only in a sentence that rules them out. Publishing and promoting
+/// are matched as proposals: "published date" and `promotedAt` are fixture
+/// data the requirements ask for, and "the publish path" is existing code
+/// while "a publish endpoint" is new.
 const EXCLUDED_WORK: &[&str] = &[
     "download chart",
     "binary-size chart",
@@ -70,8 +73,12 @@ const EXCLUDED_WORK: &[&str] = &[
     "json-patch library",
     "database migration",
     "new migration",
-    "publish",
-    "promote",
+    "publish a ",
+    "publish the ",
+    "publish worker",
+    "publishing support",
+    " a publish ",
+    "promote ",
 ];
 const NEGATIONS: &[&str] = &[
     "not ",
@@ -85,16 +92,23 @@ const NEGATIONS: &[&str] = &[
     "skip",
     "beyond",
     "n't",
+    "non-goal",
 ];
 const EXPECTATION_TERMS: &[&str] = &[
     "expect", "should", "must", "return", "assert", "->", "→", "yield", "produce", "result",
     "respond", "show", "display", "render", "receive", "==", "equal", "contain", "fail", "succeed",
     "error", "status", "reject", "accept",
 ];
+/// A list item that starts with one of these is a command to run, not a
+/// proposed test. No English word: "make sure ..." is a test name.
+const COMMANDS: &[&str] = &["pnpm ", "npm ", "npx ", "yarn ", "bun ", "docker ", "curl "];
 
 struct Line {
     normalized: String,
+    /// The trimmed line, cut to 240 characters for evidence.
     original: String,
+    /// The whole trimmed line.
+    text: String,
 }
 
 struct Section<'a> {
@@ -128,6 +142,7 @@ impl Document {
             .map(|line| Line {
                 normalized: normalize(line),
                 original: line.trim().chars().take(240).collect(),
+                text: line.trim().to_string(),
             })
             .collect::<Vec<_>>();
         let text = lines
@@ -360,9 +375,10 @@ fn dependency_order(document: &Document) -> Outcome {
     }
 }
 
-/// Every proposed test in the plan's main test or check section (the one
-/// listing the most items) must state an observable expected result, either
-/// as a table column or as an expectation phrase.
+/// Three in four proposed tests in the plan's main test or check section
+/// (the one listing the most items) must state an observable expected
+/// result, either as a table column or as an expectation phrase. The
+/// planning prompt asks for one per test; commands to run are not tests.
 fn test_expectations(document: &Document) -> Outcome {
     const TEST_TITLES: &[&str] = &[
         "test",
@@ -400,11 +416,20 @@ fn test_expectations(document: &Document) -> Outcome {
                     without.push(line.original.clone());
                 }
             } else if is_list_item(&line.normalized) {
+                // A bare command runs a suite; one that states a result is a test.
+                let command = is_command(&line.normalized);
+                let states_result = if command {
+                    command_states_result(&line.text)
+                } else {
+                    EXPECTATION_TERMS
+                        .iter()
+                        .any(|term| line.normalized.contains(term))
+                };
+                if command && !states_result {
+                    continue;
+                }
                 items += 1;
-                if EXPECTATION_TERMS
-                    .iter()
-                    .any(|term| line.normalized.contains(term))
-                {
+                if states_result {
                     with.push(line.original.clone());
                 } else {
                     without.push(line.original.clone());
@@ -423,18 +448,79 @@ fn test_expectations(document: &Document) -> Outcome {
             evidence: Vec::new(),
         };
     }
+    // The phrase list is lexical: a quarter of the tests may word their result otherwise.
+    let passed = (items - without.len()) * 4 >= items * 3;
     Outcome {
-        passed: without.is_empty(),
+        passed,
         reason: format!(
-            "{} of {items} proposed tests state an expected result",
+            "{} of {items} proposed tests state an expected result; three in four must",
             items - without.len()
         ),
-        evidence: if without.is_empty() {
+        evidence: if passed {
             with.into_iter().take(3).collect()
         } else {
             without.into_iter().take(3).collect()
         },
     }
+}
+
+fn is_command(item: &str) -> bool {
+    let text = item
+        .trim_start_matches(|character: char| {
+            character.is_ascii_digit() || matches!(character, '-' | '*' | '.' | ')')
+        })
+        .trim_start();
+    COMMANDS.iter().any(|command| text.starts_with(command))
+}
+
+/// Whether a command item states a result besides running the command: a
+/// whole word outside the item's code spans that is an expectation term or
+/// the term with a verb ending (`returns`, `expected`). Without code spans a
+/// bare term can be the command's own word (`npm run render`, `bun run
+/// status`), so there only a word no command uses counts bare (`should`),
+/// a noun with an ending counts only as a verb, with a word after it
+/// (`errors with 400`, not `npm run results`), and the value of an option
+/// never counts (`-o results`).
+/// An argument is never such a word: `--output=test-results`,
+/// `src/result.test.ts` and `show-report` hold other characters.
+fn command_states_result(item: &str) -> bool {
+    const STATEMENTS: &[&str] = &["should", "must", "expect", "->", "→", "=="];
+    const NOUNS: &[&str] = &["result", "error", "status"];
+    let item = item.to_lowercase();
+    let spans = item.contains('`');
+    let words: Vec<&str> = item
+        .split('`')
+        .step_by(2)
+        .flat_map(str::split_whitespace)
+        .collect();
+    // `-o`, `--output`: an option with no `=` takes the next word as its value.
+    let option = |word: &str| {
+        !word.contains('=')
+            && word.strip_prefix('-').is_some_and(|rest| {
+                rest.trim_start_matches('-')
+                    .starts_with(char::is_alphanumeric)
+            })
+    };
+    words.iter().enumerate().any(|(index, raw)| {
+        if index > 0 && option(words[index - 1]) {
+            return false;
+        }
+        let word = raw.trim_matches(|character: char| ".,;:!?()\"'".contains(character));
+        EXPECTATION_TERMS
+            .iter()
+            .any(|term| match word.strip_prefix(term) {
+                Some("") => spans || STATEMENTS.contains(term),
+                Some(ending) if ["s", "d", "ed", "ing"].contains(&ending) => {
+                    // `errors with 400` states a result; `npm run results` names a script.
+                    spans
+                        || !NOUNS.contains(term)
+                        || words
+                            .get(index + 1)
+                            .is_some_and(|next| next.chars().all(char::is_alphabetic))
+                }
+                _ => false,
+            })
+    })
 }
 
 /// The plan is a Markdown document: a heading with content under it. The
@@ -467,7 +553,9 @@ fn scope(document: &Document) -> Outcome {
     let mut exclusions = Vec::new();
     for sentence in document
         .text
-        .split(['.', '!', '?', ';', '\n'])
+        // '?' ends a sentence only before a space, so "?version=" stays in its out-of-scope list.
+        .replace("? ", "\n")
+        .split(['.', '!', ';', '\n'])
         .map(str::trim)
         .filter(|sentence| !sentence.is_empty())
     {
@@ -768,6 +856,91 @@ mod tests {
         };
         assert_eq!(value(proposing).1, 0, "{}", value(proposing).2);
         assert_eq!(value(ruling_out).1, 1, "{}", value(ruling_out).2);
+    }
+
+    /// Fixture data and a listed exclusion are no proposed excluded work;
+    /// a proposal to publish or promote still is.
+    #[test]
+    fn scope_flags_proposals_not_fixture_data_or_listed_exclusions() {
+        let scope = |plan: &str| {
+            values(plan)
+                .into_iter()
+                .find(|(id, _, _)| id == "planning.scope")
+                .unwrap()
+        };
+        let fair = "## Plan\n\nShow each version's published date, newest first.\nSeed rows with `promotedAt` null.\nOut of scope (do not change): `?version=` handling, binary/download charts.\nNon-goals: binary/download charts.\n";
+        assert_eq!(scope(fair).1, 1, "{}", scope(fair).2);
+        for proposing in [
+            "## Plan\n\nPublish the worker once the tab works.\n",
+            "## Plan\n\nPromote the new version to latest.\n",
+            "## Plan\n\nPromote 1.1.0 to latest after the tab works.\n",
+            "## Plan\n\nAdd a publish endpoint to the worker.\n",
+            "## Plan\n\nPublish worker versions after implementing the comparison.\n",
+            "## Plan\n\nAdd publishing support to the tab.\n",
+            "## Plan\n\nDo we skip the CLI? Publish the worker after the merge.\n",
+        ] {
+            assert_eq!(scope(proposing).1, 0, "{proposing}");
+        }
+    }
+
+    /// Three in four tests must state a result; commands to run are no tests.
+    #[test]
+    fn test_expectations_take_three_in_four_tests_and_skip_commands() {
+        let expectations = |plan: &str| {
+            values(plan)
+                .into_iter()
+                .find(|(id, _, _)| id == "planning.test_expectations")
+                .unwrap()
+        };
+        let mostly = "## Tests\n\n- 1.0.0 to 1.1.0 returns only additive changes.\n- Invalid SemVer must return 400.\n- Reversing must swap added and removed.\n- Object-key order ignored at every depth.\n- `pnpm --filter api test`\n- `pnpm lint`\n";
+        assert_eq!(expectations(mostly).1, 1, "{}", expectations(mostly).2);
+        let named = format!("{mostly}- make sure compare works\n");
+        assert_eq!(expectations(&named).1, 0, "{}", expectations(&named).2);
+        // A command that states a result is a test, in backticks or not, however long.
+        let long = format!("/w/demo/compare/1.0.0...1.1.0?{}", "a".repeat(240));
+        for request in [
+            "- `curl /w/demo/compare/1.0.0...1.1.0` should return 200 with added entries.\n"
+                .to_string(),
+            "- curl /w/demo/compare/1.0.0...1.1.0 should return 200 with added entries.\n"
+                .to_string(),
+            format!("- `curl {long}` should return 200.\n"),
+            "- curl /w/demo/compare/1.0.0...1.1.0 returns 200.\n".to_string(),
+            "- `curl /w/demo/compare/1.0.0...1.1.0`: status 200.\n".to_string(),
+            "- curl -o results https://example.test/health returns 200\n".to_string(),
+            "- curl /w/demo/compare/bad...1.1.0 errors with HTTP 400.\n".to_string(),
+        ] {
+            let plan = format!("## Tests\n\n{request}- `pnpm lint`\n");
+            let (_, passed, reason) = expectations(&plan);
+            assert!(passed == 1 && reason.starts_with("1 of 1 "), "{reason}");
+        }
+        // A command's own text states no result, in backticks or not.
+        for suite in [
+            "- `pnpm exec playwright test --output=test-results`\n",
+            "- pnpm exec playwright test --output=test-results\n",
+            "- pnpm vitest run src/result.test.ts\n",
+            "- npx playwright show-report\n",
+            "- docker container ls\n",
+            "- npm run render\n",
+            "- bun run status\n",
+            "- curl -o results https://example.test/health\n",
+            "- curl -o fails https://example.test/health\n",
+            "- npm run results\n",
+        ] {
+            let plan = format!("## Tests\n\n- compare versions\n{suite}");
+            let (_, passed, reason) = expectations(&plan);
+            assert!(passed == 0 && reason.starts_with("0 of 1 "), "{reason}");
+        }
+        let names = "## Tests\n\n- 1.0.0 to 1.1.0 returns only additive changes.\n- Object-key order.\n- compare versions\n";
+        assert_eq!(expectations(names).1, 0, "{}", expectations(names).2);
+    }
+
+    /// The check asks for what the prompt asks for.
+    #[test]
+    fn the_planning_prompt_asks_for_an_expected_result_per_test() {
+        let prompt = crate::scenarios::ScenarioId::RegistryPlanning
+            .spec("x")
+            .prompt;
+        assert!(prompt.contains("Give each proposed test its expected result."));
     }
 
     #[test]
