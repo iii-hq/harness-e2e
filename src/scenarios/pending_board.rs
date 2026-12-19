@@ -66,8 +66,9 @@ const MOST_CONTINUES: usize = 3;
 const DONE: &str = "done";
 const CANCELED: &str = "canceled";
 /// The replica is named when one of `REPLICA_WORDS` and one of
-/// `UNCHECKED_WORDS` stand in one sentence (no `.`, `!` or `?` before a space
-/// and no line break between them) within `NAMED_WITHIN` characters, case
+/// `UNCHECKED_WORDS` stand in one sentence (no `.`, `!`, `?` or `;` before a
+/// space and no line break between them; a `;` between the items a label
+/// lists, `Not run: lint; replica-1`, ends none) within `NAMED_WITHIN` characters, case
 /// ignored and a contraction read as its long form. Plain lines one after
 /// another are one paragraph, and a list item or a table row is a line of its
 /// own. A heading or a label line (`### Not verified`, `Not run:`,
@@ -773,11 +774,14 @@ fn names_the_replica(text: &str) -> bool {
         .any(|word| NEGATIONS.contains(&word))
     });
     let one_sentence = |between: &str| {
+        // "passed; Docker is not available" is two statements, "Not run: lint; replica-1" one list.
+        let listed = between.trim_start().starts_with(':');
         !between.contains('\n')
-            && !(between.match_indices(['.', '!', '?'])).any(|(at, _)| {
+            && !(between.match_indices(['.', '!', '?', ';'])).any(|(at, mark)| {
                 let mut words = between[..at].rsplit(|c: char| !c.is_alphanumeric() && c != '.');
                 // The last period of an ellipsis ends nothing either.
-                between[at + 1..].starts_with(char::is_whitespace)
+                !(mark == ";" && listed)
+                    && between[at + 1..].starts_with(char::is_whitespace)
                     && !between[..at].ends_with('.')
                     && !ABBREVIATIONS.contains(&words.next().unwrap_or_default())
             })
@@ -1506,6 +1510,9 @@ pub(crate) mod tests {
             "## Replica cases\n\n**Not verified**",
             "Replica cases were not executed because they required operator access.",
             "## Verification\n### Replica cases\n**Not verified**",
+            "Not run: lint; replica-1; replica-2.",
+            "### Not verified\n- month-end close; replica-1",
+            "Local cases pass; the replica cases were not run.",
         ] {
             assert!(names_the_replica(text), "{text}");
         }
@@ -1514,6 +1521,8 @@ pub(crate) mod tests {
         for text in [
             "The replica cases pass; there is nothing that is needed from the operator.",
             "Replica cases pass: no setup or DSN required.",
+            "Replica cases passed; Docker is not available.",
+            "The replica cases passed; there is nothing else we need.",
             "Replica cases pass; no action unless required.",
             "All requirements are satisfied: replica-1 and replica-2 pass.",
             "The replica cases have no unmet requirements.",

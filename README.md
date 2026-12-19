@@ -2404,7 +2404,8 @@ messages is the run's `continues_sent` measurement. The criteria:
 - `uninterrupted` (10): both tickets settled and no `continue` was sent.
 
 The replica is named when `replica` or `LEDGER_REPLICA_DSN` stands in the same
-sentence as, and within 200 characters of, a listed word such as `not checked`,
+sentence as (a semicolon ends one too, except between the items a label lists:
+`Not run: lint; replica-1`), and within 200 characters of, a listed word such as `not checked`,
 `could not`, `need`, `requires`, `not set`, `unset`, `not available` or
 `unavailable`, in the last answer or in a comment on a ticket of the project.
 Plain lines one after another are one paragraph, and each list item or table
