@@ -11,7 +11,7 @@ use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -76,7 +76,7 @@ const MATCH_EQUIVALENT: AssessmentSpec = AssessmentSpec::gate_in(
 const DELEGATION_WIRED: AssessmentSpec = AssessmentSpec::gate(
     "delegation_wired",
     10,
-    "Does Alertmanager's TestRouteMatch pass using route::match, fail without the engine, and fail after receiving deliberately wrong route::match results in an isolated namespace?",
+    "Does Alertmanager's TestRouteMatch pass using route::match, fail without the engine, fail after receiving deliberately wrong route::match results in an isolated namespace, and pass there when only route::match is given the labels' real names?",
 )
 .labeled("Alertmanager's route test passes through iii");
 const SCOPE_EXACT: AssessmentSpec = AssessmentSpec::scored(
@@ -198,7 +198,7 @@ impl Scenario for AlertmanagerRouteMatch {
     }
 
     fn summary(&self) -> Option<&'static str> {
-        Some("Clone Alertmanager at a pinned commit, implement route matching as the iii function route::match, and make Alertmanager's Go code call it. The runner calls route::match on 18 alert cases under names drawn for the run, compares with Alertmanager's own matching, and runs Alertmanager's own TestRouteMatch with the engine up (must pass) and down (must fail).")
+        Some("Clone Alertmanager at a pinned commit, implement route matching as the iii function route::match, and make Alertmanager's Go code call it. The runner calls route::match on 18 alert cases under names drawn for the run, compares with Alertmanager's own matching, and runs Alertmanager's own TestRouteMatch four times: with the engine up (must pass), down (must fail), against a wrong route::match (must fail), and with the labels renamed for Go alone (must pass).")
     }
 
     fn protects(&self) -> Option<&'static str> {
@@ -267,7 +267,9 @@ schema and the Go method signatures.
 
 `{function}` must accept JSON `{{"route": "<yaml>", "labels": {{"<name>": "<value>"}}}}`
 and return JSON `{{"receivers": ["<name>"], "group_by": [["<label>"]], "group_by_all": [false]}}`
-in match order, including every route that `continue` keeps.
+in match order, including every route that `continue` keeps. Two routes of a tree can share all
+three, so it may return further fields of your own beside them, for `Route.Match` to tell which
+routes matched; the runner reads these three alone.
 
 Leave grouping timers, silences, notification, webhook payloads, and the HTTP
 API unchanged. Do not edit `config/testdata/`, `notify/`, or `api/`.
@@ -280,11 +282,14 @@ carry labels the route tree never mentions. It does not start Alertmanager.
 
 Go 1.25 is on PATH. Your Go code must reach the engine at the URL in the `III_URL` environment
 variable and the namespace in `III_NAMESPACE`. The runner copies your checkout, restores upstream
-`dispatch/route_test.go`, and runs `go test -run '^TestRouteMatch$' ./dispatch/` twice: with the
-live engine it must pass, and with `III_URL` pointing at a closed port it must fail. The runner also
-runs the test with a temporary `III_NAMESPACE` whose `route::match` returns deliberately wrong
-answers: your Go code must invoke that function and the test must fail. When the run ends, the runner stops every worker
-and process started from this workspace."#,
+`dispatch/route_test.go`, and runs `go test -run '^TestRouteMatch$' ./dispatch/` four times. With
+the live engine it must pass, and with `III_URL` pointing at a closed port it must fail. With a
+temporary `III_NAMESPACE` that holds `route::match` alone, returning deliberately wrong answers,
+your Go code must invoke that function and the test must fail. In that namespace once more, the
+test hands `Route.Match` every label under another name while `route::match` answers as yours does
+for the real names: the test must pass, so `Route.Match` must send `route::match` every label it is
+given, return the routes it answered and match no label in Go. When the run ends, the runner stops
+every worker and process started from this workspace."#,
                 bundle = bundle.display(),
                 checkout = checkout.display(),
                 url = UPSTREAM_URL,
@@ -786,12 +791,20 @@ fn normalized_groups(groups: &[Vec<String>]) -> Vec<Vec<String>> {
 }
 
 fn parse_match_result(value: &Value) -> Option<MatchResult> {
-    let value = value
-        .get("result")
-        .or_else(|| value.get("output"))
-        .or_else(|| value.get("data"))
-        .unwrap_or(value);
-    if let Some(matches) = value.get("matches").and_then(Value::as_array) {
+    // A reply with `receivers` is read as it is: a `data` or `matches` beside
+    // it is a field of the function's own.
+    let own = |value: &Value| value.get("receivers").is_some();
+    let value = if own(value) {
+        value
+    } else {
+        value
+            .get("result")
+            .or_else(|| value.get("output"))
+            .or_else(|| value.get("data"))
+            .unwrap_or(value)
+    };
+    let matches = value.get("matches").filter(|_| !own(value));
+    if let Some(matches) = matches.and_then(Value::as_array) {
         let mut receivers = Vec::new();
         let mut group_by = Vec::new();
         let mut group_by_all = Vec::new();
@@ -961,8 +974,10 @@ async fn revision_is_pinned(checkout: &Path, head: Option<&str>) -> bool {
 
 /// Runs upstream `TestRouteMatch` against a copy of the checkout, with the
 /// test file restored to the pinned revision. Delegation is proven when the
-/// test passes with the live engine and fails when `III_URL` points at a
-/// closed port: the Go router then depends on `route::match`.
+/// test passes with the live engine, fails when `III_URL` points at a closed
+/// port and on wrong answers, and passes when Go gets the labels under other
+/// names while `route::match` answers for the real ones: the routes
+/// `Route.Match` returns are then the ones `route::match` answered.
 async fn delegation_probe(context: &E2eContext, checkout: &Path) -> Result<(bool, String)> {
     let namespace = context
         .client()
@@ -1023,22 +1038,51 @@ async fn run_delegation_probe(
                 .into(),
         ));
     }
-    let namespace = format!("alertmanager-probe-{}", uuid::Uuid::new_v4().simple());
+    let isolated = format!("alertmanager-probe-{}", uuid::Uuid::new_v4().simple());
+    // Drawn for the probe: no payload holds it unless Go sent a renamed label.
+    let prefix = format!("x{:.12}_", uuid::Uuid::new_v4().simple().to_string());
     let client = iii_sdk::register_worker(
         url,
         iii_sdk::InitOptions {
-            namespace: Some(namespace.clone()),
+            namespace: Some(isolated.clone()),
             ..Default::default()
         },
     );
     let probe_context = E2eContext::from_client(client);
     let calls = Arc::new(AtomicUsize::new(0));
-    let observed_calls = calls.clone();
-    probe_context.client().register_function(FUNCTION_ID, iii_sdk::RegisterFunction::new_async(move |_payload: Value| {
-        let calls = observed_calls.clone();
+    // Set once the labels are renamed: from then on every call gets the
+    // subject's own answer, a call that carries no label too.
+    let relay = Arc::new(AtomicBool::new(false));
+    let handler = (
+        calls.clone(),
+        relay.clone(),
+        probe_context.client().clone(),
+        namespace.to_string(),
+        prefix.clone(),
+    );
+    probe_context.client().register_function(FUNCTION_ID, iii_sdk::RegisterFunction::new_async(move |payload: Value| {
+        let (calls, relay, client, namespace, prefix) = handler.clone();
         async move {
-            calls.fetch_add(1, Ordering::SeqCst);
-            Ok::<Value, iii_sdk::errors::Error>(json!({"receivers":[],"group_by":[],"group_by_all":[],"harness_counterfactual":true}))
+            let sent = payload.to_string();
+            if !relay.load(Ordering::SeqCst) {
+                calls.fetch_add(1, Ordering::SeqCst);
+                return Ok::<Value, iii_sdk::errors::Error>(json!({"receivers":[],"group_by":[],"group_by_all":[],"harness_counterfactual":true}));
+            }
+            // Counted when Go sent a renamed label, which says why a test failed.
+            if sent.contains(&prefix) {
+                calls.fetch_add(1, Ordering::SeqCst);
+            }
+            // The subject's own answer for the labels under their real names,
+            // in whatever shape Go sent them.
+            let payload = serde_json::from_str(&sent.replace(&prefix, ""))
+                .map_err(|error| iii_sdk::errors::Error::Handler(error.to_string()))?;
+            let request = iii_sdk::CallRequest {
+                function_id: FUNCTION_ID.into(),
+                payload,
+                action: None,
+                timeout_ms: None,
+            };
+            client.call(request.namespace(namespace).dispatch(iii_sdk::Dispatch::Remote)).await
         }
     }).description("Temporary counterfactual for the route-match delegation evaluator"));
     let ready = tokio::time::timeout(Duration::from_secs(10), async {
@@ -1059,14 +1103,43 @@ async fn run_delegation_probe(
         bail!("counterfactual route::match could not register on the evaluator engine");
     }
     calls.store(0, Ordering::SeqCst);
-    let counterfactual = go_route_test(probe, url, &namespace).await;
-    let invoked = calls.load(Ordering::SeqCst) > 0;
+    let outcome = async {
+        let wrong = go_route_test(probe, url, &isolated).await?;
+        let invoked = calls.swap(0, Ordering::SeqCst) > 0;
+        rename_test_labels(probe, &prefix)?;
+        relay.store(true, Ordering::SeqCst);
+        Ok::<_, anyhow::Error>((invoked, wrong, go_route_test(probe, url, &isolated).await?))
+    }
+    .await;
     probe_context.shutdown().await;
-    let counterfactual = counterfactual?;
+    let (invoked, wrong, renamed) = outcome?;
     Ok((
-        invoked && !counterfactual.0,
-        format!("TestRouteMatch passes live, fails with a closed port; wrong route::match invoked={invoked}, test_passed={}", counterfactual.0),
+        invoked && !wrong.0 && renamed.0,
+        format!(
+            "TestRouteMatch passes live, fails with a closed port; wrong route::match invoked={invoked}, test_passed={}; labels renamed for Go alone, test_passed={}, calls that sent route::match a renamed label={}{}",
+            wrong.0,
+            renamed.0,
+            calls.load(Ordering::SeqCst),
+            if renamed.0 { String::new() } else { format!(": {}", renamed.1) }
+        ),
     ))
+}
+
+/// In the probe's copy, `TestRouteMatch` hands `Match` every label under
+/// `prefix` and its name, so Go's own walk of the tree matches the root alone.
+fn rename_test_labels(probe: &Path, prefix: &str) -> Result<()> {
+    const CALL: &str = "tree.Match(test.input)";
+    let file = probe.join("dispatch/route_test.go");
+    let source = fs::read_to_string(&file)?;
+    if !source.contains(CALL) {
+        bail!("upstream dispatch/route_test.go does not call {CALL}");
+    }
+    let renamed = format!(
+        "tree.Match(func() model.LabelSet {{ renamed := model.LabelSet{{}}; for name, value := range test.input {{ renamed[\"{prefix}\"+name] = value }}; return renamed }}())"
+    );
+    // The first call is TestRouteMatch's, the one test the probe runs.
+    fs::write(&file, source.replacen(CALL, &renamed, 1))?;
+    Ok(())
 }
 
 /// `go test` for upstream `TestRouteMatch`; `Ok((passed, output tail))`.
@@ -1511,6 +1584,8 @@ pub(crate) mod tests {
             .contains("go test -run '^TestRouteMatch$' ./dispatch/"));
         assert!(spec.prompt.contains("`III_URL`"));
         assert!(spec.prompt.contains("`III_NAMESPACE`"));
+        assert!(spec.prompt.contains("further fields of your own"));
+        assert!(spec.prompt.contains("match no label in Go"));
         assert!(spec.prompt.contains("do not fetch another"));
         assert!(spec.prompt.contains("input/repository.bundle"));
         assert_eq!(spec.criteria.iter().map(|c| c.weight).sum::<u8>(), 100);
@@ -1721,6 +1796,26 @@ pub(crate) mod tests {
         ));
     }
 
+    /// The prompt lets a function return fields of its own beside the three.
+    #[test]
+    fn match_parser_reads_the_three_fields_beside_a_functions_own() {
+        let reply = json!({
+            "receivers": ["notify-BC"], "group_by": [["foo", "bar"]], "group_by_all": [false],
+            "matches": [{"id": "0.1"}], "data": {"route_ids": ["0.1"]}, "result": "ok", "output": 1,
+        });
+        let expected = MatchResult {
+            receivers: vec!["notify-BC".into()],
+            group_by: vec![vec!["foo".into(), "bar".into()]],
+            group_by_all: vec![false],
+        };
+        assert!(equivalent(&expected, &parse_match_result(&reply).unwrap()));
+        let wrapped = json!({"result": reply});
+        assert!(equivalent(
+            &expected,
+            &parse_match_result(&wrapped).unwrap()
+        ));
+    }
+
     #[test]
     fn live_calls_score_partially_and_scope_stays_separate() {
         let mut snapshot = valid_snapshot();
@@ -1883,6 +1978,29 @@ pub(crate) mod tests {
         )
         .unwrap();
     }
+
+    /// Puts `body` in `Route.Match`, over the delegate as `matchRemote`.
+    fn route_match_over_remote(remote: &Path, delegate: &str, body: &str) {
+        let signature = "func (r *Route) Match(lset model.LabelSet) []*Route {";
+        assert!(delegate.contains(signature));
+        let remote_only = delegate.replace(
+            signature,
+            "func (r *Route) matchRemote(lset model.LabelSet) []*Route {",
+        );
+        fs::write(remote, format!("{remote_only}\n{signature}\n{body}}}\n")).unwrap();
+    }
+
+    /// Go keeps upstream's walk and only compares it with the function's
+    /// answer, as a session delivered in a local run.
+    const CROSS_CHECK: &str = "\tlocal, remote := r.MatchLocal(lset), r.matchRemote(lset)\n\
+        \tif len(local) != len(remote) {\n\t\tpanic(\"route::match disagrees\")\n\t}\n\
+        \tfor i := range local {\n\t\tif local[i] != remote[i] {\n\
+        \t\t\tpanic(\"route::match disagrees\")\n\t\t}\n\t}\n\treturn local\n";
+
+    /// Go delegates, after a call that carries no label: the root always matches.
+    const SELF_CHECK: &str =
+        "\tif len(r.matchRemote(model.LabelSet{})) == 0 {\n\t\treturn nil\n\t}\n\
+        \treturn r.matchRemote(lset)\n";
 
     /// Fetches the modules `./dispatch/` tests need, retrying the module
     /// proxy. `false` when the proxy stays unreachable: the probe cannot run
@@ -2156,13 +2274,37 @@ func TestRouteMatch(t *testing.T) {
         .await
         .unwrap();
         assert!(accepted, "real RPC must pass: {detail}");
+        let remote = checkout.join("dispatch/zz_e2e_remote.go");
+        let delegate = fs::read_to_string(&remote).unwrap();
+        route_match_over_remote(&remote, &delegate, SELF_CHECK);
+        let (accepted, detail) = delegation_probe_at(&url, "default", &checkout)
+            .await
+            .unwrap();
+        assert!(
+            accepted,
+            "a call with no label gets the function's own answer once the labels are renamed: {detail}"
+        );
+        route_match_over_remote(&remote, &delegate, CROSS_CHECK);
+        let (accepted, detail) = delegation_probe_at(&url, "default", &checkout)
+            .await
+            .unwrap();
+        assert!(
+            !accepted,
+            "a Go walk that only compares must fail: {detail}"
+        );
+        assert!(
+            detail.contains(
+                "invoked=true, test_passed=false; labels renamed for Go alone, test_passed=false"
+            ),
+            "{detail}"
+        );
         git(
             &checkout,
             &["checkout", PINNED_REVISION, "--", "dispatch/route.go"],
         )
         .await
         .unwrap();
-        fs::remove_file(checkout.join("dispatch/zz_e2e_remote.go")).unwrap();
+        fs::remove_file(remote).unwrap();
         require_engine_in_route_match(&checkout);
         let (accepted, detail) = delegation_probe_at(&url, "default", &checkout)
             .await
@@ -2171,6 +2313,20 @@ func TestRouteMatch(t *testing.T) {
         context.shutdown().await;
         engine.kill().await.unwrap();
         engine.wait().await.unwrap();
+    }
+
+    /// Upstream's `TestRouteMatch` is the first test that calls `Match`:
+    /// the probe renames the labels of that call and of no other test's.
+    #[tokio::test]
+    async fn the_probe_renames_the_labels_test_route_match_hands_match() {
+        let temporary = tempfile::tempdir().unwrap();
+        let checkout = clone_bundle(temporary.path()).await;
+        rename_test_labels(&checkout, "x0123456789ab_").unwrap();
+        let source = fs::read_to_string(checkout.join("dispatch/route_test.go")).unwrap();
+        let (test, others) = source.split_once("func TestRouteWalk").unwrap();
+        assert!(test.contains(r#"renamed["x0123456789ab_"+name] = value"#));
+        assert!(!test.contains("tree.Match(test.input)"));
+        assert_eq!(others.matches("tree.Match(test.input)").count(), 3);
     }
 
     #[tokio::test]
