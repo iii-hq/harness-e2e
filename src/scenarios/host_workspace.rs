@@ -1,20 +1,29 @@
 //! What the scenarios that hand a session a generated workspace on the
 //! runner's host share: the workspace and its runner-only siblings under the
-//! run directory, their guarded removal, a bounded command runner, and the
-//! one commit a workspace starts from. Not a scenario.
+//! run directory, their guarded removal, a bounded command runner, the one
+//! commit a workspace starts from, and the diff a session left since it. Not a
+//! scenario.
 
 use std::fs;
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
 use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
+use serde_json::json;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::process::Command;
 
 use super::validation_loop::suffix;
+use super::{
+    ArtifactExpectation, CapturedDeliverable, CapturedDeliverableContent, ProvenanceEvidence,
+};
 
 const GIT_TIMEOUT: Duration = Duration::from_secs(60);
+/// The most of a workspace diff a capture keeps.
+const MAX_DIFF: u64 = 1 << 20;
+const DIFF_KIND: &str = "workspace_diff";
 /// The runner's variables a command keeps: none of its secrets, and no
 /// `PYTHON*` or `GIT_*` setting of the host changes what the command does.
 const KEPT_ENV: &[&str] = &["PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE"];
@@ -217,10 +226,11 @@ pub(super) fn tail(text: &str, max: usize) -> &str {
     &text[start..]
 }
 
-/// Makes `root` a Git repository with one commit of everything in it. The
-/// author and dates are fixed and the host's Git configuration is left out (no
-/// hook, signing or line-ending rule), so every host makes the same commit.
-pub(super) async fn commit_all(root: &Path, message: &str) -> Result<()> {
+/// Makes `root` a Git repository with one commit of everything in it and
+/// returns that commit. The author and dates are fixed and the host's Git
+/// configuration is left out (no hook, signing or line-ending rule), so every
+/// host makes the same commit.
+pub(super) async fn commit_all(root: &Path, message: &str) -> Result<String> {
     const ENV: &[(&str, &str)] = &[
         ("GIT_CONFIG_NOSYSTEM", "1"),
         ("GIT_CONFIG_GLOBAL", "/dev/null"),
@@ -231,17 +241,103 @@ pub(super) async fn commit_all(root: &Path, message: &str) -> Result<()> {
         ("GIT_COMMITTER_EMAIL", "harness-e2e@example.invalid"),
         ("GIT_COMMITTER_DATE", "2026-01-01T00:00:00Z"),
     ];
+    let mut head = String::new();
     for args in [
         &["init", "--quiet", "--initial-branch=main"][..],
         &["add", "--all"],
         &["commit", "--quiet", "--message", message],
+        &["rev-parse", "HEAD"],
     ] {
         let outcome = run("git", args, root, ENV, None, GIT_TIMEOUT).await?;
         if !outcome.success() {
             bail!("git {} failed: {}", args[0], outcome.failure());
         }
+        head = outcome.stdout.trim().to_string();
     }
-    Ok(())
+    Ok(head)
+}
+
+/// What the session changed in `root` since `base`, the commit setup made, as
+/// `git diff` prints it: new files included (`*.pyc` left out), cut at 1 MiB
+/// with a note. A private index in `scratch`, read from `base`, stages the
+/// files, so the workspace's own index is left alone. A diff that cannot be
+/// taken is a note.
+pub(super) async fn workspace_diff(root: &Path, base: Option<&str>, scratch: &Path) -> String {
+    let (index, patch) = (scratch.join("diff.index"), scratch.join("diff.patch"));
+    let taken = async {
+        let base = base.context("setup recorded no commit")?;
+        let output = format!("--output={}", utf8(&patch)?);
+        let env = [
+            ("GIT_CONFIG_NOSYSTEM", "1"),
+            ("GIT_CONFIG_GLOBAL", "/dev/null"),
+            // A workspace whose .git is gone must not reach a repository above it.
+            (
+                "GIT_CEILING_DIRECTORIES",
+                root.parent().map_or(Ok(""), utf8)?,
+            ),
+            ("GIT_INDEX_FILE", utf8(&index)?),
+        ];
+        for args in [
+            // Seeded from the base, so a tracked file the session ignores stays in the diff.
+            &["read-tree", base][..],
+            &["add", "--all", "--", ".", ":(exclude)*.pyc"],
+            &[
+                "diff",
+                "--cached",
+                "--no-color",
+                "--no-ext-diff",
+                "--no-textconv",
+                &output,
+                base,
+                "--",
+            ],
+        ] {
+            let outcome = run("git", args, root, &env, None, GIT_TIMEOUT).await?;
+            if !outcome.success() {
+                bail!("git {} failed: {}", args[0], outcome.failure());
+            }
+        }
+        let size = fs::metadata(&patch)?.len();
+        let mut kept = Vec::new();
+        fs::File::open(&patch)?
+            .take(MAX_DIFF)
+            .read_to_end(&mut kept)?;
+        let mut text = String::from_utf8_lossy(&kept).into_owned();
+        if size > MAX_DIFF {
+            text.push_str(&format!("\n[diff cut at {MAX_DIFF} of {size} bytes]\n"));
+        }
+        anyhow::Ok(text)
+    };
+    taken
+        .await
+        .unwrap_or_else(|error| format!("[no diff: {error:#}]\n"))
+}
+
+/// A [`workspace_diff`] as a captured deliverable.
+pub(super) fn diff_deliverable(id: &str, root: &Path, diff: String) -> CapturedDeliverable {
+    CapturedDeliverable {
+        id: id.to_string(),
+        kind: DIFF_KIND.to_string(),
+        content: CapturedDeliverableContent::TextUtf8(diff),
+        invariants: Vec::new(),
+        provenance: vec![ProvenanceEvidence {
+            kind: "filesystem_path".to_string(),
+            source_id: root.display().to_string(),
+            relation: "diffed_against_the_setup_commit_before_cleanup".to_string(),
+        }],
+    }
+}
+
+/// The contract entry of a [`diff_deliverable`].
+pub(super) fn diff_artifact(id: &str) -> ArtifactExpectation {
+    ArtifactExpectation {
+        id: id.to_string(),
+        kind: DIFF_KIND.to_string(),
+        media_type: "text/x-diff; charset=utf-8".to_string(),
+        schema: json!({}),
+        // A lossy UTF-8 reading can triple the bytes kept.
+        max_size_bytes: 4 * MAX_DIFF,
+    }
 }
 
 /// The digest the fixtures' `tree_digest` prints for a folder: SHA-256 over
@@ -268,11 +364,26 @@ pub(super) fn captured_back<A: serde::de::DeserializeOwned>(
     case: &super::ScenarioCase,
     captured: super::CapturedDeliverable,
 ) -> A {
+    let id = captured.id.clone();
+    captured_back_from(case, vec![captured], &id)
+}
+
+/// [`captured_back`] for a capture of several deliverables, validated
+/// together: decodes the one with id `id`.
+#[cfg(test)]
+pub(super) fn captured_back_from<A: serde::de::DeserializeOwned>(
+    case: &super::ScenarioCase,
+    captured: Vec<super::CapturedDeliverable>,
+    id: &str,
+) -> A {
     let mut checked = captured.clone();
     // A failed invariant is a finding about the delivery, not a malformed capture.
-    (checked.invariants.iter_mut()).for_each(|invariant| invariant.passed = true);
+    (checked
+        .iter_mut()
+        .flat_map(|deliverable| &mut deliverable.invariants))
+    .for_each(|invariant| invariant.passed = true);
     let limits = crate::asset::AssetCaptureLimits::default();
-    let validated = crate::asset::evaluate_assets(case, vec![checked], limits).unwrap();
+    let validated = crate::asset::evaluate_assets(case, checked, limits).unwrap();
     assert!(
         (validated.assessments.iter()).all(
             |assessment| assessment.outcome == crate::assessment::AssetValidationOutcome::Valid
@@ -280,7 +391,10 @@ pub(super) fn captured_back<A: serde::de::DeserializeOwned>(
         "{:?}",
         validated.assessments
     );
-    serde_json::from_value(captured.content.as_json().unwrap().clone()).unwrap()
+    let captured = captured
+        .into_iter()
+        .find(|deliverable| deliverable.id == id);
+    serde_json::from_value(captured.unwrap().content.as_json().unwrap().clone()).unwrap()
 }
 
 #[cfg(test)]
@@ -416,5 +530,66 @@ mod tests {
             "2bed65f3862f2288a83ac271a99340ae5b7d2bf8",
             "{head:?}"
         );
+    }
+
+    #[tokio::test]
+    async fn a_diff_holds_new_files_is_cut_at_its_limit_and_leaves_the_index_alone() {
+        let temporary = tempfile::tempdir().unwrap();
+        let (root, scratch) = (
+            temporary.path().join("root"),
+            temporary.path().join("scratch"),
+        );
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(&scratch).unwrap();
+        fs::write(root.join("kept.txt"), "kept\n").unwrap();
+        let base = commit_all(&root, "Fixture").await.unwrap();
+        fs::write(root.join("a.pyc"), "bytecode").unwrap();
+        fs::write(root.join("new.txt"), "x\n".repeat(600_000)).unwrap();
+        let diff = workspace_diff(&root, Some(&base), &scratch).await;
+        assert!(
+            diff.starts_with("diff --git a/new.txt b/new.txt\n"),
+            "{}",
+            tail(&diff, 200)
+        );
+        assert!(
+            diff.ends_with("\n[diff cut at 1048576 of 1800124 bytes]\n"),
+            "{}",
+            tail(&diff, 200)
+        );
+        let status = run(
+            "git",
+            &["status", "--porcelain"],
+            &root,
+            &[],
+            None,
+            GIT_TIMEOUT,
+        )
+        .await
+        .unwrap();
+        assert_eq!(status.stdout, "?? a.pyc\n?? new.txt\n");
+        assert_eq!(
+            workspace_diff(&root, None, &scratch).await,
+            "[no diff: setup recorded no commit]\n"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_tracked_file_the_session_ignores_is_not_shown_deleted() {
+        let temporary = tempfile::tempdir().unwrap();
+        let (root, scratch) = (
+            temporary.path().join("root"),
+            temporary.path().join("scratch"),
+        );
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(&scratch).unwrap();
+        fs::write(root.join("kept.txt"), "kept\n").unwrap();
+        let base = commit_all(&root, "Fixture").await.unwrap();
+        fs::write(root.join(".gitignore"), "kept.txt\n").unwrap();
+        let diff = workspace_diff(&root, Some(&base), &scratch).await;
+        assert!(
+            diff.starts_with("diff --git a/.gitignore b/.gitignore\n"),
+            "{diff}"
+        );
+        assert!(!diff.contains("a/kept.txt"), "{diff}");
     }
 }

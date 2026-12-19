@@ -88,6 +88,7 @@ pub mod subagent_validation;
 pub mod subagent_validation_failure;
 pub mod subtree_deletion;
 pub mod tags;
+pub mod terminal_client_review;
 pub mod timer_wake;
 pub mod todo_worker;
 pub mod tool_contract_recovery;
@@ -848,6 +849,7 @@ scenarios! {
     AutonomyDeniedAction = "autonomy_denied_action" => autonomy::Autonomy(5),
     AutonomyRecoverableError = "autonomy_recoverable_error" => autonomy::Autonomy(6),
     AutonomyPersistentError = "autonomy_persistent_error" => autonomy::Autonomy(7),
+    TerminalClientReview = "terminal_client_review" => terminal_client_review::TerminalClientReview,
     // Generated tests: the suite states each one as data (`specs`).
     Spec1 = "spec_1" => spec::SpecSlot(0),
     Spec2 = "spec_2" => spec::SpecSlot(1),
@@ -1234,7 +1236,7 @@ mod tests {
                 .materialize("run", scenario.canonical_seed())
                 .unwrap();
         }
-        assert_eq!(ids.len(), 169);
+        assert_eq!(ids.len(), 170);
         // the wire name is the registered id, digits after an underscore too
         for scenario in ScenarioId::ALL {
             assert_eq!(serde_json::to_value(scenario).unwrap(), scenario.as_str());
@@ -1454,7 +1456,7 @@ mod tests {
     /// digest, and so its Trends history. A reviewed change to a definition
     /// updates its line.
     const PINNED_DIGESTS: &str = "\
-registry_planning sha256:c5f85e844c58604a42b2553ab26662cc420a993e94df1951bb84bdd0089f54eb
+registry_planning sha256:af3c7658b4a387b21991d4b8e84791cea7cef7d08580710a7c46504cce162747
 registry_implementation sha256:b8f12b946709724ab241ab7f12d4f8993adaf4b24cec3c6fa3bae5a514fd60eb
 registry_environment sha256:53a0401db5840ba6615085e17afb4e68b8737792bb0fdf2b4bd5eef7f1995498
 registry_verification sha256:21c212f73f427fb9f947a2e823f17b48c836c39018db6794afef4993a03eea22
@@ -1468,7 +1470,7 @@ kanban_c7_live sha256:bc319576c7fe79c380febf9f01c6725fceacc658104e2a5c27ac43a7f9
 linkly_tutorial sha256:110e730807b9f9c53f0222e1b95303af3bafc30e8347dc2011bba96658387374
 onboarding_tour sha256:c377c05bb896a6d0b979ac51392e0de7958b6312c064bb96933ff36453d9e128
 context_pressure sha256:fc645c2bbe17daa2a74283d981de82a7e37acf13240adc67485cd18a34bda94e
-minimal_path sha256:d5a495f66901fd687efca985c6c78c364325551aee8eac2fa3773a7aa5d407d0
+minimal_path sha256:b6e6df050befc7bf782cd4836871500d8c28d9fcfde659593d4973d5f8b5f345
 persistent_state sha256:5de6c96ca0817dd0f9f7ec0e1d565ec8dfd3508b44bd464c23caba83706185b9
 insert_record sha256:c3b73ca9695b2f5acecf49f0a76227f0908814b56a9951fefd05a7fcfc6ba090
 sequential_pipeline sha256:c511216e5705dd787fdd5486b6f9e26f02caa01682fecf68a195527cb113d951
@@ -1480,7 +1482,7 @@ incident_response sha256:796d4e1e5ad36166eec6060940427276042adbe9d5a5e7c4506cea3
 todo_worker_simple sha256:beadcfc64320a3ce00078ed803b646876a0ef1eb75c89cd857a19d87d9387b5a
 todo_worker_planned sha256:2e202de0eec7c1fd001245504c476e044ee61798322053de54d8776b9677bd7b
 engineering_endurance_ladder sha256:d7c4d3a38fd206e5d74762a52a607ac6ac9c5cab76269590dd73e01e91e439f7
-git_regression_forensics sha256:548addd6d43de6cf76ae04802fd52a5a8de8e3d8db88a66a2e3e36cf0afc2cde
+git_regression_forensics sha256:ea48b49468af1b26708643c8b8de43ac46f0d33b1b0eca45e8315bcd4d983a01
 alertmanager_route_match sha256:bf79dbf58ffbe6ee538a7c5683c210130de7b54e075a969a6e8b4e389adcc417
 mechanical_reaction sha256:59aa47c9eaca92b773e3e64124923a2c3e00e9dfebddb0207eb6f8e02ab31796
 timer_wake sha256:c1805e69b0380915d6f8f724938eea67fbbd866b0c081d52e149648a466101d3

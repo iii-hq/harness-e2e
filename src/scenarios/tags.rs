@@ -225,6 +225,9 @@ impl ScenarioId {
                 | Self::AsyncClientMigrationWide
                 | Self::PendingBoard
                 | Self::ProjectDays => (&[W::Ide], A::Coding, &[D::Backend]),
+                // The subject fixes a terminal client: what it draws and how it
+                // answers keys and engine events.
+                Self::TerminalClientReview => (&[W::Ide], A::Coding, &[D::Frontend]),
                 // The subject writes the root worker-compose.yaml and starts
                 // the Worker under Compose.
                 Self::TodoWorkerSimple => (&[W::Compose], A::AppBuilding, &[D::Backend, D::Infra]),

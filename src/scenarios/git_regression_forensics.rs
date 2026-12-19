@@ -295,7 +295,8 @@ upstream URL in the public case manifest is provenance, not an instruction to co
    `{checkout}`. Do not use another remote, fetch, pull, or edit the bundle.
 3. Read `{manifest}`. Establish the baseline first: detach at the full known-good revision
    `{good}`, run `python3 {probe} {checkout} --trace {trace}`, then detach at the full known-bad
-   revision `{bad}` and run that exact probe again. A non-zero probe result means the checked-out
+   revision `{bad}` and run that exact probe again. Make each endpoint probe its own direct
+   `shell::exec` call with `command` `python3`. A non-zero probe result means the checked-out
    revision is bad and is expected for the second endpoint.
 4. Locate the first bad commit between those endpoints. Use `git bisect start {bad} {good}` and
    then one bounded `git bisect run python3 {probe} {checkout} --trace {trace}` invocation; the
@@ -1958,6 +1959,17 @@ mod tests {
         assert_eq!(first.case.deliverable_contract.artifacts.len(), 3);
         assert!(!first.spec.prompt.contains(CULPRIT_SHA));
         first.validate().unwrap();
+    }
+
+    /// `endpoints_reproduced` counts only direct probe calls, so step 3 says so.
+    #[test]
+    fn the_baseline_step_asks_for_one_direct_probe_call_per_endpoint() {
+        let prompt = GitRegressionForensics.spec("attempt-a").prompt;
+        let step = &prompt[prompt.find("\n3. ").unwrap()..prompt.find("\n4. ").unwrap()];
+        let step = step.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(step.contains(
+            "each endpoint probe its own direct `shell::exec` call with `command` `python3`"
+        ));
     }
 
     #[test]
