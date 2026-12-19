@@ -61,6 +61,15 @@ class DetectionTest(unittest.TestCase):
         guess = {key: {**value, "confidence": "low"} for key, value in on_model.items()}
         self.assertEqual(lab.detection({"criteria": ["guard"]}, bug, [run(GOOD)] * 3, guess)["outcome"], "detected")
 
+    def test_a_model_free_check_is_not_outweighed_by_the_model(self):
+        bug = [run(BROKEN, attempt=f"a{i}") for i in range(3)]
+        on_model = {f"a{i}": {"component": "model", "confidence": "medium", "reason": ""} for i in range(3)}
+        entry = {"criteria": ["guard"], "model_free": True}
+        self.assertEqual(lab.detection(entry, bug, [run(GOOD)] * 3, on_model)["outcome"], "detected")
+        # the provider or the infrastructure still can
+        on_provider = {key: {**value, "component": "provider"} for key, value in on_model.items()}
+        self.assertEqual(lab.detection(entry, bug, [run(GOOD)] * 3, on_provider)["outcome"], "wrong_reason")
+
     def test_a_defect_seen_but_blamed_on_the_environment_is_excluded(self):
         found = lab.detection({"criteria": ["guard"]},
                               [run(BROKEN, cause="evaluation_environment")] * 3, [run(GOOD)] * 3)

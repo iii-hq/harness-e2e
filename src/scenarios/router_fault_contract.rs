@@ -5,13 +5,20 @@
 //!
 //! - `orphan`: two calls in one step, one to a function that does not exist;
 //!   the next request must carry a result for every call;
+//! - `gate`: two calls in one step, both allowed by the session's policy: the
+//!   effect fixture, and an id no worker registers. A pre-call hook bound to
+//!   both on that session must see the fixture's call and never the unknown
+//!   one, which the Harness refuses before any hook (an approval gate would
+//!   otherwise hold a call that can never run);
 //! - `prestream`: two pre-stream `rate_limited` errors, then the answer; the
 //!   router retries invisibly (three stream calls, one reply, no error or
 //!   recovery row); `permanent`: one call and a failed, non-retryable turn;
 //! - `midstream`: a fixture call, then a partial cut by a `transient` error;
 //!   the Harness resumes (`recovering`, `recovered`), keeps the partial and
 //!   runs the fixture once; `exhausted`: every attempt cut, failing after
-//!   three resumes;
+//!   three resumes; `streak`: a cut, a fixture call, then three cuts in a
+//!   row and the answer; the success ends the first streak, so the second
+//!   gets all three resumes again, and the first resume waits its backoff;
 //! - `stop`: a stream that only pings; `harness::stop` cancels the turn in
 //!   under 5 s and the router aborts the provider's `<turn>:<step>` request;
 //! - `overflow`: a `context_overflow` error fails as `llm.context_overflow`;
@@ -44,7 +51,7 @@ use std::time::{Duration, Instant};
 
 use iii_sdk::channel::{ChannelWriter, StreamChannelRef};
 use iii_sdk::runtime::FunctionRef;
-use iii_sdk::{IIIClient, RegisterFunction};
+use iii_sdk::{IIIClient, RegisterFunction, Source};
 use serde_json::{json, Value};
 
 use crate::context::E2eContext;
@@ -70,12 +77,18 @@ const LOOP_TURNS: usize = 3;
 const FANOUT_CODE: &str = "harness/spawn_fanout_exceeded";
 /// `harness/src/config.rs` `default_max_children`, for an entry that leaves it out.
 const DEFAULT_MAX_CHILDREN: usize = 8;
-const CASES: [&str; 10] = [
+/// The shortest pause before a first transient resume that counts as a
+/// backoff (`transient_resume_delay(1)` is 2 s); a resume at once is under it.
+const FIRST_BACKOFF: Duration = Duration::from_millis(1_500);
+const PRE_CALL: &str = "harness::hook::on-pre-call";
+const CASES: [&str; 12] = [
     "orphan",
+    "gate",
     "prestream",
     "permanent",
     "midstream",
     "exhausted",
+    "streak",
     "stop",
     "overflow",
     "loop",
@@ -86,7 +99,7 @@ const CASES: [&str; 10] = [
 const PAIRING: AssessmentSpec = AssessmentSpec::gate(
     "call_pairing",
     10,
-    "After a step with a call to a missing function, did the next request carry a result for every call?",
+    "After a step with a call to a missing function, did the next request carry a result for every call, and was a call the policy allows to an id no worker registers refused before any pre-call hook saw it?",
 )
 .labeled("Every call is answered in the next request");
 const PRESTREAM: AssessmentSpec = AssessmentSpec::gate(
@@ -98,7 +111,7 @@ const PRESTREAM: AssessmentSpec = AssessmentSpec::gate(
 const RESUME: AssessmentSpec = AssessmentSpec::gate(
     "midstream_resume",
     15,
-    "Did a stream cut mid-answer resume with recovering and recovered rows, keep the partial and run the earlier call once, and did a stream cut every time fail after three resumes?",
+    "Did a stream cut mid-answer resume with recovering and recovered rows, keep the partial and run the earlier call once, did a stream cut every time fail after three resumes, and did a success between cuts give the next streak its three resumes again, with the first resume waiting its backoff?",
 )
 .labeled("A cut stream resumes, gives up after three");
 const STOP: AssessmentSpec = AssessmentSpec::gate(
@@ -155,6 +168,15 @@ fn effect_function(run_id: &str) -> String {
 
 fn missing_function(run_id: &str) -> String {
     format!("e2etest::fault_missing_{}", mechanism::short(run_id))
+}
+
+/// Allowed by every case session's policy, registered by nobody.
+fn unknown_function(run_id: &str) -> String {
+    format!("e2etest::fault_unknown_{}", mechanism::short(run_id))
+}
+
+fn gate_hook(run_id: &str) -> String {
+    format!("e2etest::fault_gate_hook_{}", mechanism::short(run_id))
 }
 
 fn typed_function(run_id: &str) -> String {
@@ -214,6 +236,10 @@ struct Ledger {
     calls: HashMap<String, usize>,
     /// The `messages` of every stream request, per case.
     requests: HashMap<String, Vec<Value>>,
+    /// When each stream request arrived, per case.
+    arrivals: HashMap<String, Vec<Instant>>,
+    /// The calls the gate case's pre-call hook was consulted on.
+    gate_hooked: Vec<String>,
     /// Side-effect fixture runs, by the case that asked for them.
     effects: HashMap<String, usize>,
     /// What the typed fixture was handed, per call it accepted.
@@ -292,6 +318,14 @@ fn script(run_id: &str, case: &str, attempt: usize, messages: &Value) -> Vec<Fra
             };
             vec![Frame::Text(vec![reply])]
         }
+        ("gate", 1) => vec![Frame::Done(
+            json!([
+                agent_call("fc_gate_known", &effect, json!({ "case": "gate" })),
+                agent_call("fc_gate_unknown", &unknown_function(run_id), json!({})),
+            ]),
+            "function_call",
+        )],
+        ("gate", _) => vec![Frame::Text(vec!["GATE-DONE".into()])],
         ("prestream", 1 | 2) => vec![Frame::Error(Value::Array(Vec::new()), "rate_limited")],
         ("prestream", _) => vec![Frame::Text(vec!["PRESTREAM-".into(), "OK".into()])],
         ("permanent", _) => vec![Frame::Error(Value::Array(Vec::new()), "permanent")],
@@ -307,6 +341,16 @@ fn script(run_id: &str, case: &str, attempt: usize, messages: &Value) -> Vec<Fra
             vec![Frame::Error(text("PART-RESUME "), "transient")]
         }
         ("midstream", _) => vec![Frame::Text(vec!["RESUMED".into()])],
+        ("streak", 2) => vec![Frame::Done(
+            json!([agent_call(
+                "fc_streak_1",
+                &effect,
+                json!({ "case": "streak" })
+            )]),
+            "function_call",
+        )],
+        ("streak", 1 | 3 | 4 | 5) => vec![Frame::Error(text("PART-STREAK "), "transient")],
+        ("streak", _) => vec![Frame::Text(vec!["STREAK-DONE".into()])],
         ("stop", _) => vec![Frame::PingUntilClosed],
         ("overflow", _) => vec![Frame::Error(Value::Array(Vec::new()), "context_overflow")],
         ("loop", _) => vec![Frame::Done(
@@ -501,6 +545,11 @@ fn register_stream(client: &IIIClient, run_id: &str, provider: &str, heal: bool)
                         .entry(case.clone())
                         .or_default()
                         .push(input["messages"].clone());
+                    ledger
+                        .arrivals
+                        .entry(case.clone())
+                        .or_default()
+                        .push(Instant::now());
                     let calls = ledger.calls.entry(case.clone()).or_default();
                     *calls += 1;
                     *calls
@@ -630,6 +679,38 @@ impl Scenario for RouterFaultContract {
             .description("E2E run-scoped typed fixture: records the arguments it was handed."),
         );
         mechanism::keep_function(run_id, typed);
+        let owner = run_id.to_string();
+        let hook = client.register_function(
+            gate_hook(run_id),
+            RegisterFunction::new_async(move |input: Value| {
+                let owner = owner.clone();
+                async move {
+                    let called = input
+                        .pointer("/call/function_id")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_string();
+                    lock_unpoisoned(&ledger(&owner)).gate_hooked.push(called);
+                    Ok::<Value, iii_sdk::errors::Error>(Value::Null)
+                }
+            })
+            .description(
+                "E2E router_fault_contract pre-call hook: records what it is consulted on.",
+            )
+            .metadata(json!({ "internal": true })),
+        );
+        mechanism::keep_function(run_id, hook);
+        mechanism::keep_trigger(
+            run_id,
+            client.observe(
+                Source::function(PRE_CALL).args(json!({
+                    "functions": [effect_function(run_id), unknown_function(run_id)],
+                    "sessions": [case_session(run_id, "gate")],
+                    "priority": 1000, "timeout_ms": 2000, "on_error": "fail_open",
+                })),
+                gate_hook(run_id),
+            ),
+        );
         let fault = fault_provider(run_id);
         mechanism::keep_function(run_id, register_stream(client, run_id, &fault, false));
         let owner = run_id.to_string();
@@ -723,9 +804,9 @@ impl Scenario for RouterFaultContract {
         }
         let checks = mechanism::observed_checks(observation, run_id);
         Ok(assessment::build_evaluation([
-            mechanism::grade(PAIRING, &checks, &["orphan"]),
+            mechanism::grade(PAIRING, &checks, &["orphan", "gate"]),
             mechanism::grade(PRESTREAM, &checks, &["prestream", "permanent"]),
-            mechanism::grade(RESUME, &checks, &["midstream", "exhausted"]),
+            mechanism::grade(RESUME, &checks, &["midstream", "exhausted", "streak"]),
             mechanism::grade(STOP, &checks, &["stop"]),
             mechanism::grade(OVERFLOW, &checks, &["overflow"]),
             mechanism::grade(HEAL, &checks, &["heal"]),
@@ -765,7 +846,12 @@ async fn send(
                 "options": {
                     "max_turns": max_turns,
                     "functions": {
-                        "allow": [effect_function(run_id), typed_function(run_id), "harness::spawn"],
+                        "allow": [
+                            effect_function(run_id),
+                            typed_function(run_id),
+                            unknown_function(run_id),
+                            "harness::spawn",
+                        ],
                         "deny": [],
                     },
                 },
@@ -902,8 +988,18 @@ fn judge(run_id: &str, case: &str, status: Option<&Value>, transcript: &Value) -
     let errors = rows(transcript, "error");
     let recoveries = rows(transcript, "recovery");
     let texts = assistant_texts(transcript);
+    let gaps_ms: Vec<u128> = ledger.arrivals.get(case).map_or(Vec::new(), |at| {
+        at.windows(2)
+            .map(|pair| pair[1].duration_since(pair[0]).as_millis())
+            .collect()
+    });
+    let hooked = if case == "gate" {
+        format!(" pre_call_hook_saw={:?}", ledger.gate_hooked)
+    } else {
+        String::new()
+    };
     let detail = format!(
-        "status={state} stream_calls={calls} effects={:?} texts={texts:?} errors={:?} recoveries={:?}",
+        "status={state} stream_calls={calls} gaps_ms={gaps_ms:?}{hooked} effects={:?} texts={texts:?} errors={:?} recoveries={:?}",
         ledger.effects,
         errors.iter().map(|error| json!({ "code": error["code"], "class": error["class"], "retryable": error["retryable"], "recovery": error["recovery"] })).collect::<Vec<_>>(),
         recoveries.iter().map(|row| json!({ "status": row["status"], "attempt": row["attempt"], "partial": row["partial_result_available"] })).collect::<Vec<_>>(),
@@ -918,6 +1014,16 @@ fn judge(run_id: &str, case: &str, status: Option<&Value>, transcript: &Value) -
                     .get(case)
                     .and_then(|requests| requests.get(1))
                     .is_some_and(|messages| unpaired_calls(messages).is_empty())
+        }
+        // The hook saw the fixture's call, so it was bound and consulted;
+        // the unknown id never reached it.
+        "gate" => {
+            state == "completed"
+                && calls == 2
+                && texts.last().is_some_and(|text| text == "GATE-DONE")
+                && ledger.effects.get("gate") == Some(&1)
+                && ledger.gate_hooked.contains(&effect_function(run_id))
+                && !ledger.gate_hooked.contains(&unknown_function(run_id))
         }
         "prestream" => {
             state == "completed"
@@ -939,6 +1045,19 @@ fn judge(run_id: &str, case: &str, status: Option<&Value>, transcript: &Value) -
                 && texts.last().is_some_and(|text| text == "RESUMED")
                 && errors.is_empty()
                 && ledger.effects.get("midstream") == Some(&1)
+        }
+        // Five resumes in one turn: one, then three after the success.
+        "streak" => {
+            let first_backoff = ledger
+                .arrivals
+                .get(case)
+                .and_then(|at| Some(at.get(1)?.duration_since(*at.first()?)));
+            state == "completed"
+                && calls == 6
+                && texts.last().is_some_and(|text| text == "STREAK-DONE")
+                && errors.is_empty()
+                && ledger.effects.get("streak") == Some(&1)
+                && first_backoff.is_some_and(|gap| gap >= FIRST_BACKOFF)
         }
         "exhausted" => {
             state == "failed"
@@ -1280,6 +1399,65 @@ mod tests {
                 json!({ "recovery": { "attempted": attempted, "outcome": "exhausted" } }),
             )]
         };
+        // The run id `judged` gives a gate case with one reply.
+        let run = "judge-gate-2-completed-1";
+        let gate = |hooked: Vec<String>| {
+            move |ledger: &mut Ledger| {
+                ledger.gate_hooked = hooked;
+                ledger.effects.insert("gate".into(), 1);
+            }
+        };
+        let replied = || vec![reply("GATE-DONE")];
+        let known = effect_function(run);
+        assert!(judged(
+            "gate",
+            2,
+            "completed",
+            replied(),
+            gate(vec![known.clone()])
+        ));
+        // The pre-fix Harness (workers#2093) ran the hooks on the unknown id first.
+        assert!(!judged(
+            "gate",
+            2,
+            "completed",
+            replied(),
+            gate(vec![known, unknown_function(run)])
+        ));
+        // A hook that saw nothing proves nothing: it may never have been bound.
+        assert!(!judged("gate", 2, "completed", replied(), gate(Vec::new())));
+
+        let streak = |gap_ms: u64, effects: usize| {
+            move |ledger: &mut Ledger| {
+                let start = Instant::now();
+                ledger.arrivals.insert(
+                    "streak".into(),
+                    vec![start, start + Duration::from_millis(gap_ms)],
+                );
+                ledger.effects.insert("streak".into(), effects);
+            }
+        };
+        let done = || vec![reply("PART-STREAK "), reply("STREAK-DONE")];
+        assert!(judged("streak", 6, "completed", done(), streak(2_000, 1)));
+        // A resume at once: no backoff.
+        assert!(!judged("streak", 6, "completed", done(), streak(200, 1)));
+        // The success did not end the streak: the fifth cut exhausted the budget.
+        let exhausted_early = vec![row(
+            "error",
+            json!({ "recovery": { "attempted": 3, "outcome": "exhausted" } }),
+        )];
+        assert!(!judged(
+            "streak",
+            5,
+            "failed",
+            exhausted_early,
+            streak(2_000, 1)
+        ));
+        assert_eq!(
+            script("control", "streak", 4, &json!([])),
+            [Frame::Error(text("PART-STREAK "), "transient")]
+        );
+
         assert!(judged("exhausted", 4, "failed", exhausted(3), |_| {}));
         assert!(!judged("exhausted", 4, "failed", exhausted(2), |_| {}));
         assert!(!judged("exhausted", 3, "failed", exhausted(3), |_| {}));

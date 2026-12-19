@@ -120,6 +120,12 @@ Na branch: sim.
 }
 ```
 
+**Campanha A/A da rodada 3** (18/12; [`results/aa-campaign.json`](results/aa-campaign.json), no formato que a Console lê em `<runs_dir>/aa/`):
+- **Desenho:** 146 execuções do mesmo conjunto de 19 testes, 3 runs cada, `deepseek-flash` no Harness 1.23.2, pareadas em 73 comparações independentes. Foram 8.322 runs, a US$ 84,49.
+- **Alarme falso:** 2/73 = 2,7% (Wilson 95%: 0,8% a 9,5%). Os dois vieram do custo (−7,7% e +17,8%), e nenhum da qualidade.
+- **Meta de 5%:** ainda não está provada, porque o intervalo cruza a meta (`meets_target: null`). Nessa taxa, provar a meta pede umas 340 comparações.
+- **Retenções do release:** nenhuma retenção falsa por regressão (0/73). As 73 retêm por um P0 real nos dois braços: o `stop_cascade` do `steer_and_stop` com DeepSeek.
+
 ## 3. `attribution`: atribuição de falha
 
 Cada run que ficou abaixo de 100, não concluiu ou não contou, com o

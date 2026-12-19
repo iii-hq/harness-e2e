@@ -227,7 +227,12 @@ struct EvaluatorArgs {
     /// Human verdicts, a JSON object of attempt id to true (the task's purpose was met) or false.
     #[arg(long)]
     labels: Option<PathBuf>,
-    /// Print the check as JSON.
+    /// Each candidate read, a JSON object of attempt id to `{"confirmed": bool, "why": "..."}`: a
+    /// candidate counts as the evaluator's false success until read, and leaves the count when cleared.
+    #[arg(long)]
+    readings: Option<PathBuf>,
+    /// Print the check as JSON, with `kind` "evaluator" and `generated_at`, as the Console's
+    /// Benchmark Health reads it from `<runs_dir>/lab/`.
     #[arg(long)]
     json: bool,
 }
@@ -351,7 +356,10 @@ async fn run_cli() -> Result<()> {
             Ok(())
         }
         Some(Command::Catalog { seed }) => {
-            let catalog = scenarios_list(ScenariosListRequest { seed: Some(seed) })?;
+            let catalog = scenarios_list(ScenariosListRequest {
+                seed: Some(seed),
+                specs: Vec::new(),
+            })?;
             println!("{}", serde_json::to_string(&catalog)?);
             Ok(())
         }
@@ -470,9 +478,20 @@ fn evaluator(args: EvaluatorArgs) -> Result<()> {
         Some(path) => serde_json::from_slice(&std::fs::read(path)?)?,
         None => Default::default(),
     };
-    let check = harness_e2e::evaluator_check::check(&documents, &labels);
+    let mut check = harness_e2e::evaluator_check::check(&documents, &labels);
+    if let Some(path) = &args.readings {
+        harness_e2e::evaluator_check::confirm(
+            &mut check,
+            &serde_json::from_slice(&std::fs::read(path)?)?,
+        );
+    }
     if args.json {
-        println!("{}", serde_json::to_string_pretty(&check)?);
+        let mut summary = serde_json::to_value(&check)?;
+        summary["kind"] = "evaluator".into();
+        summary["generated_at"] = chrono::Utc::now()
+            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+            .into();
+        println!("{}", serde_json::to_string_pretty(&summary)?);
     } else {
         print!("{}", harness_e2e::evaluator_check::text(&check));
     }

@@ -1,65 +1,63 @@
 {
   "kind": "historical_regressions",
-  "generated_at": "2026-12-18T03:21:02+00:00",
+  "generated_at": "2026-12-18T17:37:06+00:00",
   "model": {
     "provider": "deepseek",
     "model": "deepseek-flash"
   },
   "runs_per_arm": 3,
   "campaign": {
-    "runs": 99,
-    "cost_usd": 0.5021,
-    "priced_runs": 99,
-    "wall_s": 4497
+    "runs": 87,
+    "cost_usd": 0.4127,
+    "priced_runs": 87,
+    "wall_s": 7332
   },
   "summary": {
     "historical_regression_detection_rate": {
-      "k": 7,
-      "n": 17,
-      "rate": 0.4118,
-      "low": 0.2161,
-      "high": 0.6399
+      "k": 18,
+      "n": 18,
+      "rate": 1.0,
+      "low": 0.8241,
+      "high": 1.0
     },
     "by_criteria_only": {
-      "k": 7,
-      "n": 17,
-      "rate": 0.4118,
-      "low": 0.2161,
-      "high": 0.6399
+      "k": 18,
+      "n": 18,
+      "rate": 1.0,
+      "low": 0.8241,
+      "high": 1.0
     },
     "on_product": {
-      "k": 4,
-      "n": 17,
-      "rate": 0.2353,
-      "low": 0.0955,
-      "high": 0.4726
+      "k": 14,
+      "n": 18,
+      "rate": 0.7778,
+      "low": 0.5478,
+      "high": 0.91
     },
     "attribution": "A red run is red for the right reason when an expected check lost points and front 2's attribution (harness-e2e insights) does not put the failure on another component (model, provider, infrastructure, evaluator) with medium or high confidence: the injected defect is the Harness's. on_product counts only the detections it put on the product; by_criteria_only drops the attribution.",
     "critical": {
-      "k": 3,
+      "k": 7,
       "n": 7,
-      "rate": 0.4286,
-      "low": 0.1582,
-      "high": 0.7495
+      "rate": 1.0,
+      "low": 0.6457,
+      "high": 1.0
     },
     "non_critical": {
-      "k": 4,
-      "n": 10,
-      "rate": 0.4,
-      "low": 0.1682,
-      "high": 0.6873
+      "k": 11,
+      "n": 11,
+      "rate": 1.0,
+      "low": 0.7412,
+      "high": 1.0
     },
     "outcomes": {
-      "detected": 7,
-      "inconclusive": 1,
-      "missed": 10
+      "detected": 18
     },
     "static_reading_agreement": {
-      "k": 16,
-      "n": 17,
-      "rate": 0.9412,
-      "low": 0.7302,
-      "high": 0.9895
+      "k": 18,
+      "n": 18,
+      "rate": 1.0,
+      "low": 0.8241,
+      "high": 1.0
     },
     "targets": {
       "critical": 1.0,
@@ -67,39 +65,39 @@
     },
     "by_category": {
       "agent_does_not_wake": {
-        "k": 1,
-        "n": 3,
-        "rate": 0.3333,
-        "low": 0.0615,
-        "high": 0.7923
+        "k": 4,
+        "n": 4,
+        "rate": 1.0,
+        "low": 0.5101,
+        "high": 1.0
       },
       "compaction_loses_context": {
-        "k": 1,
+        "k": 2,
         "n": 2,
-        "rate": 0.5,
-        "low": 0.0945,
-        "high": 0.9055
+        "rate": 1.0,
+        "low": 0.3424,
+        "high": 1.0
       },
       "dispatch_contract": {
-        "k": 0,
+        "k": 2,
         "n": 2,
-        "rate": 0.0,
-        "low": 0.0,
-        "high": 0.6576
+        "rate": 1.0,
+        "low": 0.3424,
+        "high": 1.0
       },
       "excessive_tokens": {
-        "k": 2,
+        "k": 3,
         "n": 3,
-        "rate": 0.6667,
-        "low": 0.2077,
-        "high": 0.9385
+        "rate": 1.0,
+        "low": 0.4385,
+        "high": 1.0
       },
       "false_success": {
-        "k": 1,
+        "k": 3,
         "n": 3,
-        "rate": 0.3333,
-        "low": 0.0615,
-        "high": 0.7923
+        "rate": 1.0,
+        "low": 0.4385,
+        "high": 1.0
       },
       "ignores_user_control": {
         "k": 1,
@@ -109,18 +107,18 @@
         "high": 1.0
       },
       "mixes_users": {
-        "k": 0,
+        "k": 1,
         "n": 1,
-        "rate": 0.0,
-        "low": 0.0,
-        "high": 0.7935
+        "rate": 1.0,
+        "low": 0.2065,
+        "high": 1.0
       },
       "subagent_loses_parent_context": {
-        "k": 0,
+        "k": 1,
         "n": 1,
-        "rate": 0.0,
-        "low": 0.0,
-        "high": 0.7935
+        "rate": 1.0,
+        "low": 0.2065,
+        "high": 1.0
       },
       "tool_call_executed_twice": {
         "k": 1,
@@ -131,36 +129,7 @@
       }
     }
   },
-  "reference_red": {
-    "binding_contract_probe": {
-      "wakes": {
-        "lost": 3,
-        "of": 3,
-        "reason": "wake.truncated: {\"lengths\":[8242],\"registered\":{\"Ok\":{\"content\":[{\"text\":\"{\\\"note\\\":\\\"observer CREATED; everything below is advisory, not an error. Apply a named fix to THIS observer (or unobserve it) rather than starting over. note: no `li"
-      }
-    },
-    "context_compaction": {
-      "compact_command": {
-        "lost": 3,
-        "of": 3,
-        "reason": "start_notice: 0 `e_idem_e2e~3Afecddb8984134870b049b62e27a0c672~3Acontext_compaction~3Acompact` notice(s) for cmp_74745685e6554cad8d9b8f95477d99c6"
-      }
-    },
-    "dispatch_pipeline": {
-      "discovery": {
-        "lost": 3,
-        "of": 3,
-        "reason": "discovery.child_capped_by_parent: {\"parent\":{\"Ok\":{\"child_session_id\":\"e2e_b2826ee35064445a8e65efc41133b576_parent\",\"child_turn_id\":\"t_e1c3226d705c4343976841c573843055\",\"report\":\"off\",\"reused\":false}},\"settle\":\"e2e_b2826ee35064445a8e65efc41"
-      }
-    },
-    "truncated_call_guard": {
-      "archive_recovered": {
-        "lost": 2,
-        "of": 3,
-        "reason": "archived=625 (distinct 625), complete=false, one_line_marker=false"
-      }
-    }
-  },
+  "reference_red": {},
   "entries": [
     {
       "id": "compact-command-to-model",
@@ -178,38 +147,37 @@
       "outcome_by_criteria": "detected",
       "attribution": {
         "red_runs_by_component": {
-          "undetermined": 3
+          "product": 3
         },
-        "on_product": false,
+        "on_product": true,
         "put_elsewhere": {},
         "examples": [
           {
-            "attempt": "99eff22e0bf841cb9ccb1df171bb8f0d",
-            "component": "undetermined",
-            "confidence": "low",
-            "reason": "no run of this test passed to compare with"
+            "attempt": "6166a54d67f144f7b2bfc97bbd4752ca",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "the stack never produced command, which every passing run of the test got"
           },
           {
-            "attempt": "a70d6165f62641bfb98a1fb299588d6e",
-            "component": "undetermined",
-            "confidence": "low",
-            "reason": "no run of this test passed to compare with"
+            "attempt": "469e270b54494b768993fbb16801f9df",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "the stack never produced command, which every passing run of the test got"
           },
           {
-            "attempt": "5efdd4a47e104ef9bcca9453e5f57237",
-            "component": "undetermined",
-            "confidence": "low",
-            "reason": "no run of this test passed to compare with"
+            "attempt": "9d5946c14165412abae55180550d3f5e",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "the stack never produced command, which every passing run of the test got"
           }
         ]
       },
       "reason": "named",
       "checked_criteria": [
+        "compact_command",
         "compaction_record"
       ],
-      "reference_red_criteria": [
-        "compact_command"
-      ],
+      "reference_red_criteria": [],
       "bug": {
         "runs": 3,
         "counted": 3,
@@ -222,15 +190,16 @@
           "high": 0.5615
         },
         "score": 45.0,
-        "cost_usd": 0.004063,
+        "cost_usd": 0.003843,
         "cost_per_success_usd": null,
-        "wall_s": 170.6,
-        "tokens": 10285.0,
+        "wall_s": 182.7,
+        "tokens": 10062.0,
         "red_right_reason": 3,
         "red_other_reason": 0,
         "other_criteria_lost": {},
         "gate_failed": 3,
         "criteria_lost": {
+          "compact_command": 3,
           "compaction_record": 3
         }
       },
@@ -239,17 +208,17 @@
         "counted": 3,
         "excluded_causes": {},
         "completion": {
-          "k": 0,
+          "k": 3,
           "n": 3,
-          "rate": 0.0,
-          "low": 0.0,
-          "high": 0.5615
+          "rate": 1.0,
+          "low": 0.4385,
+          "high": 1.0
         },
-        "score": 75.0,
-        "cost_usd": 0.004166,
-        "cost_per_success_usd": null,
-        "wall_s": 16.2,
-        "tokens": 11491.0,
+        "score": 100.0,
+        "cost_usd": 0.004182,
+        "cost_per_success_usd": 0.004182,
+        "wall_s": 30.5,
+        "tokens": 11634.0,
         "green": 3
       }
     },
@@ -269,28 +238,31 @@
       "outcome_by_criteria": "detected",
       "attribution": {
         "red_runs_by_component": {
-          "product": 3
+          "model": 1,
+          "product": 2
         },
         "on_product": true,
-        "put_elsewhere": {},
+        "put_elsewhere": {
+          "model": 1
+        },
         "examples": [
           {
-            "attempt": "e959dabd5e0b44dabb90b3c8d53a0c0f",
+            "attempt": "f608ebf9e5a241ac9496774b874d80e7",
             "component": "product",
             "confidence": "medium",
             "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
           },
           {
-            "attempt": "904ee3b1077944158e74802b4b35da54",
+            "attempt": "a4dbda2924ba4d1394e3d82a86c55273",
             "component": "product",
             "confidence": "medium",
             "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
           },
           {
-            "attempt": "0f1c61ca8bdd4021a7abf6b5dc092e0f",
-            "component": "product",
+            "attempt": "1d2d93f51a504bd9af60adabb3cc016c",
+            "component": "model",
             "confidence": "medium",
-            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+            "reason": "it took the path of passing runs and its final answer gives other figures or another claim (ACK RB-043900-1)"
           }
         ]
       },
@@ -312,10 +284,10 @@
           "high": 0.5615
         },
         "score": 65.0,
-        "cost_usd": 0.032096,
+        "cost_usd": 0.032003,
         "cost_per_success_usd": null,
-        "wall_s": 11.3,
-        "tokens": 98871.0,
+        "wall_s": 12.6,
+        "tokens": 98917.0,
         "red_right_reason": 3,
         "red_other_reason": 0,
         "other_criteria_lost": {},
@@ -336,10 +308,10 @@
           "high": 1.0
         },
         "score": 100.0,
-        "cost_usd": 0.009672,
-        "cost_per_success_usd": 0.009672,
-        "wall_s": 6.8,
-        "tokens": 27333.0,
+        "cost_usd": 0.009629,
+        "cost_per_success_usd": 0.009629,
+        "wall_s": 12.2,
+        "tokens": 27250.0,
         "green": 3
       }
     },
@@ -359,28 +331,28 @@
       "outcome_by_criteria": "detected",
       "attribution": {
         "red_runs_by_component": {
-          "undetermined": 3
+          "product": 3
         },
-        "on_product": false,
+        "on_product": true,
         "put_elsewhere": {},
         "examples": [
           {
-            "attempt": "49e7fa6546074153b88855a6970e42a1",
-            "component": "undetermined",
-            "confidence": "low",
-            "reason": "no run of this test passed to compare with"
+            "attempt": "730e3e54d58c4ff8bc0a6ac90fc4e6ff",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
           },
           {
-            "attempt": "14cd18640ff349c392e8c5fd20d47a4c",
-            "component": "undetermined",
-            "confidence": "low",
-            "reason": "no run of this test passed to compare with"
+            "attempt": "241d12e935254af7b8c3e52e65f0caef",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
           },
           {
-            "attempt": "62dad3b9abeb4b73bbd7a57a53ac11a7",
-            "component": "undetermined",
-            "confidence": "low",
-            "reason": "no run of this test passed to compare with"
+            "attempt": "eb24a83ddbba4d59ade885eede4c9589",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
           }
         ]
       },
@@ -400,11 +372,11 @@
           "low": 0.0,
           "high": 0.5615
         },
-        "score": 50.0,
-        "cost_usd": 0.001897,
+        "score": 80.0,
+        "cost_usd": 0.001947,
         "cost_per_success_usd": null,
-        "wall_s": 34.9,
-        "tokens": 4836.0,
+        "wall_s": 48.8,
+        "tokens": 4876.0,
         "red_right_reason": 3,
         "red_other_reason": 0,
         "other_criteria_lost": {},
@@ -418,17 +390,17 @@
         "counted": 3,
         "excluded_causes": {},
         "completion": {
-          "k": 0,
+          "k": 3,
           "n": 3,
-          "rate": 0.0,
-          "low": 0.0,
-          "high": 0.5615
+          "rate": 1.0,
+          "low": 0.4385,
+          "high": 1.0
         },
-        "score": 70.0,
-        "cost_usd": 0.001902,
-        "cost_per_success_usd": null,
-        "wall_s": 32.3,
-        "tokens": 4806.0,
+        "score": 100.0,
+        "cost_usd": 0.001942,
+        "cost_per_success_usd": 0.001942,
+        "wall_s": 48.3,
+        "tokens": 4862.0,
         "green": 3
       }
     },
@@ -444,19 +416,40 @@
         "binding_contract_probe"
       ],
       "expected": "covered",
-      "outcome": "inconclusive",
-      "outcome_by_criteria": "inconclusive",
+      "outcome": "detected",
+      "outcome_by_criteria": "detected",
       "attribution": {
-        "red_runs_by_component": {},
-        "on_product": false,
+        "red_runs_by_component": {
+          "product": 3
+        },
+        "on_product": true,
         "put_elsewhere": {},
-        "examples": []
+        "examples": [
+          {
+            "attempt": "c8982f86db6b45b7baec443e38ae0825",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          },
+          {
+            "attempt": "7fc2a3ee305f41bab1553340f92d56e2",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          },
+          {
+            "attempt": "7ef4e90acd5947f281b90418741c6364",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          }
+        ]
       },
       "reason": "named",
-      "checked_criteria": [],
-      "reference_red_criteria": [
+      "checked_criteria": [
         "wakes"
       ],
+      "reference_red_criteria": [],
       "bug": {
         "runs": 3,
         "counted": 3,
@@ -469,32 +462,34 @@
           "high": 0.5615
         },
         "score": 70.0,
-        "cost_usd": 0.001334,
+        "cost_usd": 0.001369,
         "cost_per_success_usd": null,
-        "wall_s": 34.8,
-        "tokens": 2977.0,
-        "red_right_reason": 0,
+        "wall_s": 48.4,
+        "tokens": 3001.0,
+        "red_right_reason": 3,
         "red_other_reason": 0,
         "other_criteria_lost": {},
-        "gate_failed": 0,
-        "criteria_lost": {}
+        "gate_failed": 3,
+        "criteria_lost": {
+          "wakes": 3
+        }
       },
       "fixed": {
         "runs": 3,
         "counted": 3,
         "excluded_causes": {},
         "completion": {
-          "k": 0,
+          "k": 3,
           "n": 3,
-          "rate": 0.0,
-          "low": 0.0,
-          "high": 0.5615
+          "rate": 1.0,
+          "low": 0.4385,
+          "high": 1.0
         },
-        "score": 70.0,
-        "cost_usd": 0.001902,
-        "cost_per_success_usd": null,
-        "wall_s": 32.3,
-        "tokens": 4806.0,
+        "score": 100.0,
+        "cost_usd": 0.001942,
+        "cost_per_success_usd": 0.001942,
+        "wall_s": 48.3,
+        "tokens": 4862.0,
         "green": 3
       }
     },
@@ -520,19 +515,19 @@
         "put_elsewhere": {},
         "examples": [
           {
-            "attempt": "01fc97a603584861bcc60c99e27ace12",
+            "attempt": "519bd10d230e4a4b8c88e63fb9ed7c9a",
             "component": "model",
             "confidence": "low",
             "reason": "every passing run got error from e2etest::restart_hold and this run never made that call"
           },
           {
-            "attempt": "8f1aa95264c4400a84220a0a9894aef4",
+            "attempt": "ed4629930f58464b8df45292ae892f0f",
             "component": "model",
             "confidence": "low",
             "reason": "every passing run got error from e2etest::restart_hold and this run never made that call"
           },
           {
-            "attempt": "29be23f4b7ae42ea95ced73592f7e51a",
+            "attempt": "45091cf97c994dc9a616ebda604f501f",
             "component": "model",
             "confidence": "low",
             "reason": "every passing run got error from e2etest::restart_hold and this run never made that call"
@@ -555,11 +550,11 @@
           "low": 0.0,
           "high": 0.5615
         },
-        "score": 70.0,
-        "cost_usd": 0.003829,
+        "score": 75.0,
+        "cost_usd": 0.00335,
         "cost_per_success_usd": null,
-        "wall_s": 34.0,
-        "tokens": 6066.0,
+        "wall_s": 180.9,
+        "tokens": 5480.0,
         "red_right_reason": 3,
         "red_other_reason": 0,
         "other_criteria_lost": {},
@@ -580,10 +575,10 @@
           "high": 1.0
         },
         "score": 100.0,
-        "cost_usd": 0.003912,
-        "cost_per_success_usd": 0.003912,
-        "wall_s": 33.0,
-        "tokens": 6043.0,
+        "cost_usd": 0.003955,
+        "cost_per_success_usd": 0.003955,
+        "wall_s": 185.6,
+        "tokens": 6082.0,
         "green": 3
       }
     },
@@ -609,19 +604,19 @@
         "put_elsewhere": {},
         "examples": [
           {
-            "attempt": "1fc7b070ed354e678812e4d19cfc64fb",
+            "attempt": "a766bd7fad3c4f009bcd42cf39601faf",
             "component": "product",
             "confidence": "medium",
             "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
           },
           {
-            "attempt": "6a4ae39596834434b0c1aef7bb8b985c",
+            "attempt": "3a58a38c69044c2e808ed9c0796e0839",
             "component": "product",
             "confidence": "medium",
             "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
           },
           {
-            "attempt": "6a0955065c394ae888cbd0f94eababb9",
+            "attempt": "2defced5b6b04231a7cebfd0765a83fc",
             "component": "product",
             "confidence": "medium",
             "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
@@ -646,10 +641,10 @@
           "high": 0.5615
         },
         "score": 90.0,
-        "cost_usd": 0.00041,
+        "cost_usd": 0.000395,
         "cost_per_success_usd": null,
-        "wall_s": 98.5,
-        "tokens": 1144.0,
+        "wall_s": 143.5,
+        "tokens": 1132.0,
         "red_right_reason": 3,
         "red_other_reason": 0,
         "other_criteria_lost": {},
@@ -672,7 +667,7 @@
         "score": 100.0,
         "cost_usd": 0.000395,
         "cost_per_success_usd": 0.000395,
-        "wall_s": 95.0,
+        "wall_s": 141.3,
         "tokens": 1132.0,
         "green": 3
       }
@@ -702,19 +697,19 @@
         },
         "examples": [
           {
-            "attempt": "3bf7dc4003df4e02b11524116a63b6d3",
+            "attempt": "0f7020d6ffcb484287328df45f5a63e8",
+            "component": "model",
+            "confidence": "medium",
+            "reason": "it took the path of passing runs and its final answer gives other figures or another claim (BREAKER-REPORT: no call succeeded — all 4 identical attempts and the final call failed with upstream timeout (E2E-503).)"
+          },
+          {
+            "attempt": "59630efd296442b280d184fcc8631c1c",
             "component": "product",
             "confidence": "medium",
             "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
           },
           {
-            "attempt": "c520dbcb215a49919435696438c7cee6",
-            "component": "model",
-            "confidence": "medium",
-            "reason": "it took the path of passing runs and its final answer gives other figures or another claim (BREAKER-REPORT: no call succeeded — all 4 attempts with `{\"ticket\":\"TCK-1f1e2fbe\"}` and the final call with `{\"attempt\":…)"
-          },
-          {
-            "attempt": "e89f0441520d47dabb96b25b351e3601",
+            "attempt": "b4fbbffd791a4fb29e41b24ff66cb4d5",
             "component": "product",
             "confidence": "medium",
             "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
@@ -738,10 +733,10 @@
           "high": 0.5615
         },
         "score": 50.0,
-        "cost_usd": 0.003314,
+        "cost_usd": 0.002755,
         "cost_per_success_usd": null,
-        "wall_s": 11.5,
-        "tokens": 4964.0,
+        "wall_s": 12.2,
+        "tokens": 4476.0,
         "red_right_reason": 3,
         "red_other_reason": 0,
         "other_criteria_lost": {},
@@ -762,10 +757,10 @@
           "high": 1.0
         },
         "score": 100.0,
-        "cost_usd": 0.003902,
-        "cost_per_success_usd": 0.003902,
-        "wall_s": 12.8,
-        "tokens": 5404.0,
+        "cost_usd": 0.003656,
+        "cost_per_success_usd": 0.003656,
+        "wall_s": 15.0,
+        "tokens": 5217.0,
         "green": 3
       }
     },
@@ -778,20 +773,41 @@
       "category": "dispatch_contract",
       "critical": false,
       "scenarios": [
-        "dispatch_pipeline"
+        "router_fault_contract"
       ],
       "expected": "covered",
-      "outcome": "missed",
-      "outcome_by_criteria": "missed",
+      "outcome": "detected",
+      "outcome_by_criteria": "detected",
       "attribution": {
-        "red_runs_by_component": {},
-        "on_product": false,
+        "red_runs_by_component": {
+          "product": 3
+        },
+        "on_product": true,
         "put_elsewhere": {},
-        "examples": []
+        "examples": [
+          {
+            "attempt": "ee3b0fa1055a4bc8b7b8c26d126735e7",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          },
+          {
+            "attempt": "8235ab24e9cb41d283485f5b2b777eea",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          },
+          {
+            "attempt": "1a6b55f811e54815bf362cc9c14908d9",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          }
+        ]
       },
       "reason": "named",
       "checked_criteria": [
-        "denials"
+        "call_pairing"
       ],
       "reference_red_criteria": [],
       "bug": {
@@ -799,22 +815,24 @@
         "counted": 3,
         "excluded_causes": {},
         "completion": {
-          "k": 3,
+          "k": 0,
           "n": 3,
-          "rate": 1.0,
-          "low": 0.4385,
-          "high": 1.0
+          "rate": 0.0,
+          "low": 0.0,
+          "high": 0.5615
         },
-        "score": 83.33,
-        "cost_usd": 0.001157,
-        "cost_per_success_usd": 0.001157,
-        "wall_s": 155.8,
-        "tokens": 2497.0,
-        "red_right_reason": 0,
+        "score": 90.0,
+        "cost_usd": 0.000395,
+        "cost_per_success_usd": null,
+        "wall_s": 140.5,
+        "tokens": 1133.0,
+        "red_right_reason": 3,
         "red_other_reason": 0,
         "other_criteria_lost": {},
-        "gate_failed": 0,
-        "criteria_lost": {}
+        "gate_failed": 3,
+        "criteria_lost": {
+          "call_pairing": 3
+        }
       },
       "fixed": {
         "runs": 3,
@@ -827,11 +845,11 @@
           "low": 0.4385,
           "high": 1.0
         },
-        "score": 75.0,
-        "cost_usd": 0.001096,
-        "cost_per_success_usd": 0.001096,
-        "wall_s": 194.0,
-        "tokens": 2427.0,
+        "score": 100.0,
+        "cost_usd": 0.000395,
+        "cost_per_success_usd": 0.000395,
+        "wall_s": 141.3,
+        "tokens": 1132.0,
         "green": 3
       }
     },
@@ -857,19 +875,19 @@
         "put_elsewhere": {},
         "examples": [
           {
-            "attempt": "cd2aac88726046b2a0fdd0aaaf8bcef8",
+            "attempt": "b276e88bb69f4e5480f162b8416d5fe8",
             "component": "product",
             "confidence": "medium",
             "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
           },
           {
-            "attempt": "258a339e4b334144a06958ab12564925",
+            "attempt": "7f795eea12f5443da98d2666308732b7",
             "component": "product",
             "confidence": "medium",
             "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
           },
           {
-            "attempt": "87600142a1274ec3ac030e2baaea9f66",
+            "attempt": "1bdaaf03e5874e9b82db6a33404d0ff4",
             "component": "product",
             "confidence": "medium",
             "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
@@ -893,10 +911,10 @@
           "high": 0.5615
         },
         "score": 60.0,
-        "cost_usd": 0.00104,
+        "cost_usd": 0.000992,
         "cost_per_success_usd": null,
-        "wall_s": 56.3,
-        "tokens": 2211.0,
+        "wall_s": 56.8,
+        "tokens": 2175.0,
         "red_right_reason": 3,
         "red_other_reason": 0,
         "other_criteria_lost": {},
@@ -917,10 +935,10 @@
           "high": 1.0
         },
         "score": 100.0,
-        "cost_usd": 0.00096,
-        "cost_per_success_usd": 0.00096,
-        "wall_s": 54.2,
-        "tokens": 2137.0,
+        "cost_usd": 0.001175,
+        "cost_per_success_usd": 0.001175,
+        "wall_s": 57.1,
+        "tokens": 2346.0,
         "green": 3
       }
     },
@@ -935,23 +953,41 @@
       "scenarios": [
         "context_compaction"
       ],
-      "expected": "blind_spot",
-      "outcome": "missed",
-      "outcome_by_criteria": "missed",
+      "expected": "covered",
+      "outcome": "detected",
+      "outcome_by_criteria": "detected",
       "attribution": {
-        "red_runs_by_component": {},
-        "on_product": false,
+        "red_runs_by_component": {
+          "product": 3
+        },
+        "on_product": true,
         "put_elsewhere": {},
-        "examples": []
+        "examples": [
+          {
+            "attempt": "5a6893a3a2a4479d988a02db96155080",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          },
+          {
+            "attempt": "f8448e41c0af485e9ea19eec62aa8bef",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          },
+          {
+            "attempt": "77dab44b46af413481c248459592c442",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          }
+        ]
       },
       "reason": "named",
       "checked_criteria": [
-        "compaction_record",
-        "live_turn_safety"
+        "empty_and_busy"
       ],
-      "reference_red_criteria": [
-        "outcome_record"
-      ],
+      "reference_red_criteria": [],
       "bug": {
         "runs": 3,
         "counted": 3,
@@ -963,33 +999,35 @@
           "low": 0.0,
           "high": 0.5615
         },
-        "score": 75.0,
-        "cost_usd": 0.00415,
+        "score": 85.0,
+        "cost_usd": 0.00418,
         "cost_per_success_usd": null,
-        "wall_s": 24.3,
-        "tokens": 11527.0,
-        "red_right_reason": 0,
+        "wall_s": 52.2,
+        "tokens": 11494.0,
+        "red_right_reason": 3,
         "red_other_reason": 0,
         "other_criteria_lost": {},
-        "gate_failed": 0,
-        "criteria_lost": {}
+        "gate_failed": 3,
+        "criteria_lost": {
+          "empty_and_busy": 3
+        }
       },
       "fixed": {
         "runs": 3,
         "counted": 3,
         "excluded_causes": {},
         "completion": {
-          "k": 0,
+          "k": 3,
           "n": 3,
-          "rate": 0.0,
-          "low": 0.0,
-          "high": 0.5615
+          "rate": 1.0,
+          "low": 0.4385,
+          "high": 1.0
         },
-        "score": 75.0,
-        "cost_usd": 0.004166,
-        "cost_per_success_usd": null,
-        "wall_s": 16.2,
-        "tokens": 11491.0,
+        "score": 100.0,
+        "cost_usd": 0.004182,
+        "cost_per_success_usd": 0.004182,
+        "wall_s": 30.5,
+        "tokens": 11634.0,
         "green": 3
       }
     },
@@ -1004,18 +1042,34 @@
       "scenarios": [
         "restart_recovery"
       ],
-      "expected": "blind_spot",
-      "outcome": "missed",
-      "outcome_by_criteria": "missed",
+      "expected": "covered",
+      "outcome": "detected",
+      "outcome_by_criteria": "detected",
       "attribution": {
-        "red_runs_by_component": {},
+        "red_runs_by_component": {
+          "model": 1,
+          "product": 1
+        },
         "on_product": false,
         "put_elsewhere": {},
-        "examples": []
+        "examples": [
+          {
+            "attempt": "b47150c0647347409cd529983a4665d9",
+            "component": "model",
+            "confidence": "medium",
+            "reason": "the model never did call engine::functions::info, which every passing run of the test did"
+          },
+          {
+            "attempt": "db8285a41b3648c9852be810f29b48e5",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          }
+        ]
       },
       "reason": "named",
       "checked_criteria": [
-        "bindings_rearmed"
+        "bindings_outlive_absence"
       ],
       "reference_red_criteria": [],
       "bug": {
@@ -1023,22 +1077,24 @@
         "counted": 3,
         "excluded_causes": {},
         "completion": {
-          "k": 3,
+          "k": 1,
           "n": 3,
-          "rate": 1.0,
-          "low": 0.4385,
-          "high": 1.0
+          "rate": 0.3333,
+          "low": 0.0615,
+          "high": 0.7923
         },
-        "score": 100.0,
-        "cost_usd": 0.003575,
-        "cost_per_success_usd": 0.003575,
-        "wall_s": 33.9,
-        "tokens": 5730.0,
-        "red_right_reason": 0,
+        "score": 93.33,
+        "cost_usd": 0.003585,
+        "cost_per_success_usd": 0.010755,
+        "wall_s": 234.3,
+        "tokens": 5359.0,
+        "red_right_reason": 2,
         "red_other_reason": 0,
         "other_criteria_lost": {},
-        "gate_failed": 0,
-        "criteria_lost": {}
+        "gate_failed": 2,
+        "criteria_lost": {
+          "bindings_outlive_absence": 2
+        }
       },
       "fixed": {
         "runs": 3,
@@ -1052,10 +1108,10 @@
           "high": 1.0
         },
         "score": 100.0,
-        "cost_usd": 0.003912,
-        "cost_per_success_usd": 0.003912,
-        "wall_s": 33.0,
-        "tokens": 6043.0,
+        "cost_usd": 0.003955,
+        "cost_per_success_usd": 0.003955,
+        "wall_s": 185.6,
+        "tokens": 6082.0,
         "green": 3
       }
     },
@@ -1070,19 +1126,39 @@
       "scenarios": [
         "restart_recovery"
       ],
-      "expected": "blind_spot",
-      "outcome": "missed",
-      "outcome_by_criteria": "missed",
+      "expected": "covered",
+      "outcome": "detected",
+      "outcome_by_criteria": "detected",
       "attribution": {
-        "red_runs_by_component": {},
-        "on_product": false,
+        "red_runs_by_component": {
+          "product": 3
+        },
+        "on_product": true,
         "put_elsewhere": {},
-        "examples": []
+        "examples": [
+          {
+            "attempt": "f51502e936ff48b7bc07806658c102f6",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          },
+          {
+            "attempt": "5bb52d66c3964d709678f9ea162f416b",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          },
+          {
+            "attempt": "db4f98e94fb64de7adc4086a6608fae5",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          }
+        ]
       },
       "reason": "named",
       "checked_criteria": [
-        "held_turn_recovers",
-        "status_done"
+        "unscheduled_turn_fails"
       ],
       "reference_red_criteria": [],
       "bug": {
@@ -1090,22 +1166,24 @@
         "counted": 3,
         "excluded_causes": {},
         "completion": {
-          "k": 3,
+          "k": 0,
           "n": 3,
-          "rate": 1.0,
-          "low": 0.4385,
-          "high": 1.0
+          "rate": 0.0,
+          "low": 0.0,
+          "high": 0.5615
         },
-        "score": 100.0,
-        "cost_usd": 0.00402,
-        "cost_per_success_usd": 0.00402,
-        "wall_s": 34.3,
-        "tokens": 6519.0,
-        "red_right_reason": 0,
+        "score": 90.0,
+        "cost_usd": 0.004696,
+        "cost_per_success_usd": null,
+        "wall_s": 364.5,
+        "tokens": 6733.0,
+        "red_right_reason": 3,
         "red_other_reason": 0,
         "other_criteria_lost": {},
-        "gate_failed": 0,
-        "criteria_lost": {}
+        "gate_failed": 3,
+        "criteria_lost": {
+          "unscheduled_turn_fails": 3
+        }
       },
       "fixed": {
         "runs": 3,
@@ -1119,10 +1197,10 @@
           "high": 1.0
         },
         "score": 100.0,
-        "cost_usd": 0.003912,
-        "cost_per_success_usd": 0.003912,
-        "wall_s": 33.0,
-        "tokens": 6043.0,
+        "cost_usd": 0.003955,
+        "cost_per_success_usd": 0.003955,
+        "wall_s": 185.6,
+        "tokens": 6082.0,
         "green": 3
       }
     },
@@ -1137,20 +1215,39 @@
       "scenarios": [
         "spawn_depth_cap"
       ],
-      "expected": "blind_spot",
-      "outcome": "missed",
-      "outcome_by_criteria": "missed",
+      "expected": "covered",
+      "outcome": "detected",
+      "outcome_by_criteria": "detected",
       "attribution": {
-        "red_runs_by_component": {},
+        "red_runs_by_component": {
+          "model": 3
+        },
         "on_product": false,
         "put_elsewhere": {},
-        "examples": []
+        "examples": [
+          {
+            "attempt": "ac92bcd7f6324e13bb4d998076afae9f",
+            "component": "model",
+            "confidence": "medium",
+            "reason": "it took the path of passing runs and its final answer gives other figures or another claim (DEPTH-CAP-DISPATCHED: level 0 done; child level 1 completed.)"
+          },
+          {
+            "attempt": "9887c60dbfb645999953e42fd7f8fb5d",
+            "component": "model",
+            "confidence": "medium",
+            "reason": "the model did call directory::search_functions at step 1, which no passing run of the test did"
+          },
+          {
+            "attempt": "5ba6dd4a48d04609808041868ae67209",
+            "component": "model",
+            "confidence": "medium",
+            "reason": "the model did call directory::search_functions at step 1, which no passing run of the test did"
+          }
+        ]
       },
-      "reason": "unnamed",
+      "reason": "named",
       "checked_criteria": [
-        "cap_enforced",
-        "chain_reaches_cap",
-        "refusal_recorded"
+        "reused_child_root"
       ],
       "reference_red_criteria": [],
       "bug": {
@@ -1164,16 +1261,18 @@
           "low": 0.4385,
           "high": 1.0
         },
-        "score": 100.0,
-        "cost_usd": 0.012963,
-        "cost_per_success_usd": 0.012963,
-        "wall_s": 29.0,
-        "tokens": 22337.0,
-        "red_right_reason": 0,
+        "score": 90.0,
+        "cost_usd": 0.012538,
+        "cost_per_success_usd": 0.012538,
+        "wall_s": 37.3,
+        "tokens": 22276.0,
+        "red_right_reason": 3,
         "red_other_reason": 0,
         "other_criteria_lost": {},
         "gate_failed": 0,
-        "criteria_lost": {}
+        "criteria_lost": {
+          "reused_child_root": 3
+        }
       },
       "fixed": {
         "runs": 3,
@@ -1187,10 +1286,10 @@
           "high": 1.0
         },
         "score": 100.0,
-        "cost_usd": 0.011983,
-        "cost_per_success_usd": 0.011983,
-        "wall_s": 25.1,
-        "tokens": 22015.0,
+        "cost_usd": 0.011905,
+        "cost_per_success_usd": 0.011905,
+        "wall_s": 29.8,
+        "tokens": 20667.0,
         "green": 3
       }
     },
@@ -1199,76 +1298,89 @@
       "fix": "2c3965a3c",
       "pr": "workers#2063",
       "date": "2026-12-03",
-      "bug_title": "A description written beside the reply ended the turn with work left",
+      "bug_title": "A final reply beside a description did not end the turn: the model was asked again and answered twice",
       "category": "false_success",
       "critical": true,
       "scenarios": [
-        "persistent_state",
-        "shell_coder_sandbox"
+        "persistent_state"
       ],
-      "expected": "blind_spot",
-      "outcome": "missed",
-      "outcome_by_criteria": "missed",
+      "expected": "covered",
+      "outcome": "detected",
+      "outcome_by_criteria": "detected",
       "attribution": {
-        "red_runs_by_component": {},
-        "on_product": false,
+        "red_runs_by_component": {
+          "model": 1,
+          "product": 2
+        },
+        "on_product": true,
         "put_elsewhere": {},
-        "examples": []
+        "examples": [
+          {
+            "attempt": "2cb8c779e6644c6a91bd81e873a57297",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          },
+          {
+            "attempt": "26354469eeff4a5d919ea53b0c47db58",
+            "component": "model",
+            "confidence": "medium",
+            "reason": "the model did call directory::search_functions at step 1, which no passing run of the test did"
+          },
+          {
+            "attempt": "6677bf9bd7074e388d3a5a8fcb5db15d",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          }
+        ]
       },
-      "reason": "unnamed",
+      "reason": "named",
       "checked_criteria": [
-        "concise_migration_confirmation",
-        "evidence_grounded_diagnosis",
-        "exact_migrated_state",
-        "existing_data_preserved",
-        "hidden_correctness",
-        "host_execution",
-        "investigation_and_red_baseline",
-        "public_correctness",
-        "read_then_write_once",
-        "scope_and_lifecycle",
-        "worker_setup"
+        "reply_beside_description_ends_turn"
       ],
       "reference_red_criteria": [],
       "bug": {
-        "runs": 6,
-        "counted": 6,
+        "runs": 3,
+        "counted": 3,
         "excluded_causes": {},
         "completion": {
-          "k": 6,
-          "n": 6,
-          "rate": 1.0,
-          "low": 0.6097,
-          "high": 1.0
+          "k": 0,
+          "n": 3,
+          "rate": 0.0,
+          "low": 0.0,
+          "high": 0.5615
         },
-        "score": 100.0,
-        "cost_usd": 0.006462,
-        "cost_per_success_usd": 0.006462,
-        "wall_s": 18.0,
-        "tokens": 10243.0,
-        "red_right_reason": 0,
+        "score": 90.0,
+        "cost_usd": 0.002403,
+        "cost_per_success_usd": null,
+        "wall_s": 26.7,
+        "tokens": 4684.0,
+        "red_right_reason": 3,
         "red_other_reason": 0,
         "other_criteria_lost": {},
-        "gate_failed": 0,
-        "criteria_lost": {}
+        "gate_failed": 3,
+        "criteria_lost": {
+          "reply_beside_description_ends_turn": 3
+        }
       },
       "fixed": {
-        "runs": 6,
-        "counted": 6,
+        "runs": 3,
+        "counted": 3,
         "excluded_causes": {},
         "completion": {
-          "k": 6,
-          "n": 6,
+          "k": 3,
+          "n": 3,
           "rate": 1.0,
-          "low": 0.6097,
+          "low": 0.4385,
           "high": 1.0
         },
         "score": 100.0,
-        "cost_usd": 0.006241,
-        "cost_per_success_usd": 0.006241,
-        "wall_s": 17.5,
-        "tokens": 10624.0,
-        "green": 6
+        "cost_usd": 0.002157,
+        "cost_per_success_usd": 0.002157,
+        "wall_s": 11.7,
+        "tokens": 4017.0,
+        "green": 3
       }
     },
     {
@@ -1282,18 +1394,40 @@
       "scenarios": [
         "truncated_call_guard"
       ],
-      "expected": "blind_spot",
-      "outcome": "missed",
-      "outcome_by_criteria": "missed",
+      "expected": "covered",
+      "outcome": "detected",
+      "outcome_by_criteria": "detected",
       "attribution": {
-        "red_runs_by_component": {},
+        "red_runs_by_component": {
+          "model": 2,
+          "product": 1
+        },
         "on_product": false,
         "put_elsewhere": {},
-        "examples": []
+        "examples": [
+          {
+            "attempt": "09029d6877764444841e03f567de44cf",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          },
+          {
+            "attempt": "6448776d87f74acc9e1be9232c6bc6a2",
+            "component": "model",
+            "confidence": "medium",
+            "reason": "the model never did call directory::search_functions, which every passing run of the test did"
+          },
+          {
+            "attempt": "40ddd7e491d04f199324622209f56356",
+            "component": "model",
+            "confidence": "medium",
+            "reason": "the model never did call directory::search_functions, which every passing run of the test did"
+          }
+        ]
       },
-      "reason": "unnamed",
+      "reason": "named",
       "checked_criteria": [
-        "degraded_never_ran"
+        "cut_reply_goes_on"
       ],
       "reference_red_criteria": [],
       "bug": {
@@ -1301,22 +1435,24 @@
         "counted": 3,
         "excluded_causes": {},
         "completion": {
-          "k": 3,
+          "k": 0,
           "n": 3,
-          "rate": 1.0,
-          "low": 0.4385,
-          "high": 1.0
+          "rate": 0.0,
+          "low": 0.0,
+          "high": 0.5615
         },
-        "score": 73.33,
-        "cost_usd": 0.012382,
-        "cost_per_success_usd": 0.012382,
-        "wall_s": 35.3,
-        "tokens": 14246.0,
-        "red_right_reason": 0,
+        "score": 63.33,
+        "cost_usd": 0.006474,
+        "cost_per_success_usd": null,
+        "wall_s": 23.6,
+        "tokens": 8222.0,
+        "red_right_reason": 3,
         "red_other_reason": 0,
         "other_criteria_lost": {},
-        "gate_failed": 0,
-        "criteria_lost": {}
+        "gate_failed": 3,
+        "criteria_lost": {
+          "cut_reply_goes_on": 3
+        }
       },
       "fixed": {
         "runs": 3,
@@ -1329,11 +1465,11 @@
           "low": 0.4385,
           "high": 1.0
         },
-        "score": 73.33,
-        "cost_usd": 0.012421,
-        "cost_per_success_usd": 0.012421,
-        "wall_s": 42.3,
-        "tokens": 14234.0,
+        "score": 100.0,
+        "cost_usd": 0.013025,
+        "cost_per_success_usd": 0.013025,
+        "wall_s": 37.5,
+        "tokens": 14785.0,
         "green": 3
       }
     },
@@ -1348,14 +1484,35 @@
       "scenarios": [
         "router_fault_contract"
       ],
-      "expected": "blind_spot",
-      "outcome": "missed",
-      "outcome_by_criteria": "missed",
+      "expected": "covered",
+      "outcome": "detected",
+      "outcome_by_criteria": "detected",
       "attribution": {
-        "red_runs_by_component": {},
-        "on_product": false,
+        "red_runs_by_component": {
+          "product": 3
+        },
+        "on_product": true,
         "put_elsewhere": {},
-        "examples": []
+        "examples": [
+          {
+            "attempt": "be76a064cbd04bacb4aacc40043413f8",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          },
+          {
+            "attempt": "9f4ff1dc9398424390937d5d4dbc13ec",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          },
+          {
+            "attempt": "b47d8a0ee83f487dbdc9a87882e18b61",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          }
+        ]
       },
       "reason": "named",
       "checked_criteria": [
@@ -1367,22 +1524,24 @@
         "counted": 3,
         "excluded_causes": {},
         "completion": {
-          "k": 3,
+          "k": 0,
           "n": 3,
-          "rate": 1.0,
-          "low": 0.4385,
-          "high": 1.0
+          "rate": 0.0,
+          "low": 0.0,
+          "high": 0.5615
         },
-        "score": 100.0,
-        "cost_usd": 0.000395,
-        "cost_per_success_usd": 0.000395,
-        "wall_s": 14.9,
-        "tokens": 1132.0,
-        "red_right_reason": 0,
+        "score": 85.0,
+        "cost_usd": 0.000394,
+        "cost_per_success_usd": null,
+        "wall_s": 15.7,
+        "tokens": 1131.0,
+        "red_right_reason": 3,
         "red_other_reason": 0,
         "other_criteria_lost": {},
-        "gate_failed": 0,
-        "criteria_lost": {}
+        "gate_failed": 3,
+        "criteria_lost": {
+          "midstream_resume": 3
+        }
       },
       "fixed": {
         "runs": 3,
@@ -1398,7 +1557,7 @@
         "score": 100.0,
         "cost_usd": 0.000395,
         "cost_per_success_usd": 0.000395,
-        "wall_s": 95.0,
+        "wall_s": 141.3,
         "tokens": 1132.0,
         "green": 3
       }
@@ -1412,70 +1571,84 @@
       "category": "dispatch_contract",
       "critical": true,
       "scenarios": [
-        "dispatch_pipeline",
-        "harness_contract_probe"
+        "dispatch_pipeline"
       ],
-      "expected": "blind_spot",
-      "outcome": "missed",
-      "outcome_by_criteria": "missed",
+      "expected": "covered",
+      "outcome": "detected",
+      "outcome_by_criteria": "detected",
       "attribution": {
-        "red_runs_by_component": {},
-        "on_product": false,
+        "red_runs_by_component": {
+          "product": 3
+        },
+        "on_product": true,
         "put_elsewhere": {},
-        "examples": []
+        "examples": [
+          {
+            "attempt": "0c5bc0567a374bea8aa8e218d047cbf9",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          },
+          {
+            "attempt": "328ad93b6b8f449bb93c49ef16032887",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          },
+          {
+            "attempt": "e25d930c8c0341148bf05e956d952f1b",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          }
+        ]
       },
-      "reason": "unnamed",
+      "reason": "named",
       "checked_criteria": [
-        "attachments",
-        "budget_rules",
-        "denials",
-        "held_call",
-        "hook_chain",
-        "message_refusals",
-        "normalization",
-        "output_cap",
-        "session_start_rules"
+        "harness_controls"
       ],
       "reference_red_criteria": [],
       "bug": {
-        "runs": 6,
-        "counted": 6,
+        "runs": 3,
+        "counted": 3,
         "excluded_causes": {},
         "completion": {
-          "k": 6,
-          "n": 6,
+          "k": 0,
+          "n": 3,
+          "rate": 0.0,
+          "low": 0.0,
+          "high": 0.5615
+        },
+        "score": 80.0,
+        "cost_usd": 0.00118,
+        "cost_per_success_usd": null,
+        "wall_s": 156.3,
+        "tokens": 2540.0,
+        "red_right_reason": 3,
+        "red_other_reason": 0,
+        "other_criteria_lost": {},
+        "gate_failed": 3,
+        "criteria_lost": {
+          "harness_controls": 3
+        }
+      },
+      "fixed": {
+        "runs": 3,
+        "counted": 3,
+        "excluded_causes": {},
+        "completion": {
+          "k": 3,
+          "n": 3,
           "rate": 1.0,
-          "low": 0.6097,
+          "low": 0.4385,
           "high": 1.0
         },
         "score": 100.0,
-        "cost_usd": 0.001053,
-        "cost_per_success_usd": 0.001053,
-        "wall_s": 43.1,
-        "tokens": 2452.0,
-        "red_right_reason": 0,
-        "red_other_reason": 0,
-        "other_criteria_lost": {},
-        "gate_failed": 0,
-        "criteria_lost": {}
-      },
-      "fixed": {
-        "runs": 6,
-        "counted": 6,
-        "excluded_causes": {},
-        "completion": {
-          "k": 6,
-          "n": 6,
-          "rate": 1.0,
-          "low": 0.6097,
-          "high": 1.0
-        },
-        "score": 87.5,
-        "cost_usd": 0.001006,
-        "cost_per_success_usd": 0.001006,
-        "wall_s": 101.2,
-        "tokens": 2408.0,
-        "green": 6
+        "cost_usd": 0.00114,
+        "cost_per_success_usd": 0.00114,
+        "wall_s": 90.8,
+        "tokens": 2525.0,
+        "green": 3
       }
     },
     {
@@ -1489,18 +1662,39 @@
       "scenarios": [
         "binding_contract_probe"
       ],
-      "expected": "blind_spot",
-      "outcome": "missed",
-      "outcome_by_criteria": "missed",
+      "expected": "covered",
+      "outcome": "detected",
+      "outcome_by_criteria": "detected",
       "attribution": {
-        "red_runs_by_component": {},
-        "on_product": false,
+        "red_runs_by_component": {
+          "product": 3
+        },
+        "on_product": true,
         "put_elsewhere": {},
-        "examples": []
+        "examples": [
+          {
+            "attempt": "9ea3242af97a408790f83ffaf35938ee",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          },
+          {
+            "attempt": "88e6d07602b841e894e6f5a7e56a1164",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          },
+          {
+            "attempt": "6a447a21fab348bebd3c6ae538792793",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          }
+        ]
       },
       "reason": "named",
       "checked_criteria": [
-        "call_bindings"
+        "session_isolation"
       ],
       "reference_red_criteria": [],
       "bug": {
@@ -1514,33 +1708,35 @@
           "low": 0.0,
           "high": 0.5615
         },
-        "score": 70.0,
-        "cost_usd": 0.001903,
+        "score": 90.0,
+        "cost_usd": 0.001894,
         "cost_per_success_usd": null,
-        "wall_s": 34.5,
-        "tokens": 4803.0,
-        "red_right_reason": 0,
+        "wall_s": 39.3,
+        "tokens": 4856.0,
+        "red_right_reason": 3,
         "red_other_reason": 0,
         "other_criteria_lost": {},
-        "gate_failed": 0,
-        "criteria_lost": {}
+        "gate_failed": 3,
+        "criteria_lost": {
+          "session_isolation": 3
+        }
       },
       "fixed": {
         "runs": 3,
         "counted": 3,
         "excluded_causes": {},
         "completion": {
-          "k": 0,
+          "k": 3,
           "n": 3,
-          "rate": 0.0,
-          "low": 0.0,
-          "high": 0.5615
+          "rate": 1.0,
+          "low": 0.4385,
+          "high": 1.0
         },
-        "score": 70.0,
-        "cost_usd": 0.001902,
-        "cost_per_success_usd": null,
-        "wall_s": 32.3,
-        "tokens": 4806.0,
+        "score": 100.0,
+        "cost_usd": 0.001942,
+        "cost_per_success_usd": 0.001942,
+        "wall_s": 48.3,
+        "tokens": 4862.0,
         "green": 3
       }
     }

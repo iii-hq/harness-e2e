@@ -390,7 +390,8 @@ fn detected(change: Change, reading: &Reading, rule: &Rule) -> bool {
     }
 }
 
-fn summary<'a>(comparisons: impl IntoIterator<Item = &'a AaComparison>) -> AaSummary {
+/// The summary of a set of comparisons of one kind.
+pub fn summary<'a>(comparisons: impl IntoIterator<Item = &'a AaComparison>) -> AaSummary {
     let comparisons = comparisons.into_iter().collect::<Vec<_>>();
     let n = comparisons.len() as u64;
     let count = |alarm: &str| {

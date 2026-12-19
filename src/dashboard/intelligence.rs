@@ -221,6 +221,7 @@ pub(super) fn view(
     overview: &ReleaseOverview,
     results_file: &dyn Fn(&str) -> std::path::PathBuf,
     lab_dir: &Path,
+    aa_dir: &Path,
     now: DateTime<Utc>,
 ) -> IntelligenceView {
     let children = natives(summaries);
@@ -358,6 +359,12 @@ pub(super) fn view(
         }
         calibration::assess(&aa, &verdict::Rule::default)
     });
+    // Comparisons read elsewhere (an A/A campaign, Release Control's
+    // executions) count with this Console's own.
+    let aa_sources = health::with_aa_files(
+        insights.calibration.get_or_insert_with(Default::default),
+        aa_dir,
+    );
     // Calibration agents' failures are the model's by construction: what
     // the attribution says of them, read over every document, measures it.
     let known = attribution::known_from_agents(&documents[lab_documents..]);
@@ -376,6 +383,11 @@ pub(super) fn view(
         insights: &insights,
         release: release.as_ref(),
         lab: health::lab_summaries(lab_dir),
+        aa_sources,
+        readings: std::fs::read(lab_dir.join("readings.json"))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default(),
     });
 
     IntelligenceView {

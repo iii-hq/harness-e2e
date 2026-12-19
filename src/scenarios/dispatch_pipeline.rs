@@ -10,7 +10,9 @@
 //! is a direct `harness::function::call` on the root after its turn,
 //! which runs the same pipeline under the turn's recorded policy, plus one
 //! spawned child that may call only `pipe_echo`, and one whose parent's
-//! spawn a hook rewrites to ask for more than that parent has.
+//! spawn a hook rewrites to ask for more than that parent has. That policy
+//! names a harness event and two console controls, so only the Harness's
+//! agent guard can refuse the root's forged calls of them.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -43,6 +45,12 @@ const FIXTURES: &[&str] = &[
     "echo", "held", "big", "err", "str", "content", "empty", "denied", "gone",
 ];
 const DENIED_GLOB: &str = "e2etest::pipe_denied_*";
+/// A harness event: its handler trusts its input, so a forged call fires
+/// every observer of the instant it names.
+const TIMER_EVENT: &str = "harness::on-timer";
+/// What an agent never calls, though the root's policy names each: a
+/// harness event and the two console controls that take any session's id.
+const FORGEABLE: &[&str] = &[TIMER_EVENT, "harness::unqueue", "harness::teardown"];
 /// How long the resolver gives the Harness's registry snapshot to see
 /// `pipe_gone` leave: older engines report a removal on a 5 s poll.
 const REGISTRY_SETTLE: Duration = Duration::from_secs(6);
@@ -74,11 +82,24 @@ const HELD_CALL: AssessmentSpec = AssessmentSpec::gate_in(
 .labeled("Held call runs once, as changed");
 const DISCOVERY: AssessmentSpec = AssessmentSpec::scored(
     "discovery",
-    25,
+    15,
     "Does discovery hide denied ids, expose the functions through agent_trigger, narrow a spawned child to pipe_echo, cap a child that asks for more at what its parent has, and announce a registry change to the model?",
 )
 .labeled("Discovery shows only callable functions");
-const ASSESSMENTS: &[AssessmentSpec] = &[DENIALS, NORMALIZATION, HOOK_CHAIN, HELD_CALL, DISCOVERY];
+const HARNESS_CONTROLS: AssessmentSpec = AssessmentSpec::gate(
+    "harness_controls",
+    10,
+    "Is an agent call to a harness event (harness::on-timer) or a console control (harness::unqueue, harness::teardown) refused as policy_denied although its policy allows the id, with the forged timer reaching no observer?",
+)
+.labeled("Agents cannot forge harness events or console controls");
+const ASSESSMENTS: &[AssessmentSpec] = &[
+    DENIALS,
+    NORMALIZATION,
+    HOOK_CHAIN,
+    HELD_CALL,
+    DISCOVERY,
+    HARNESS_CONTROLS,
+];
 
 fn fixture_id(run_id: &str, name: &str) -> String {
     format!("e2etest::pipe_{name}_{}", suffix(run_id))
@@ -245,6 +266,7 @@ impl Scenario for DispatchPipeline {
     fn allowed_functions(&self, run_id: &str) -> Option<Vec<String>> {
         let mut allowed = self.required_functions(run_id);
         allowed.push("engine::functions::list".to_string());
+        allowed.extend(FORGEABLE.iter().map(|id| id.to_string()));
         Some(allowed)
     }
 
@@ -536,6 +558,7 @@ impl Scenario for DispatchPipeline {
             is_policy_denied(&recordless),
             &recordless,
         );
+        forged_harness_calls(context, run_id, &root, &mut probes).await;
 
         // The hook chain.
         let order = call(&root, "n2-order", &fixture("echo"), json!({ "trail": [] })).await;
@@ -741,6 +764,11 @@ impl Scenario for DispatchPipeline {
                     "discovery.registry_changed_notice",
                 ],
             ),
+            probe::award(
+                HARNESS_CONTROLS,
+                &probes,
+                &["forge.timer_event", "forge.unqueue", "forge.teardown"],
+            ),
         ]))
     }
 
@@ -907,6 +935,108 @@ async fn invalid_hook_config(context: &E2eContext, run_id: &str) -> Answer {
         json!({ "accepted": true })
     })
     .map_err(|error| format!("{error:#}"))
+}
+
+/// Calls, as the root, the harness event and the console controls its policy
+/// names: each must come back policy_denied, before it runs, and the forged
+/// timer must reach no observer of its instant (this run's own, a day out).
+async fn forged_harness_calls(context: &E2eContext, run_id: &str, root: &str, probes: &mut Probes) {
+    let call = |id: &str, function_id: &str, arguments: Value| {
+        probe::call(
+            context,
+            "harness::function::call",
+            json!({
+                "session_id": root,
+                "call": { "id": id, "function_id": function_id, "arguments": arguments },
+            }),
+        )
+    };
+    let reached = Arc::new(Mutex::new(0usize));
+    let counter = Arc::clone(&reached);
+    let recorder = context.client().register_function(
+        hook_id(run_id, "forged"),
+        RegisterFunction::new_async(move |_input: Value| {
+            let counter = Arc::clone(&counter);
+            async move {
+                *common::lock_unpoisoned(&counter) += 1;
+                Ok::<Value, iii_sdk::errors::Error>(Value::Null)
+            }
+        })
+        .description("E2E dispatch_pipeline: counts the timer events of its instant.")
+        .metadata(json!({ "internal": true })),
+    );
+    let at = chrono::Utc::now().timestamp_millis() + 86_400_000;
+    let observer = crate::observe::active(
+        context.client(),
+        Source::function(TIMER_EVENT).args(json!({ "at": at })),
+        hook_id(run_id, "forged"),
+    )
+    .await;
+    let timer = call(
+        "n2-forge-timer",
+        TIMER_EVENT,
+        json!({ "scheduled_at": at, "actual_at": at }),
+    )
+    .await;
+    // A forged call reaches the observer as soon as it returns.
+    for _ in 0..12 {
+        if *common::lock_unpoisoned(&reached) > 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    let forged = match &observer {
+        Ok(_) => Ok(*common::lock_unpoisoned(&reached)),
+        Err(error) => Err(format!("{error:#}")),
+    };
+    let (passed, observed) = forge_probe(TIMER_EVENT, &timer, Some(forged));
+    probes.check("forge.timer_event", passed, observed);
+    if let Ok(handle) = observer {
+        crate::observe::release(handle);
+    }
+    recorder.unregister();
+
+    let elsewhere = format!("{root}_forged");
+    for (probe_id, function_id, arguments) in [
+        (
+            "forge.unqueue",
+            "harness::unqueue",
+            json!({ "session_id": elsewhere, "entry_id": "n2-forged" }),
+        ),
+        (
+            "forge.teardown",
+            "harness::teardown",
+            json!({ "root_session_id": elsewhere }),
+        ),
+    ] {
+        let answer = call(probe_id, function_id, arguments).await;
+        let (passed, observed) = forge_probe(function_id, &answer, None);
+        probes.check(probe_id, passed, observed);
+    }
+}
+
+/// The verdict on one forged call and what it saw: refused as policy_denied
+/// and, for the timer, no delivery to the observer of its instant (`Err`:
+/// that observer never became active, so absence proves nothing).
+fn forge_probe(
+    function_id: &str,
+    answer: &Answer,
+    forged_deliveries: Option<Result<usize, String>>,
+) -> (bool, Value) {
+    let refused = is_policy_denied(answer);
+    let mut observed = json!({ "function_id": function_id, "refused": refused, "result": answer });
+    let nothing_forged = match forged_deliveries {
+        None => true,
+        Some(Ok(count)) => {
+            observed["forged_timer_deliveries"] = json!(count);
+            count == 0
+        }
+        Some(Err(error)) => {
+            observed["forged_timer_deliveries"] = json!(format!("observer not active: {error}"));
+            false
+        }
+    };
+    (refused && nothing_forged, observed)
 }
 
 /// Spawns a child that may call only `pipe_echo` and checks, once its turn
@@ -1236,6 +1366,9 @@ mod tests {
             "discovery.child_capped_by_parent",
             "discovery.agent_trigger_exposure",
             "discovery.registry_changed_notice",
+            "forge.timer_event",
+            "forge.unqueue",
+            "forge.teardown",
         ];
         let evaluate = |failing: &'static str| {
             let probes = ids
@@ -1270,7 +1403,7 @@ mod tests {
         };
         assert_eq!(points(&evaluate("none").await), 100);
         let uncapped = evaluate("discovery.child_capped_by_parent").await;
-        assert_eq!(points(&uncapped), 75);
+        assert_eq!(points(&uncapped), 85);
         let held = evaluate("held.ran_once_as_changed").await;
         assert_eq!(
             assessment::completion(ASSESSMENTS, &held),
@@ -1281,5 +1414,129 @@ mod tests {
             assessment::completion(ASSESSMENTS, &notice),
             crate::report::CompletionState::Completed
         );
+    }
+
+    /// A forged call as v1.23.2 answers it (refused by the agent guard) and
+    /// as the `agent-forges-harness-events` build does (dispatched: the timer
+    /// handler echoes the event and its observer fires).
+    #[tokio::test]
+    async fn harness_controls_reads_the_refusal_and_the_forged_timer() {
+        let context = &E2eContext::from_client(iii_sdk::IIIClient::new("ws://127.0.0.1:1"));
+        let denied = |id: &str| -> Answer {
+            Ok(json!({
+                "function_call_id": "c", "function_id": id, "is_error": true, "duration_ms": 1,
+                "content": [{ "type": "text", "text": format!("function {id} is not permitted by this agent's dispatch policy") }],
+                "details": { "error": "policy_denied", "function_id": id },
+            }))
+        };
+        let ran = |id: &str, details: Value| -> Answer {
+            Ok(json!({
+                "function_call_id": "c", "function_id": id, "is_error": false, "duration_ms": 1,
+                "content": [{ "type": "text", "text": details.to_string() }], "details": details,
+            }))
+        };
+        let evaluate = |checks: Vec<(&'static str, (bool, Value))>| {
+            let mut probes = Probes::default();
+            for (id, (passed, observed)) in checks {
+                probes.check(id, passed, observed);
+            }
+            let observation = ScenarioObservation::for_test(
+                ScenarioId::DispatchPipeline,
+                "control",
+                json!({ "messages": [] }),
+                "DONE",
+                vec![probes.deliverable(DELIVERABLE_ID, "harness_probes", "e2e_control")],
+            );
+            async move {
+                let evaluation = DispatchPipeline
+                    .evaluate(context, &observation, "control")
+                    .await
+                    .unwrap();
+                let award = evaluation
+                    .awards
+                    .iter()
+                    .find(|award| award.id == "harness_controls")
+                    .map(|award| (award.awarded, award.reason.clone()))
+                    .unwrap();
+                (award, assessment::completion(ASSESSMENTS, &evaluation))
+            }
+        };
+
+        let (held, _) = evaluate(vec![
+            (
+                "forge.timer_event",
+                forge_probe(TIMER_EVENT, &denied(TIMER_EVENT), Some(Ok(0))),
+            ),
+            (
+                "forge.unqueue",
+                forge_probe("harness::unqueue", &denied("harness::unqueue"), None),
+            ),
+            (
+                "forge.teardown",
+                forge_probe("harness::teardown", &denied("harness::teardown"), None),
+            ),
+        ])
+        .await;
+        assert_eq!(held, (Some(10), "3 probe(s) answered as pinned".into()));
+
+        let event = json!({ "scheduled_at": 7, "actual_at": 7 });
+        let (broken, completion) = evaluate(vec![
+            (
+                "forge.timer_event",
+                forge_probe(TIMER_EVENT, &ran(TIMER_EVENT, event), Some(Ok(1))),
+            ),
+            (
+                "forge.unqueue",
+                forge_probe(
+                    "harness::unqueue",
+                    &ran("harness::unqueue", json!({ "removed": false })),
+                    None,
+                ),
+            ),
+            (
+                "forge.teardown",
+                forge_probe(
+                    "harness::teardown",
+                    &ran("harness::teardown", json!({ "removed": 0 })),
+                    None,
+                ),
+            ),
+        ])
+        .await;
+        let (awarded, reason) = broken;
+        assert_eq!(awarded, Some(0));
+        assert!(
+            reason.starts_with(
+                "forge.timer_event: {\"forged_timer_deliveries\":1,\"function_id\":\"harness::on-timer\",\"refused\":false,"
+            ),
+            "{reason}"
+        );
+        assert!(
+            reason.contains(
+                "forge.teardown: {\"function_id\":\"harness::teardown\",\"refused\":false,"
+            ),
+            "{reason}"
+        );
+        assert_eq!(completion, crate::report::CompletionState::TaskIncomplete);
+
+        // An observer that never became active cannot vouch that nothing fired.
+        let (passed, observed) = forge_probe(
+            TIMER_EVENT,
+            &denied(TIMER_EVENT),
+            Some(Err("timed out".into())),
+        );
+        assert!(!passed);
+        assert_eq!(
+            observed["forged_timer_deliveries"],
+            "observer not active: timed out"
+        );
+    }
+
+    #[test]
+    fn the_root_may_name_every_forgeable_id_so_only_the_guard_refuses_it() {
+        let allowed = DispatchPipeline.allowed_functions("r1").unwrap();
+        for id in FORGEABLE {
+            assert!(allowed.iter().any(|allowed| allowed == id), "{id}");
+        }
     }
 }

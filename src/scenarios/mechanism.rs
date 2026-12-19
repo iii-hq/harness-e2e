@@ -7,13 +7,15 @@
 //! stored run is graded again from its deliverable alone.
 
 use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Result};
+use iii_sdk::channel::{ChannelWriter, StreamChannelRef};
 use iii_sdk::protocol::CallRequest;
 use iii_sdk::runtime::FunctionRef;
-use iii_sdk::{IIIClient, ObserverHandle};
+use iii_sdk::{IIIClient, ObserverHandle, RegisterFunction};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -218,6 +220,192 @@ where
         }
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
+}
+
+/// What one scripted side turn left (see [`scripted_turn`]), stored in a
+/// deliverable so a run is graded again from it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct ScriptedTurn {
+    /// The turn's terminal status; `None` when it never ended.
+    pub status: Option<String>,
+    /// Its assistant steps, in order.
+    pub steps: Vec<ScriptedStep>,
+    /// The kinds of the `model_notice` rows the Harness wrote.
+    pub notices: Vec<String>,
+    /// What failed before the turn could be read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct ScriptedStep {
+    pub text: String,
+    /// The function ids it called.
+    pub calls: Vec<String>,
+    pub stop_reason: String,
+}
+
+/// One turn on side session `e2e_<run>_<side>` against `e2e-<side>-<run>`, a
+/// provider the runner plays so no model stands between the script and the
+/// Harness: `reply(n)` answers the `n`-th stream request (from 1) with the
+/// assistant message's content and stop reason. The session may call only
+/// `allow`. A failure is kept as `error`, never raised: a Harness that errs
+/// where it should answer fails the check that reads it.
+/// shortcut: `steer_and_stop`, `restart_recovery` and `router_fault_contract`
+/// still play their own copies; move them here when they change together.
+pub(super) async fn scripted_turn(
+    context: &E2eContext,
+    run_id: &str,
+    side: &str,
+    allow: &[&str],
+    reply: fn(usize) -> (Value, &'static str),
+) -> ScriptedTurn {
+    play_turn(context, run_id, side, allow, reply)
+        .await
+        .unwrap_or_else(|error| ScriptedTurn {
+            error: Some(format!("{error:#}")),
+            ..ScriptedTurn::default()
+        })
+}
+
+async fn play_turn(
+    context: &E2eContext,
+    run_id: &str,
+    side: &str,
+    allow: &[&str],
+    reply: fn(usize) -> (Value, &'static str),
+) -> Result<ScriptedTurn> {
+    let provider = format!("e2e-{side}-{}", short(run_id));
+    let model = format!("e2e-{side}-model");
+    let session = format!("{}_{side}", session_id(run_id));
+    keep_session(run_id, &session);
+    keep_function(run_id, scripted_stream(context.client(), &provider, reply));
+    context
+        .trigger_value(
+            "router::provider::register",
+            json!({
+                "id": provider,
+                "display_name": "E2E scripted side session",
+                "models": [{
+                    "id": model,
+                    "provider": provider,
+                    "context_window": 100_000,
+                    "max_output_tokens": 4_096,
+                    "supports_tools": true,
+                }],
+            }),
+        )
+        .await?;
+    // A titled session is never named by the Harness, whose title call would
+    // be one more stream request.
+    context
+        .trigger_value(
+            "harness::send",
+            json!({
+                "session_id": session,
+                "message": "Run the scripted exchange.",
+                "model": model,
+                "provider": provider,
+                "session": {
+                    "kind": crate::wire::E2E_SESSION_KIND,
+                    "title": format!("Harness E2E: scripted {side}"),
+                },
+                "options": { "max_turns": 4, "functions": { "allow": allow, "deny": [] } },
+            }),
+        )
+        .await?;
+    let status = poll(Duration::from_secs(120), || async {
+        let status = context
+            .trigger_value("harness::status", json!({ "session_id": session }))
+            .await
+            .ok()?;
+        let status = status["status"].as_str()?;
+        ["completed", "failed", "cancelled"]
+            .contains(&status)
+            .then(|| status.to_string())
+    })
+    .await;
+    let transcript = context.transcript(&session).await?;
+    let steps = entries(&transcript)
+        .filter_map(|entry| entry.get("message"))
+        .filter(|message| message["role"] == "assistant")
+        .map(|message| ScriptedStep {
+            text: text_of(message),
+            calls: message["content"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|block| block["type"] == "function_call")
+                .filter_map(|block| block["function_id"].as_str())
+                .map(str::to_string)
+                .collect(),
+            stop_reason: message["stop_reason"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string(),
+        })
+        .collect();
+    let notices = customs(&transcript, "model_notice")
+        .into_iter()
+        .filter_map(|(_, data)| data["kind"].as_str())
+        .map(str::to_string)
+        .collect();
+    Ok(ScriptedTurn {
+        status,
+        steps,
+        notices,
+        error: None,
+    })
+}
+
+/// `provider::<provider>::stream`, answering each request with `reply`'s
+/// message as one start and one done frame.
+fn scripted_stream(
+    client: &IIIClient,
+    provider: &str,
+    reply: fn(usize) -> (Value, &'static str),
+) -> FunctionRef {
+    let address = client.address().to_string();
+    let provider_id = provider.to_string();
+    let requests = Arc::new(AtomicUsize::new(0));
+    client.register_function(
+        format!("provider::{provider}::stream"),
+        RegisterFunction::new_async(move |input: Value| {
+            let (address, provider) = (address.clone(), provider_id.clone());
+            let (content, stop_reason) = reply(requests.fetch_add(1, Ordering::SeqCst) + 1);
+            async move {
+                let timestamp = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |elapsed| elapsed.as_millis() as u64);
+                let message = |content: Value| {
+                    json!({
+                        "role": "assistant",
+                        "content": content,
+                        "stop_reason": stop_reason,
+                        "model": input["model"],
+                        "provider": provider,
+                        "timestamp": timestamp,
+                    })
+                };
+                let writer_ref: StreamChannelRef =
+                    serde_json::from_value(input["writer_ref"].clone())
+                        .map_err(|error| iii_sdk::errors::Error::Serde(error.to_string()))?;
+                let writer = ChannelWriter::new(&address, &writer_ref);
+                for frame in [
+                    json!({ "type": "start", "partial": message(json!([])) }),
+                    json!({ "type": "done", "message": message(content) }),
+                ] {
+                    writer
+                        .send_message(&frame.to_string())
+                        .await
+                        .map_err(|error| iii_sdk::errors::Error::Handler(error.to_string()))?;
+                }
+                let _ = writer.close().await;
+                Ok::<Value, iii_sdk::errors::Error>(json!({ "ok": true }))
+            }
+        })
+        .description("E2E scripted side-session provider stream."),
+    )
 }
 
 /// The subject's last assistant `(model, provider)`, the route a side

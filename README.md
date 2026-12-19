@@ -537,6 +537,18 @@ claimed for the partial one), and the share that did is shown. It reports:
   incomplete one at 90 or more) and, given a JSON object of attempt id to a
   human verdict, against people.
 
+Each completed one is a candidate until someone reads it. `--readings
+readings.json` (attempt id to `{"confirmed": bool, "why": "..."}`) gives what
+the reading found: the false success then counts the confirmed errors and the
+candidates not read yet, and a cleared candidate leaves the runs read, its
+delivery not being wrong. `--json` adds `kind: "evaluator"` and
+`generated_at`: dropped in the Console's `<runs_dir>/lab/`, it is the
+evaluator campaign the Benchmark Health reads, over the Console's own
+calibration executions (whose candidates `<runs_dir>/lab/readings.json`
+reads). The Console's A/A also counts the comparisons of each file in
+`<runs_dir>/aa/` (`harness-e2e insights --json` of an A/A campaign or of
+Release Control's executions), each comparison once.
+
 ### Deliberately defective deliveries
 
 An evaluator earns the same distrust as the agent. For the project kept over
@@ -1122,6 +1134,57 @@ operations, continuous engineering, the Harness contract, the Harness
 mechanisms, and the incremental Kanban application)
 plus a diagnostic set that suites can opt into.
 
+### Generated tests
+
+A dispatched suite may also state up to four tests as data, in `specs`. They
+run under the fixed ids `spec_1`..`spec_4`, in `specs` order, so a suite
+selects them like any other test and may mix them with the catalog:
+
+```json
+{
+  "id": "eval-prefix-change",
+  "scenarios": ["spec_1", "minimal_path"],
+  "repetitions": 3,
+  "specs": [{
+    "id": "prefix-change-mid-session",
+    "purpose": "Show whether the cached prefix changes when a worker registers mid-session.",
+    "prompt": "…",
+    "followups": ["…"],
+    "agent": "coder",
+    "limits": {"max_turns": 12},
+    "checks": [
+      {"id": "used_shell", "weight": 20, "description": "Runs a shell command.",
+       "function_called": {"function": "shell::*", "min": 1}}
+    ]
+  }]
+}
+```
+
+A spec is never code. It states a task: `prompt`, `followups`, the Directory
+`agent` profile, `allowed_functions` and `denied_functions`, and `limits`
+(`max_turns` 1–64, default 12; `max_output_tokens`, default 8192;
+`max_total_tokens` up to 400000, default 200000; `stuck_timeout_seconds`
+30–1800, default 300). Its `checks` come from a closed vocabulary, one kind
+each: `answer_contains`, `answer_omits` and `answer_matches` (a regular
+expression) on the last answer, `function_called` (`function` is an id or a
+prefix ending in `*`, with `min`, default 1, and an optional `max`),
+`call_errors_at_most` and `turns_at_most`. A check carries `id`, `weight`
+(1–99, at most 99 in all), `description` and `gate`. Every spec also has the
+`completed` gate, with the points the checks leave: the root turns finished.
+A spec with no checks only drives the subject, for a reader that measures the
+transcript itself.
+
+[`schemas/e2e-spec.json`](schemas/e2e-spec.json) is the schema of one spec;
+the runner also enforces the bounds above and refuses a spec that breaks
+one. The case inputs carry the spec and `spec_sha256`: `sha256:` over the spec's
+canonical JSON as it was sent (keys sorted, compact, defaults not filled in).
+The behavior digest covers the spec, so two different specs in the same slot
+are two different definitions. The whole `specs` array is at most 32 KiB, so
+it fits in a dispatch beside an inline stack. The master plan may not state
+specs, and an empty selection never runs a slot. A control plane installs one
+set at admission and refuses an execution with a different set while one is
+active; on GitHub each group has a stack of its own.
+
 ## Test plans
 
 [config/test-plan.json](config/test-plan.json) is the executable plan. Rust
@@ -1136,7 +1199,7 @@ native scenario contracts. There is no generated catalog to keep in sync.
 | Application builds and changes | `software-engineering` | Kanban, Registry delivery, the trending-topics blog, Alertmanager route migration and the chess, form-flow and state-machine Workers, three independent times each. |
 | Application builds and changes ×3 (weekly) | `software-engineering-x3` | The same tests three independent times, to measure the suite's run-to-run spread. |
 | Application builds and changes ×9 (harness comparison) | `software-engineering-x9` | All 14 cases nine independent times, on demand when a Harness release is judged, to compare two Harness versions. |
-| Core runtime regression ×11 (harness comparison) | `regression-x11` | The regression's twelve agent tasks eleven independent times, on demand when a Harness release is judged, to compare two Harness versions. |
+| Core runtime regression ×11 (harness comparison) | `regression-x11` | The regression's thirteen agent tasks eleven independent times, on demand when a Harness release is judged, to compare two Harness versions. |
 | Context capacity (compaction) | `context-capacity` | Kanban chapters 1, 4 and 7 and context pressure, on the `context-capacity` stack. |
 | Human approval of agent calls | `approvals` | One approved and one denied call through the approval gate, on the `approvals` stack. |
 | Application builds with Deepwork | `deepwork` | The existing chess, form-flow and state-machine builds, on the `deepwork` stack with the `deepwork-e2e` profile. |
@@ -1193,7 +1256,7 @@ turn or token ceiling.
 A suite with `repetitions: 3` (`software-engineering`, `software-engineering-x3`) materializes three
 campaigns, `<suite>-r01` to `-r03`, with the same groups and seeds; every group
 of every round is its own job, so a round adds jobs, not time to a job.
-`regression` runs eleven (`-r01` to `-r11`): 231 jobs, nine at a time, under
+`regression` runs eleven (`-r01` to `-r11`): 242 jobs, nine at a time, under
 the 256 jobs GitHub allows one matrix.
 
 Four of the regression's tests check a Harness mechanism the model has to set
@@ -1219,7 +1282,7 @@ the runner arms on a side session of its own right before the Harness restart
 (a state change and a timer, both calling a fixture) must each deliver once
 after it.
 
-Four more of the regression's twenty-one tests probe the Harness's own
+Four more of the regression's twenty-two tests probe the Harness's own
 contract rather than an agent's work: `harness_contract_probe` (the sends
 `harness::send` must refuse, and the two output caps it must accept),
 `dispatch_pipeline` (policy, hook chain, result normalization, hook holds and
@@ -1247,7 +1310,7 @@ cap, a call whose arguments need repair, and one spawn past the fan-out cap). Li
 the probes, they have no null-agent control and stay out of `null-canary` and
 `regression-x11`.
 
-The `null-canary` suite runs the regression's twelve agent tasks, `minimal_path`
+The `null-canary` suite runs the regression's thirteen agent tasks, `minimal_path`
 (the one test `pr` and `after-release` add to the regression) and the two
 `model-and-workers` tasks once, with no technical retries, and is meant to run as the `null-agent` Directory profile
 ([config/agents/null-agent.md](config/agents/null-agent.md)): it answers
@@ -2194,7 +2257,7 @@ gh workflow run exact-stack-e2e.yml -f suite=approvals -f stack=approvals -f mod
 
 Decided on 2026-10-24 (KAN-516): a Harness release is judged on demand, when
 it is to be judged, with `software-engineering-x9` (all 14 software-engineering
-cases, nine repetitions) and `regression-x11` (the regression's twelve agent
+cases, nine repetitions) and `regression-x11` (the regression's thirteen agent
 tasks, eleven repetitions), each run once per arm on a pair of stacks of
 [`stacks/harness-ab/`](stacks/harness-ab/), remote runs on `deepseek-flash`
 (local tests may use Codex). The ceiling is about US$50 per comparison.
@@ -2222,6 +2285,24 @@ rule, it did in 3.6%, 3.7% and 3.5% of them at 5, 9 and 11 runs per test
 (better or worse alone, 2.8%, 2.9% and 3.1%); with every compared test in
 Holm's count, as before tests whose runs all score the same left it, 3.5%,
 3.7% and 3.5%.
+
+On real executions (18/12/2026, `docs/evolution/results/aa-campaign.json`), the
+same 19 tests ran 3 times each in 146 executions of `deepseek-flash` on Harness
+1.23.2. That made 73 independent comparisons, 8,322 runs, and cost US$84.49.
+- **Verdicts:** 56 cannot tell, 15 no difference, 1 better and 1 worse.
+- **False alarms:** 2/73 = 2.7% (Wilson 95%: 0.8% to 9.5%). Both were on the
+  cost, −7.7% and +17.8%, and in both quality moved less than 0.6 points. No
+  comparison raised an alarm on quality.
+- **The 5% target:** the interval still crosses it. At this rate, proving the
+  target takes about 340 comparisons.
+- **Release holds:** no hold came from a regression (0/73; the interval tops
+  out at 5.0%). Every comparison held on a P0 that is real in both arms:
+  `steer_and_stop` with DeepSeek breaks "Respect cancellation" on
+  `stop_cascade`, where a stopped session or its child does not end with
+  exactly one cancelled result.
+- **Sensitivity, at 3 runs per test:** a 2-point drop in quality is seen
+  38% of the time and needs 9 runs per test for 80%. A 5-point drop is seen
+  93% of the time, +20% cost 86%, and one run in ten failing 100%.
 
 A/B: dispatch the suite once with each stack (for example
 `1.8.44.yaml` and `1.8.50.yaml`), pass the YAML as `stack`:

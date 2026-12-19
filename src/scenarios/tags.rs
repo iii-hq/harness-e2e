@@ -191,6 +191,9 @@ impl ScenarioId {
                     (&[W::Database, W::Engine, W::State], A::Coordination, &[])
                 }
                 Self::ValidationSelfRepair => (&[W::Database, W::Engine], A::SelfRepair, &[]),
+                // The agent's own validator, observed as validation_self_repair's
+                // auditor is, over its goal table.
+                Self::ValidationLoop => (&[W::Database, W::Engine], A::SelfRepair, &[]),
                 // The spawned child is the harness's; the validator, the
                 // wake and the goal table are the workers'.
                 Self::SubagentValidationFailure => {

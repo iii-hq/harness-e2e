@@ -174,7 +174,7 @@ export function AaArea({ aa }: { aa: AaCalibration | null | undefined }) {
     <AreaSection
       id="in-aa"
       title="Continuous A/A"
-      lead={`The same configuration against itself, through the verdict and the release recommendation a real comparison uses: anything but no difference is a false alarm. Target: ${percent(aa?.target ?? 0.05, 0)} or fewer.`}
+      lead={`The same configuration against itself, through the verdict and the release recommendation a real comparison uses: better, worse, a quality drop or a trade-off is a false alarm; no difference and cannot tell are not. Target: ${percent(aa?.target ?? 0.05, 0)} or fewer.`}
     >
       {!aa || aa.independent.comparisons + aa.split.comparisons === 0 ? (
         <NotMeasured title="No A/A pair in these executions">

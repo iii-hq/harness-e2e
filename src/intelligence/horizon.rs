@@ -392,9 +392,11 @@ mod tests {
     #[test]
     fn every_scenario_s_own_estimate_is_the_config_s() {
         let estimates = minutes();
-        let catalog =
-            crate::control::scenarios_list(crate::control::ScenariosListRequest { seed: None })
-                .unwrap();
+        let catalog = crate::control::scenarios_list(crate::control::ScenariosListRequest {
+            seed: None,
+            specs: Vec::new(),
+        })
+        .unwrap();
         let catalog = serde_json::to_value(catalog).unwrap();
         for scenario in catalog["scenarios"].as_array().unwrap() {
             let own = &scenario["characterization"]["human_horizon"];

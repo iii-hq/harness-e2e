@@ -1645,6 +1645,7 @@ fn materialize_known(
         scenario_groups,
         repetitions: runs,
         technical_retries,
+        specs: Vec::new(),
         lane: format!("local-{id}"),
         workers: Vec::new(),
         areas: Vec::new(),
@@ -4599,13 +4600,13 @@ esac"#,
     #[tokio::test]
     async fn native_coordination_covers_every_suite_of_the_master_plan() {
         for (suite, expected_slots, expected_submissions) in [
-            ("regression", 231, 231),
+            ("regression", 242, 242),
             ("software-engineering", 42, 42),
             ("linkly", 1, 1),
             ("pr", 4, 4),
             ("after-release", 5, 5),
             ("software-engineering-x3", 42, 42),
-            ("null-canary", 15, 15),
+            ("null-canary", 16, 16),
         ] {
             let root = tempfile::tempdir().unwrap();
             let runner = Arc::new(FakeRunner::new(root.path().into()));

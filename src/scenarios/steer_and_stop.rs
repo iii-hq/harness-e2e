@@ -3,7 +3,8 @@
 //! held the runner sends two steers to the session, and checks they queue in
 //! order (`queued`, one `harness::message-queued` each, `status.queued` in
 //! order), edits the first in place (one more event) and unqueues the second. The released
-//! turn must see only the edited steer and answer with its token.
+//! turn must see only the edited steer, read it before it ends (a step of
+//! that turn follows the steer in the transcript) and answer with its token.
 //!
 //! In `capture`, on side sessions:
 //!
@@ -67,10 +68,16 @@ const SEED_OR_MERGE: AssessmentSpec = AssessmentSpec::gate(
 .labeled("Concurrent sends share one turn");
 const STEERING: AssessmentSpec = AssessmentSpec::gate(
     "steering_queue",
-    35,
+    25,
     "Did two steers sent during a held call queue in order with one message-queued event each, did edit_queued keep the first in place and unqueue remove the second, and did only the edited steer reach the transcript and the reply?",
 )
 .labeled("Steers queue in order, edit and unqueue work");
+const STEER_MID_TURN: AssessmentSpec = AssessmentSpec::gate(
+    "steer_read_mid_turn",
+    10,
+    "Did the edited steer reach the transcript while the turn holding the call was still running, so that a later step of that same turn read it?",
+)
+.labeled("The running turn reads the steer");
 const STOP: AssessmentSpec = AssessmentSpec::gate(
     "stop_cascade",
     40,
@@ -83,7 +90,7 @@ const STALE_STOP: AssessmentSpec = AssessmentSpec::gate(
     "With a session's second turn held, did a stop naming its first turn answer `stopping: false` and leave the held turn running?",
 )
 .labeled("A stop for an old turn does nothing");
-const ASSESSMENTS: &[AssessmentSpec] = &[SEED_OR_MERGE, STEERING, STOP, STALE_STOP];
+const ASSESSMENTS: &[AssessmentSpec] = &[SEED_OR_MERGE, STEERING, STEER_MID_TURN, STOP, STALE_STOP];
 
 fn hold_function(run_id: &str) -> String {
     format!("e2etest::steer_hold_{}", mechanism::short(run_id))
@@ -452,6 +459,11 @@ impl Scenario for SteerAndStop {
             ));
         }
         let checks = mechanism::observed_checks(observation, run_id);
+        let (read, read_detail) = steer_read_mid_turn(
+            &observation.transcript,
+            &hold_function(run_id),
+            &token(run_id, "STEER-EDIT"),
+        );
         let stop_ids: Vec<String> = (1..=STOP_ROUNDS)
             .map(|round| format!("stop_round_{round}"))
             .collect();
@@ -470,6 +482,7 @@ impl Scenario for SteerAndStop {
                     "only_edited_steer_delivered",
                 ],
             ),
+            STEER_MID_TURN.full_or_zero(read, read_detail),
             mechanism::grade(STOP, &checks, &stop_ids),
             mechanism::grade(STALE_STOP, &checks, &["stale_stop_refused"]),
         ]))
@@ -649,6 +662,60 @@ fn steering_outcome(observation: &ScenarioObservation, run_id: &str) {
             "edited delivered {delivered}x, stale steer in transcript={dropped}, reply={reply:?}"
         ),
     );
+}
+
+/// Whether the edited steer reached the turn that held the call while it
+/// ran: a step of that turn must follow the steer in the transcript. The
+/// Harness appends queued messages at the start of a running turn's next
+/// step; one parked until the turn ends lands after its last step, and a
+/// new turn answers it.
+fn steer_read_mid_turn(transcript: &Value, hold: &str, steer_token: &str) -> (bool, String) {
+    let entries: Vec<&Value> = mechanism::entries(transcript).collect();
+    let turn_of = |entry: &Value| entry["origin"]["turn_id"].as_str().map(str::to_string);
+    let Some(held) = entries
+        .iter()
+        .find(|entry| {
+            entry["message"]["role"] == "function_result" && entry["message"]["function_id"] == hold
+        })
+        .and_then(|entry| turn_of(entry))
+    else {
+        return (
+            false,
+            "no hold result names the turn that held the call".into(),
+        );
+    };
+    let Some(at) = entries.iter().position(|entry| {
+        entry["message"]["role"] == "user"
+            && mechanism::text_of(&entry["message"]).contains(steer_token)
+    }) else {
+        return (
+            false,
+            "the edited steer never reached the transcript".into(),
+        );
+    };
+    let steer = entries[at]["entry_id"].as_str().unwrap_or("?");
+    let later: Vec<String> = entries[at + 1..]
+        .iter()
+        .filter(|entry| entry["message"]["role"] == "assistant")
+        .filter_map(|entry| turn_of(entry))
+        .collect();
+    let read = later.iter().filter(|turn| **turn == held).count();
+    if read > 0 {
+        (
+            true,
+            format!(
+                "steer {steer} reached running turn {held}, which took {read} step(s) after it"
+            ),
+        )
+    } else {
+        (
+            false,
+            format!(
+                "running_turn_steps_after_steer=0: steer {steer} landed after turn {held} ended; answered by {}",
+                later.first().map_or("no turn", String::as_str)
+            ),
+        )
+    }
 }
 
 /// Two concurrent sends with identical options to a new side session.
@@ -1155,6 +1222,52 @@ mod tests {
             unedited[1],
             ("only_edited_steer_delivered".to_string(), false)
         );
+    }
+
+    /// The subject's transcript around the held call: its result, then the
+    /// steer and the answering step in the order `tail` gives.
+    fn held_turn(tail: &[Value]) -> Value {
+        let hold = hold_function("run");
+        let mut messages = vec![
+            json!({ "entry_id": "e_t_a_0_assistant", "origin": { "turn_id": "t_a" }, "message": { "role": "assistant", "content": [
+                { "type": "function_call", "id": "c1", "function_id": "agent_call", "arguments": { "function": hold, "payload": { "label": STEER_LABEL } } },
+            ] } }),
+            json!({ "entry_id": "e_t_a_c1", "origin": { "turn_id": "t_a" }, "message": { "role": "function_result", "function_call_id": "c1", "function_id": hold } }),
+        ];
+        messages.extend_from_slice(tail);
+        json!({ "messages": messages })
+    }
+
+    fn step(turn: &str, index: u32) -> Value {
+        json!({ "entry_id": format!("e_{turn}_{index}_assistant"), "origin": { "turn_id": turn },
+            "message": { "role": "assistant", "content": [{ "type": "text", "text": "ACK" }] } })
+    }
+
+    /// The `ignore_steering` mutation: the steer reaches the transcript only
+    /// after the held turn's last step, and a new turn answers it.
+    #[test]
+    fn the_steer_must_reach_the_turn_that_holds_the_call_before_it_ends() {
+        let edited = token("run", "STEER-EDIT");
+        let steer = json!({ "entry_id": "e_q_1", "message": user(&steer("run", "STEER-EDIT")) });
+        let read =
+            |tail: &[Value]| steer_read_mid_turn(&held_turn(tail), &hold_function("run"), &edited);
+
+        let (passed, reason) = read(&[steer.clone(), step("t_a", 1)]);
+        assert!(passed, "{reason}");
+        assert_eq!(
+            reason,
+            "steer e_q_1 reached running turn t_a, which took 1 step(s) after it"
+        );
+
+        let (passed, reason) = read(&[step("t_a", 1), steer.clone(), step("t_b", 0)]);
+        assert!(!passed);
+        assert_eq!(
+            reason,
+            "running_turn_steps_after_steer=0: steer e_q_1 landed after turn t_a ended; answered by t_b"
+        );
+        assert!(!read(&[step("t_a", 1), steer]).0);
+        assert!(!read(&[step("t_a", 1)]).0);
+        assert!(!steer_read_mid_turn(&json!({ "messages": [] }), "hold", &edited).0);
     }
 
     #[test]

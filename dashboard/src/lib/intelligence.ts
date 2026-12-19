@@ -428,15 +428,29 @@ export type Agreement = {
   kappa?: number | null
 }
 
+/** A reader's verdict on a candidate: whether the delivery was in fact wrong. */
+export type CandidateReading = { confirmed: boolean; why: string }
+
 export type EvaluatorCheck = {
   roles: RoleReading[]
+  /** Every candidate counted, before reading. */
   false_success: Rate
+  /** Over the errors confirmed: a candidate counts until read; a cleared one
+   *  leaves the runs read. */
+  confirmed?: {
+    false_success: Rate
+    candidates: number
+    confirmed: number
+    cleared: number
+    unread: number
+  }
   holes: Array<{
     role: EvaluatorRole
     scenario: string
     attempt: string
     score?: number | null
     completed: boolean
+    reading?: CandidateReading | null
   }>
   against_agent: Agreement
   /** The scenario's gates against the Harness's mechanism gates. */
@@ -456,6 +470,9 @@ export type Health = {
   indicators: HealthIndicator[]
   calibration: ReadExecution[]
   evaluator?: EvaluatorCheck | null
+  /** The evaluator campaign the check reads (`harness-e2e evaluator --json`
+   *  in the lab folder); none when it reads the calibration executions. */
+  evaluator_campaign?: string | null
   investigating: Investigation[]
   blind_spots: BlindSpot[]
 }

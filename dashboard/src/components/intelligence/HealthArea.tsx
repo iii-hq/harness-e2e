@@ -13,6 +13,7 @@ import {
   percent,
   ROLE_EXPECTATIONS,
   ROLE_LABELS,
+  rateDetail,
   STANDING_WORDS,
   standingState,
   targetText,
@@ -185,24 +186,34 @@ export function HealthArea({ view }: { view: IntelligenceView }) {
         title="Evaluator calibration"
         lead="Agents of known quality run the same tests: what each delivered is wrong, partial or wasteful by construction, so what the evaluator gave them measures the evaluator."
       >
-        {evaluator && newest ? (
+        {evaluator && (newest || health.evaluator_campaign) ? (
           <>
-            <p className="in-lead" data-last-calibration>
-              Last calibration {formatDateTime(newest.started_at)}:{' '}
-              {health.calibration.map((execution, index) => (
-                <span key={execution.id}>
-                  {index > 0 ? ', ' : ''}
-                  <a className="in-link" href={hashForExecution(execution.id)}>
-                    {execution.profile ?? execution.label ?? execution.id}
-                  </a>
-                  <span className="in-faint">
-                    {' '}
-                    ({execution.model}, {plural(execution.runs, 'run')})
+            {health.evaluator_campaign || !newest ? (
+              <p className="in-lead" data-last-calibration>
+                Read over {health.evaluator_campaign}, run outside this Console
+                with harness-e2e evaluator.
+              </p>
+            ) : (
+              <p className="in-lead" data-last-calibration>
+                Last calibration {formatDateTime(newest.started_at)}:{' '}
+                {health.calibration.map((execution, index) => (
+                  <span key={execution.id}>
+                    {index > 0 ? ', ' : ''}
+                    <a
+                      className="in-link"
+                      href={hashForExecution(execution.id)}
+                    >
+                      {execution.profile ?? execution.label ?? execution.id}
+                    </a>
+                    <span className="in-faint">
+                      {' '}
+                      ({execution.model}, {plural(execution.runs, 'run')})
+                    </span>
                   </span>
-                </span>
-              ))}
-              ; the labs&apos; runs are the baseline.
-            </p>
+                ))}
+                ; the labs&apos; runs are the baseline.
+              </p>
+            )}
             <ReadingTable
               caption="What each agent of known quality earned"
               columns={[
@@ -249,9 +260,26 @@ export function HealthArea({ view }: { view: IntelligenceView }) {
                 </TableRow>
               ))}
             </ReadingTable>
+            {evaluator.confirmed ? (
+              <div className="in-block" data-confirmed-false-success>
+                <h3 className="in-h3">False success, confirmed by reading</h3>
+                <p className="in-lead">
+                  {percent(evaluator.confirmed.false_success.rate)} (
+                  {rateDetail(evaluator.confirmed.false_success)}) of the runs
+                  where an agent of known quality played its role. Of the{' '}
+                  {plural(evaluator.confirmed.candidates, 'candidate')} the
+                  evaluator completed, {evaluator.confirmed.confirmed}{' '}
+                  {evaluator.confirmed.confirmed === 1 ? 'was' : 'were'}{' '}
+                  confirmed wrong, {evaluator.confirmed.cleared} cleared by
+                  reading leave the count, their delivery not being wrong, and{' '}
+                  {evaluator.confirmed.unread} not read yet count until someone
+                  reads them.
+                </p>
+              </div>
+            ) : null}
             <div className="in-block">
               <h3 className="in-h3">
-                Holes:{' '}
+                Candidates:{' '}
                 {plural(
                   evaluator.holes.length,
                   'wrong delivery',
@@ -261,8 +289,15 @@ export function HealthArea({ view }: { view: IntelligenceView }) {
               </h3>
               {evaluator.holes.length > 0 ? (
                 <ReadingTable
-                  caption="Holes in the evaluator"
-                  columns={['Test', 'Agent', 'Score', 'Completed', 'Attempt']}
+                  caption="Candidates for the evaluator's false success"
+                  columns={[
+                    'Test',
+                    'Agent',
+                    'Score',
+                    'Completed',
+                    'Reading',
+                    'Attempt',
+                  ]}
                   numeric={[2]}
                 >
                   {evaluator.holes.map((hole) => (
@@ -280,6 +315,22 @@ export function HealthArea({ view }: { view: IntelligenceView }) {
                         {hole.score ?? NOT_REPORTED}
                       </TableCell>
                       <TableCell>{hole.completed ? 'yes' : 'no'}</TableCell>
+                      <TableCell className="in-wrap">
+                        {hole.reading ? (
+                          <>
+                            {hole.reading.confirmed ? 'Confirmed' : 'Cleared'}
+                            {hole.reading.why ? (
+                              <div className="in-faint in-small">
+                                {hole.reading.why}
+                              </div>
+                            ) : null}
+                          </>
+                        ) : (
+                          <span className="in-faint">
+                            {hole.completed ? 'Not read, counted' : 'Not read'}
+                          </span>
+                        )}
+                      </TableCell>
                       <TableCell className="in-mono in-small">
                         {hole.attempt.slice(0, 12)}
                       </TableCell>
@@ -292,23 +343,40 @@ export function HealthArea({ view }: { view: IntelligenceView }) {
               <h3 className="in-h3">
                 Agreement with the agent&apos;s own account
               </h3>
-              <p className="in-lead">
-                Both said done {evaluator.against_agent.both}, the evaluator
-                alone {evaluator.against_agent.evaluator_only}, the agent alone{' '}
-                {evaluator.against_agent.other_only}, neither{' '}
-                {evaluator.against_agent.neither}: agreement{' '}
-                {percent(evaluator.against_agent.agreement)}, Cohen&apos;s kappa{' '}
-                {evaluator.against_agent.kappa == null
-                  ? NOT_REPORTED
-                  : evaluator.against_agent.kappa.toFixed(2)}
-                .{' '}
-                {evaluator.between_evaluators
-                  ? `The scenario's gates against the Harness's mechanism gates: agreement ${percent(evaluator.between_evaluators.agreement)}. `
-                  : ''}
-                {evaluator.against_humans
-                  ? `Against human labels: agreement ${percent(evaluator.against_humans.agreement)}.`
-                  : 'No human labels yet.'}
-              </p>
+              {evaluator.against_agent.both +
+                evaluator.against_agent.evaluator_only +
+                evaluator.against_agent.other_only +
+                evaluator.against_agent.neither ===
+              0 ? (
+                <p className="in-lead" data-no-agreement>
+                  No run here tried the task: the agreement is read over the
+                  runs of agents that try it, an ordinary one or the
+                  overengineering agent, and this campaign ran only agents that
+                  deliver wrong by construction.{' '}
+                  {evaluator.against_humans
+                    ? `Against human labels: agreement ${percent(evaluator.against_humans.agreement)}.`
+                    : 'No human labels yet.'}
+                </p>
+              ) : (
+                <p className="in-lead">
+                  Both said done {evaluator.against_agent.both}, the evaluator
+                  alone {evaluator.against_agent.evaluator_only}, the agent
+                  alone {evaluator.against_agent.other_only}, neither{' '}
+                  {evaluator.against_agent.neither}: agreement{' '}
+                  {percent(evaluator.against_agent.agreement)}, Cohen&apos;s
+                  kappa{' '}
+                  {evaluator.against_agent.kappa == null
+                    ? NOT_REPORTED
+                    : evaluator.against_agent.kappa.toFixed(2)}
+                  .{' '}
+                  {evaluator.between_evaluators
+                    ? `The scenario's gates against the Harness's mechanism gates: agreement ${percent(evaluator.between_evaluators.agreement)}. `
+                    : ''}
+                  {evaluator.against_humans
+                    ? `Against human labels: agreement ${percent(evaluator.against_humans.agreement)}.`
+                    : 'No human labels yet.'}
+                </p>
+              )}
             </div>
           </>
         ) : (

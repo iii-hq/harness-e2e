@@ -454,8 +454,12 @@ def detection(entry: dict, bug: list[dict], fixed: list[dict], blamed: dict | No
     # Put elsewhere: on a named component other than the product, with medium
     # or high confidence. Undetermined, or a low-confidence guess, does not
     # outweigh the check that went red.
+    # A check the runner drives with no model in it (`model_free`: a scripted
+    # provider, or calls the runner makes itself) cannot go red because of the
+    # model: a run put on the model for its own path does not outweigh it.
+    blameless = {None, "product", "undetermined"} | ({"model"} if entry.get("model_free") else set())
     elsewhere = _count(reading["component"] for reading in readings
-                       if reading.get("component") not in (None, "product", "undetermined")
+                       if reading.get("component") not in blameless
                        and reading.get("confidence") in ("high", "medium"))
     if bug and not bug_runs and fixed_runs:
         # Every run was left out of the score. When the expected checks lost
@@ -604,7 +608,8 @@ def mutations(args) -> dict:
             blamed = blame([campaign / f"mut--{entry['id']}",
                             *(campaign / baseline_id(s, entry.get("config")) for s in entry["scenarios"])]) \
                 if args.attribution else None
-            found = detection({"criteria": signal.get("criteria") or []}, mutated, reference, blamed)
+            found = detection({"criteria": signal.get("criteria") or [], "model_free": signal.get("model_free")},
+                              mutated, reference, blamed)
             caught = {"detected": "caught"}
             row |= {"outcome": caught.get(found["outcome"], found["outcome"]),
                     "outcome_by_criteria": caught.get(found["outcome_by_criteria"], found["outcome_by_criteria"]),

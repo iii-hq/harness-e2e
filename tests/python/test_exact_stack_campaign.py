@@ -863,7 +863,7 @@ scaffold() { mkdir -p "$4"; for folder in $SHIPPED; do mkdir -p "$4/$folder"; do
         source = RUNNER_SCRIPT.read_text()
         function = source[source.index("load_profile_assets() {"):source.index("wait_for_profiles() {")]
         start = source.index('if [[ "$profile_assets" == true ]]', source.index('failure_phase=project_start'))
-        block = source[start:source.index("if jq -e '.suite.agent_profile != null'", start)]
+        block = source[start:source.index("# The suite's profile and the profiles its generated tests", start)]
         for mode in ("ok", "missing", "broken", "misplaced"):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
@@ -937,7 +937,7 @@ project_trigger() {
         function_start = source.index("wait_for_profiles() {")
         function = source[function_start:source.index("# `compose::add`", function_start)]
         group_start = source.index("# Group stack is now up")
-        block = source[source.index("if jq -e '.suite.agent_profile != null'", group_start):
+        block = source[source.index("# The suite's profile and the profiles its generated tests", group_start):
                        source.index("failure_phase=runner_readiness", group_start)]
         for available_after in [0, 1, 99]:
             with self.subTest(available_after=available_after), tempfile.TemporaryDirectory() as directory:
@@ -1530,6 +1530,23 @@ fail() {
             request["run_contract"]["plan"]["catalog_sha256"], catalog()["catalog_sha256"]
         )
         self.assertEqual(request["idempotency_key"], MODULE.observation_idempotency_key(request))
+
+    def test_generated_tests_travel_to_the_run_request_and_its_key(self):
+        contract = campaign_contract()
+        spec = {"id": "prefix-change", "prompt": "Change the tool set, then continue."}
+        plain = MODULE.materialize_request(contract, catalog(), group_id="daily-core")
+        self.assertNotIn("specs", plain)
+        contract["suite"]["specs"] = [spec]
+        MODULE.validate_suite(contract["suite"])
+        request = MODULE.materialize_request(contract, catalog(), group_id="daily-core")
+        self.assertEqual(request["specs"], [spec])
+        # Another set of generated tests is another execution.
+        self.assertNotEqual(request["idempotency_key"], plain["idempotency_key"])
+        self.assertEqual(request["idempotency_key"], MODULE.observation_idempotency_key(request))
+        for bad in ([], [spec] * 5, ["not an object"]):
+            contract["suite"]["specs"] = bad
+            with self.assertRaisesRegex(ValueError, "suite.specs"):
+                MODULE.validate_suite(contract["suite"])
 
     def test_suite_materializes_the_manifest_the_aggregator_consumes(self):
         manifest = MODULE.campaign_manifest(campaign_contract())

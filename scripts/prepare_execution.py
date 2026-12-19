@@ -782,6 +782,10 @@ def build_contract(
     }
     if execution.get("profile"):
         suite["agent_profile"] = execution["profile"]
+    if snapshot["profile"].get("specs"):
+        # Generated tests travel with the suite to every group's catalog
+        # and run request.
+        suite["specs"] = snapshot["profile"]["specs"]
     runtime: dict[str, Any] = {"cli": cli, "compose": compose}
     if template:
         runtime["template"] = template

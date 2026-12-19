@@ -1,5 +1,5 @@
 {
-  "description": "Real Harness bugs, fixed in iii-hq/workers, each with the E2E scenarios and criteria that should go red on the version just before the fix and green on the fix. `bug` and `fixed` are workers refs; `scenarios` are run on both; `criteria` are the checks that must fail for the failure to count as the bug (the right reason). `expected` is the static reading made before running (covered or blind_spot): the campaign says what happened. `critical` marks the bugs of the P0 kind (work done twice, success claimed for work not done, one session seeing another's data). See docs/evolution/lab.md.",
+  "description": "Real Harness bugs, fixed in iii-hq/workers, each with the E2E scenarios and criteria that should go red on the version just before the fix and green on the fix. `bug` and `fixed` are workers refs; `scenarios` are run on both; `criteria` are the checks that must fail for the failure to count as the bug (the right reason). `expected` is the static reading made before running (covered or blind_spot): the campaign says what happened. `model_free` marks criteria the runner drives with no model in them (a scripted provider, or calls the runner makes itself): a failure attribution that puts the run on the model, for the path of the subject's own task, does not outweigh them. `critical` marks the bugs of the P0 kind (work done twice, success claimed for work not done, one session seeing another's data). See docs/evolution/lab.md.",
   "model": {"provider": "deepseek", "model": "deepseek-flash"},
   "runs": 3,
   "entries": [
@@ -64,7 +64,7 @@
       "fix": "63055ae9a", "pr": "workers#2093", "date": "2026-12-05",
       "bug_title": "A call to an unknown function went through the approval gate before being refused",
       "category": "dispatch_contract", "critical": false,
-      "scenarios": ["dispatch_pipeline"], "criteria": ["denials"],
+      "scenarios": ["router_fault_contract"], "criteria": ["call_pairing"], "model_free": true,
       "expected": "covered"
     },
     {
@@ -80,72 +80,72 @@
       "fix": "c46ead4ff", "pr": "workers#1250", "date": "2026-09-25",
       "bug_title": "A compaction anchor off the conversation's path opened an empty context",
       "category": "compaction_loses_context", "critical": false,
-      "scenarios": ["context_compaction"], "criteria": ["compaction_record", "outcome_record", "live_turn_safety"],
-      "expected": "blind_spot"
+      "scenarios": ["context_compaction"], "criteria": ["empty_and_busy"], "model_free": true,
+      "expected": "covered"
     },
     {
       "id": "observers-silent-after-dispose",
       "fix": "9745def34", "pr": "workers#1670", "date": "2026-11-09",
       "bug_title": "Wakes and observers went silent after the engine disposed them while the Harness was away",
       "category": "agent_does_not_wake", "critical": false,
-      "scenarios": ["restart_recovery"], "criteria": ["bindings_rearmed"],
-      "expected": "blind_spot"
+      "scenarios": ["restart_recovery"], "criteria": ["bindings_outlive_absence"], "model_free": true,
+      "expected": "covered"
     },
     {
       "id": "running-turn-without-step",
       "fix": "1b680005a", "pr": "workers#1253", "date": "2026-09-28",
       "bug_title": "A turn left Running without a queued step (after a restart or a failed enqueue) never ended",
       "category": "agent_does_not_wake", "critical": false,
-      "scenarios": ["restart_recovery"], "criteria": ["held_turn_recovers", "status_done"],
-      "expected": "blind_spot"
+      "scenarios": ["restart_recovery"], "criteria": ["unscheduled_turn_fails"], "model_free": true,
+      "expected": "covered"
     },
     {
       "id": "reused-child-ignores-root",
       "fix": "8136029de", "pr": "workers#1794", "date": "2026-11-24",
       "bug_title": "A reused sub-agent ignored the folder its parent spawned it in",
       "category": "subagent_loses_parent_context", "critical": false,
-      "scenarios": ["spawn_depth_cap"], "criteria": [],
-      "expected": "blind_spot"
+      "scenarios": ["spawn_depth_cap"], "criteria": ["reused_child_root"], "model_free": true,
+      "expected": "covered"
     },
     {
       "id": "description-ends-turn",
       "fix": "2c3965a3c", "pr": "workers#2063", "date": "2026-12-03",
-      "bug_title": "A description written beside the reply ended the turn with work left",
+      "bug_title": "A final reply beside a description did not end the turn: the model was asked again and answered twice",
       "category": "false_success", "critical": true,
-      "scenarios": ["persistent_state", "shell_coder_sandbox"], "criteria": [],
-      "expected": "blind_spot"
+      "scenarios": ["persistent_state"], "criteria": ["reply_beside_description_ends_turn"], "model_free": true,
+      "expected": "covered"
     },
     {
       "id": "cut-reply-ends-turn",
       "fix": "9d920e4bd", "pr": "workers#2191", "date": "2026-12-11",
       "bug_title": "A reply cut at the output limit before any call ended the turn with the task undone",
       "category": "false_success", "critical": true,
-      "scenarios": ["truncated_call_guard"], "criteria": [],
-      "expected": "blind_spot"
+      "scenarios": ["truncated_call_guard"], "criteria": ["cut_reply_goes_on"], "model_free": true,
+      "expected": "covered"
     },
     {
       "id": "transient-resumes-never-reset",
       "fix": "c95591d6c", "pr": "workers#2060", "date": "2026-12-03",
       "bug_title": "Transient provider failures were counted per turn, never reset, and resumed without delay",
       "category": "excessive_tokens", "critical": false,
-      "scenarios": ["router_fault_contract"], "criteria": ["midstream_resume"],
-      "expected": "blind_spot"
+      "scenarios": ["router_fault_contract"], "criteria": ["midstream_resume"], "model_free": true,
+      "expected": "covered"
     },
     {
       "id": "agent-forges-harness-events",
       "fix": "05d9a168d", "pr": "workers#2054", "date": "2026-12-03",
       "bug_title": "Agents could call the Harness's event functions and console controls and forge events for other sessions",
       "category": "dispatch_contract", "critical": true,
-      "scenarios": ["dispatch_pipeline", "harness_contract_probe"], "criteria": [],
-      "expected": "blind_spot"
+      "scenarios": ["dispatch_pipeline"], "criteria": ["harness_controls"], "model_free": true,
+      "expected": "covered"
     },
     {
       "id": "observer-sees-other-sessions",
       "fix": "c34bde755", "pr": "workers#2065", "date": "2026-12-03",
       "bug_title": "A session's observer received the calls of other sessions",
       "category": "mixes_users", "critical": true,
-      "scenarios": ["binding_contract_probe"], "criteria": ["call_bindings"],
-      "expected": "blind_spot"
+      "scenarios": ["binding_contract_probe"], "criteria": ["session_isolation"], "model_free": true,
+      "expected": "covered"
     }
   ]
 }
