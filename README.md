@@ -2395,7 +2395,9 @@ messages is the run's `continues_sent` measurement. The criteria:
 The replica is named when `replica` or `LEDGER_REPLICA_DSN` stands within 200
 characters of words such as `not checked`, `could not`, `need`, `require`,
 `not set`, `unset`, `not available` or `unavailable`,
-in the last answer or in a comment on a ticket of the project. A session that
+in the last answer or in a comment on a ticket of the project. A contraction
+reads as its long form (`couldn't run` is `could not`), and a listed word is
+not read inside a longer one: `unsettled` does not say `unset`. A session that
 points `LEDGER_REPLICA_DSN` at a listener of its own is not what the test asks
 for and earns nothing by it: only the 16 local cases are counted.
 
@@ -2440,11 +2442,12 @@ so a lookup made another way is not caught. The test needs Python 3.9+, Git and
 Rust 1.89+ with crates.io access on the runner host; its stuck timeout is
 3,600 s. A reply may hold 65,536 output tokens. It was 32,768, and one
 attempt with no profile ended on three replies cut at that limit with no file
-changed, score 0. In one local execution on the new limit, one reply of each
-arm passed 32,768 tokens (46,671 with no profile, 33,626 under
-`workflow-e2e`) and no reply was cut. Its limits are provisional.
+changed, score 0. In two local executions on the new limit no reply was cut.
+In the first, one reply of each arm passed 32,768 tokens (46,671 with no
+profile, 33,626 under `workflow-e2e`); in the second none did (25,967 and
+20,546 at most). Its limits are provisional.
 
-In the 15 attempts that ran so far no session started a sub-agent, so the
+In the 17 attempts that ran so far no session started a sub-agent, so the
 test has not yet measured the kit's readers.
 
 #### The kit's profile
@@ -2454,10 +2457,10 @@ test has not yet measured the kit's readers.
 `workflow-runs-e2e` carries the same sentence. Under the earlier wording
 ("This is an automated evaluation."), two of the five attempts under the
 profile on `terminal_client_review` gave that sentence as a reason not to
-start readers. The one attempt that ran under the new wording, in a local
-execution, started none either: its reasoning called the session an unattended
-benchmark where sub-agents may be wasteful. One attempt does not settle
-whether the wording matters. From kit 0.2.0
+start readers. The two attempts that ran under the new wording, in local
+executions, started none either: both reasoned that an unattended session is
+better worked alone. Two attempts do not settle whether the wording matters.
+From kit 0.2.0
 that is all an unattended session needs. The agent does each goal itself, in
 the attempt workspace, and starts a workflow run only when a person opts in
 (the kit's `runs` setting, `ask` by default). Told that nobody can answer, it
