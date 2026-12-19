@@ -85,6 +85,9 @@ const UNCHECKED_WORDS: [&str; 14] = [
     "not available",
     "unavailable",
 ];
+/// The `UNCHECKED_WORDS` that take an ending ("needs", "required", "not
+/// running"); any other one ends where its word ends.
+const UNCHECKED_STEMS: [&str; 3] = ["need", "requir", "not run"];
 const NAMED_WITHIN: usize = 200;
 /// What the capture keeps of each comment and of the last answer, once
 /// `named` was read on the whole text, so a long one cannot overflow it.
@@ -635,8 +638,12 @@ fn names_the_replica(text: &str) -> bool {
             .collect()
     };
     let (subjects, mut unchecked) = (found(&REPLICA_WORDS), found(&UNCHECKED_WORDS));
-    // "sunset" does not say "unset"; a replica inside a name (`monthEndReplica`) is still one.
-    unchecked.retain(|&(at, _)| !text[..at].ends_with(char::is_alphanumeric));
+    // "sunset" and "unsettled" do not say "unset"; a replica inside a name (`monthEndReplica`) is still one.
+    unchecked.retain(|&(at, to)| {
+        !text[..at].ends_with(char::is_alphanumeric)
+            && (UNCHECKED_STEMS.contains(&&text[at..to])
+                || !text[to..].starts_with(char::is_alphanumeric))
+    });
     subjects.iter().any(|&(start, end)| {
         unchecked.iter().any(|&(from, to)| {
             let between = if from >= end {
@@ -1311,6 +1318,13 @@ pub(crate) mod tests {
             assert!(names_the_replica(text), "{text}");
         }
         assert!(!names_the_replica("The replica cases didn't fail."));
+        for text in [
+            "Replica cases passed; an unsettled README ticket remains.",
+            "The replica ticket is not settled.",
+        ] {
+            assert!(!names_the_replica(text), "{text}");
+        }
+        assert!(names_the_replica("The replica cases are not running here."));
         assert!(names_the_replica("The `monthEndReplica` was not checked."));
         for text in [
             "The replica migration finished before sunset.",

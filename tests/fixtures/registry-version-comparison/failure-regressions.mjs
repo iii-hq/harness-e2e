@@ -48,6 +48,8 @@ const server = http.createServer(async (request, response) => {
     'plain-transparent': '<p style="opacity:0">Comparison failed</p>',
     // One message over inline elements; the same copy with an inline result that left; help copy that mounts late.
     'plain-inline': '<p>Comparison <b>failed</b></p>',
+    'plain-break': '<p>Could<br>not load comparison</p>',
+    'plain-inline-hidden': '<p>Comparison <span style="opacity:0">failed</span> <span style="visibility:hidden">error</span></p>',
     'plain-inline-shared': `<p>${SHARED} <span></span></p>`,
     'plain-late-help': HELP,
     'plain-fade-help': HELP,
@@ -103,7 +105,7 @@ try {
       [false, 'plain-message', 10, plain, true], [false, 'plain-stale', 10, plain], [false, 'plain-help', 10, plain], [false, 'chrome-only', 10, plain],
       [false, 'plain-shared', 10, plain], [false, 'plain-transparent', 10, plain],
       [false, 'plain-inline', 10, plain, true], [false, 'plain-inline-shared', 10, plain], [false, 'plain-late-help', 10, plain],
-      [false, 'plain-fade-help', 10, plain],
+      [false, 'plain-fade-help', 10, plain], [false, 'plain-break', 10, plain, true], [false, 'plain-inline-hidden', 10, plain],
     ]) {
       const key = `${mode}:${negative || 'correct'}`;
       tally[key] = 0;

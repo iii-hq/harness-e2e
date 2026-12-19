@@ -142,10 +142,13 @@ const pageChrome = 'nav, aside, [role="navigation"], [role="complementary"]';
 const failureView = ({ from, to, regions, chrome, standing }) => {
   const visible = { checkOpacity: true, checkVisibilityCSS: true };
   const failed = /fail|error|unavailable|could not|unable/i;
-  // A message is one element's text with its inline children's (<p>Comparison <b>failed</b></p>), never its
-  // blocks': copy that stays while a result beside it leaves is not new, and neither is a part of standing copy.
+  // A message is one element's text with its visible inline children's (<p>Comparison <b>failed</b></p>), a line
+  // break read as a space, never its blocks': copy that stays while a result beside it leaves is not new, and
+  // neither is a part of standing copy.
   const phrase = node => [...node.childNodes].map(child => child.nodeType === Node.TEXT_NODE ? child.textContent
-    : child instanceof HTMLElement && /^(inline|contents)/.test(getComputedStyle(child).display) ? phrase(child) : '').join('');
+    : child.nodeName === 'BR' ? ' '
+    : child instanceof HTMLElement && child.checkVisibility(visible) && getComputedStyle(child).display.startsWith('inline')
+      ? phrase(child) : '').join('');
   const plain = () => [...document.querySelectorAll('main *')]
     .filter(node => !node.closest(chrome) && node.checkVisibility(visible) && /compar/i.test(node.innerText))
     .map(node => phrase(node).replace(/\s+/g, ' ').trim())

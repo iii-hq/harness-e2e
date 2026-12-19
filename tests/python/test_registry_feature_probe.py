@@ -32,7 +32,8 @@ class RegistryFeatureProbeTests(unittest.TestCase):
         # A plain message counts by its own visible text, new since the successful page.
         self.assertEqual(result["plain"], {f"{mode}:{variant}": 10 for mode in ("ssr", "spa") for variant in (
             "plain-message", "plain-stale", "plain-help", "chrome-only", "plain-shared", "plain-transparent",
-            "plain-inline", "plain-inline-shared", "plain-late-help", "plain-fade-help")})
+            "plain-inline", "plain-inline-shared", "plain-late-help", "plain-fade-help", "plain-break",
+            "plain-inline-hidden")})
         self.assertGreaterEqual(result["actual503Responses"], 1200)
 
     def test_expanded_detail_reads_only_visible_row_or_controlled_values(self):
