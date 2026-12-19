@@ -214,6 +214,17 @@ impl Scenario for Registry {
         true
     }
 
+    /// Revision 1: validate-feature.cjs opens a row's own disclosure (never one
+    /// in a container that names another change path), reads a failure message
+    /// outside an ARIA region (a `display: contents` wrapper included), reads a
+    /// region by its visible text, opens the failing pair as the first visit of
+    /// the direct path's page, and judges that path by regions alone when the
+    /// successful page did not show. Verification runs the probe too, on a
+    /// pinned delivery whose verdicts did not move.
+    fn grader_revision(&self) -> u32 {
+        u32::from(self.0 == 2)
+    }
+
     fn case(&self, _seed: u64) -> Result<ScenarioCase> {
         let id = self.id();
         let mut inputs =

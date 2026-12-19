@@ -130,7 +130,29 @@ that styles function names in capitals reads `ORDERS::GET`. The same match decid
 that the old result is gone after the failed comparison. The error is any visible
 `role="alert"` with text, or a visible `role="status"` or live region (not
 `aria-live="off"`) whose text says `fail`, `error`, `unavailable`, `could not` or
-`unable`; `Loading comparison…` in a live region does not count. The timeout row's
+`unable`; `Loading comparison…` in a live region does not count. A region is read by
+the text a reader sees: its own text and its visible descendants', blocks and svg
+text included, and never text the page holds without rendering it (a closed
+`details`, `content-visibility: hidden`, an svg `defs`).
+Outside a region, a
+visible message in `main` (not in its `nav` or `aside`, whose text is no part of a
+container's message either) counts when one element's
+own text, with its visible inline children's (a `display: contents` wrapper's
+included), has one of those words, the element's whole
+visible text mentions the comparison, and the successful page did not already show that
+text; that page is read once no animation runs on it, or after two seconds. Visible
+means shown at an opacity above zero; text clipped to a pixel or placed off the page
+still counts. A line break parts words only when it is rendered. On the
+direct-navigation path the failing pair is its page's first visit, and the successful
+page is read on a page of its own, in a new browser context. When that page does not
+show or does not load, the failing pair is still opened and judged by regions only,
+since a plain message needs that page's copy.
+The timeout row is the label's nearest `tr`, `li`, `details` or `role="row"`
+ancestor, or nearer than that the label's own element or an ancestor that holds a
+button or `summary` (the label may be that button when `aria-controls` names its
+region) and whose visible text, every mention of `/timeoutMs` cut out, names no
+other path (a `/` token such as `/retryMs` or `/retry/timeoutMs`), so a container of
+several rows does not open another row's disclosure. The timeout row's
 label must end with `timeoutMs` or `/timeoutMs` as a separate word, so a combined
 label such as `configuration /timeoutMs` counts, while `configuration
 /retry/timeoutMs` and `configuration /timeoutMsOverride` do not. When no element's

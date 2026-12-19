@@ -237,6 +237,14 @@ pub trait Scenario: Send + Sync {
     fn planted_state(&self, _run_id: &str) -> Option<Value> {
         None
     }
+    /// Which grading code the scores come from. Bump it when `evaluate`, or a
+    /// probe it runs, starts to award different points for the same delivery
+    /// while the definition text stays the same, so runs graded by the old
+    /// code stop counting as the same test. Folded into `behavior_sha256` when
+    /// not 0.
+    fn grader_revision(&self) -> u32 {
+        0
+    }
     /// Called once exchange `exchange` has its answer and before the next
     /// follow-up goes out. A dialogue paced by something other than the turn
     /// (a tour card that moves on when its step closes) waits here.
@@ -930,6 +938,11 @@ pub(crate) fn behavior_definition(module: &dyn Scenario, case: &ScenarioCase) ->
     if let Some(planted) = module.planted_state(CONTRACT_NAMESPACE) {
         definition["planted_state"] = planted;
     }
+    // Written only when set, so a definition whose grader never changed keeps its digest.
+    let grader_revision = module.grader_revision();
+    if grader_revision != 0 {
+        definition["grader_revision"] = grader_revision.into();
+    }
     if let Some(append) = crate::mechanism_gates::prompt_append(module.id(), CONTRACT_NAMESPACE) {
         definition["pre_generate_append"] = append.into();
     }
@@ -1368,10 +1381,11 @@ mod tests {
     /// Every definition's digest before the memory group learned changes
     /// between exchanges: a definition that does not use a new shape keeps its
     /// digest, and so its Trends history. A reviewed change to a definition
-    /// updates its line.
+    /// updates its line. The four workflow tests at the end joined with the
+    /// grader revision.
     const PINNED_DIGESTS: &str = "\
 registry_planning sha256:af3c7658b4a387b21991d4b8e84791cea7cef7d08580710a7c46504cce162747
-registry_implementation sha256:b8f12b946709724ab241ab7f12d4f8993adaf4b24cec3c6fa3bae5a514fd60eb
+registry_implementation sha256:a0f0f8ef3a12723f9e40a9d5296377bd22a254ca24510c1e33541e1a3630d4f1
 registry_environment sha256:53a0401db5840ba6615085e17afb4e68b8737792bb0fdf2b4bd5eef7f1995498
 registry_verification sha256:21c212f73f427fb9f947a2e823f17b48c836c39018db6794afef4993a03eea22
 kanban_c1_foundation sha256:3b4148ba8a973c831ff173ff35e16ba6079ce110e4916643c016f6b5a16a8f95
@@ -1384,20 +1398,20 @@ kanban_c7_live sha256:bc319576c7fe79c380febf9f01c6725fceacc658104e2a5c27ac43a7f9
 linkly_tutorial sha256:110e730807b9f9c53f0222e1b95303af3bafc30e8347dc2011bba96658387374
 onboarding_tour sha256:c377c05bb896a6d0b979ac51392e0de7958b6312c064bb96933ff36453d9e128
 context_pressure sha256:fc645c2bbe17daa2a74283d981de82a7e37acf13240adc67485cd18a34bda94e
-minimal_path sha256:b6e6df050befc7bf782cd4836871500d8c28d9fcfde659593d4973d5f8b5f345
+minimal_path sha256:1d66d8f0e7baacdc225b671b2bbbcabfe459dbc0f793ace763ab000a7c7ec8da
 persistent_state sha256:75a648bd4238524cc3744244d12720ebab49281d9533feafd9590001e56ba785
 insert_record sha256:c3b73ca9695b2f5acecf49f0a76227f0908814b56a9951fefd05a7fcfc6ba090
 sequential_pipeline sha256:c511216e5705dd787fdd5486b6f9e26f02caa01682fecf68a195527cb113d951
 database_migration_recovery sha256:c35d204b0d87185bf331e40e23015f8e135ed77e825183c4fde3fc8f45873823
-shell_coder_sandbox sha256:8dc5cf91d180a51501d8d13aa429b56c05f0d4cddd8dda12593815c5497863e0
+shell_coder_sandbox sha256:db808a3c176f53fe3e75aa49e6dd4f5caea85da167ce30a8e44f055e402d9304
 research_pipeline sha256:e142a6ce5fccbfb36675346f1a5ce6adc75ea4ff0b046dcd385dd85dd429bd81
 fanout_ladder sha256:4034b0b48d93a2a89966a6326e3c878e58ff89c4612e1b3f2d509fc654e82756
 incident_response sha256:796d4e1e5ad36166eec6060940427276042adbe9d5a5e7c4506cea33dc473ca9
 todo_worker_simple sha256:beadcfc64320a3ce00078ed803b646876a0ef1eb75c89cd857a19d87d9387b5a
 todo_worker_planned sha256:2e202de0eec7c1fd001245504c476e044ee61798322053de54d8776b9677bd7b
 engineering_endurance_ladder sha256:d7c4d3a38fd206e5d74762a52a607ac6ac9c5cab76269590dd73e01e91e439f7
-git_regression_forensics sha256:ea48b49468af1b26708643c8b8de43ac46f0d33b1b0eca45e8315bcd4d983a01
-alertmanager_route_match sha256:bf79dbf58ffbe6ee538a7c5683c210130de7b54e075a969a6e8b4e389adcc417
+git_regression_forensics sha256:9e9cf6f993b07b036e2139b6e7c22a156c701e7c021d1330e28ca4ee0b8f9d15
+alertmanager_route_match sha256:ba68b98774e3903d0b59615e7c0ef17d01293a1a67e12a981a1407e6b6ac0e26
 mechanical_reaction sha256:59aa47c9eaca92b773e3e64124923a2c3e00e9dfebddb0207eb6f8e02ab31796
 timer_wake sha256:c1805e69b0380915d6f8f724938eea67fbbd866b0c081d52e149648a466101d3
 receiving_operation sha256:c165a668c43f005371269dc9353bfe296f8606a7b1926a8ece7c296f12e9febe
@@ -1417,8 +1431,8 @@ quorum_fan_in sha256:18c501ea8c52843fb56fb3e7d7564b857728202c638868206f7bb2bfd91
 contention_ledger sha256:ff9ec7367bfccdb661e7cb54db16591301b27314ddd63f4e323a2042a3def07f
 wake_chain_soak sha256:e4c73231913a0cdfa80459ff26edf2217f49219591290e338f1c06856235f7df
 chess_engine_build sha256:b3f92df409c8d548d34a514def77db84b44867abd15471c887d45eed58dc5679
-form_flow_build sha256:f35f0a5afe59d44585fa5c1644c36869f2bcf598c2cf3ea087ce0253ffd791a3
-state_machine_canvas_build sha256:59735593bb400a63af882232278a3649af99a43403461878e3879c70b70ddda7
+form_flow_build sha256:dc0b5a73cc5bc762879c5776bd86bb17abc0269c674e59e3ea56a875dd43b390
+state_machine_canvas_build sha256:7439086985f0fd07ffa36d7dd545793c5f58ddd11e32bdae08477629c6c01d39
 chess_play_ladder sha256:98550327e6f7c95a4a48e61344996e06482db550976549ea053f1a6e17d83899
 trend_blog sha256:3c3434652032c9bf4e7f0c3d0bdb68c6ea4fd15d55dd57de4e28583c88d9925b
 trending_topics_build sha256:ed5dee1ef9a8593f753d17370be340a234677650aada93001d3ca1d562f4e61f
@@ -1440,7 +1454,11 @@ memory_value_project sha256:04466e18377c77f724ae6d8644324476df598e49204644fdb358
 memory_value_project_baseline sha256:69b793117db5730a9dff9bef4f0c9f1ebb78a56aa1c3da2c4d34d5044701575d
 memory_value_preference sha256:cdfea0a237ae200c55cfed5508e782532579e3e483f23d9c85aa1114501e401c
 memory_value_preference_baseline sha256:ffc4384bbc223e4a0d829c368ba7226d7fe5ee9a207e36f41672434cd8073b1c
-memory_rule_fit sha256:7a1773ee7a8228dfc1cb2226563aeb553e3990d1578b8a8a69cb4f8910b666b0";
+memory_rule_fit sha256:7a1773ee7a8228dfc1cb2226563aeb553e3990d1578b8a8a69cb4f8910b666b0
+plain_answer sha256:f01f6519c9f7a3c74ad68a7f73421939c79890a84a64c6d2cde510362809069d
+statement_importers sha256:75f39973f42dd650eb79af6aa211e975fe9d46b233849f98542129f87dab63bf
+pending_board sha256:6a6d62bc29a9304b87e028a6aa01a0fc0394e709c826c22c6b9fb16a942e76ef
+terminal_client_review sha256:8540c6d81f660eba03075cd9aeb991f4ba84ec26183a595bbb9fb9ba4600094a";
 
     #[test]
     fn the_existing_behavior_digests_do_not_move() {
@@ -1451,7 +1469,7 @@ memory_rule_fit sha256:7a1773ee7a8228dfc1cb2226563aeb553e3990d1578b8a8a69cb4f891
             .lines()
             .map(|line| line.split_once(' ').unwrap())
             .collect();
-        assert_eq!(pinned.len(), 71);
+        assert_eq!(pinned.len(), 75);
         for (id, digest) in pinned {
             // shortcut: todo_worker_simple hashes its contract before the run dir
             // is normalized, so its line holds only where the run dir is /tmp;
@@ -1488,6 +1506,29 @@ memory_rule_fit sha256:7a1773ee7a8228dfc1cb2226563aeb553e3990d1578b8a8a69cb4f891
         assert!(definition(ScenarioId::MinimalPath)
             .get("pre_generate_append")
             .is_none());
+    }
+
+    /// A grader that now scores the same delivery differently moves the
+    /// digest; one that never changed keeps it.
+    #[test]
+    fn a_scenario_whose_grader_changed_carries_its_revision() {
+        let definition = |id: ScenarioId| {
+            let case = id
+                .materialize("attempt-a", id.canonical_seed())
+                .unwrap()
+                .case;
+            behavior_definition(id.module(), &case).unwrap()
+        };
+
+        for id in [
+            ScenarioId::GitRegressionForensics,
+            ScenarioId::RegistryImplementation,
+        ] {
+            assert_eq!(definition(id)["grader_revision"], 1, "{id:?}");
+        }
+        for id in [ScenarioId::RegistryPlanning, ScenarioId::PlainAnswer] {
+            assert!(definition(id).get("grader_revision").is_none(), "{id:?}");
+        }
     }
 
     /// The bank, what `setup` plants and what the case changes later are part
