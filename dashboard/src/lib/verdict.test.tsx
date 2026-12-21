@@ -117,6 +117,12 @@ describe('calibrated verdict', () => {
     expect(verdictTone({ ...cannotTell, qualifier: 'lost_runs' })).toBe(
       'neutral',
     )
+    expect(
+      verdictHeadline({ ...cannotTell, qualifier: 'fewer_completed' }),
+    ).toBe('Cannot tell yet: B completed fewer of its runs than A')
+    expect(verdictTone({ ...cannotTell, qualifier: 'fewer_completed' })).toBe(
+      'neutral',
+    )
     const tradeOff = { ...cannotTell, qualifier: 'trade_off' as const }
     expect(verdictHeadline(tradeOff)).toBe(
       'Cannot tell yet: quality improved and the cost rose, a trade-off the rule does not weigh',

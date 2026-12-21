@@ -1620,9 +1620,10 @@ over tests of each test's mean, with a margin of 5 points. Cost is the
 efficiency that decides, set before looking: `cost.subject_usd`, the sum over
 tests of each test's mean, shown as a relative change and tested as the
 difference of the sums (a ratio of the sums let one run made 5% cheaper turn
-"cannot tell" into "worse" when the arms had uneven runs). Completion, time,
-the processed prompt, the context per turn and its peak are shown beside it
-and decide nothing. Each question is a permutation test that exchanges the A
+"cannot tell" into "worse" when the arms had uneven runs). Completion shown
+to fall holds back better and no difference (below); time, the processed
+prompt, the context per turn and its peak are supporting figures that decide
+nothing. Each question is a permutation test that exchanges the A
 and B labels within each test, one-sided: quality improved (B ahead) and fell
 (B behind) at α/2 = 0.0125, non-inferior (B shifted up by the margin, B ahead)
 and inferior beyond the margin (shifted, B behind) at α = 0.025; cost within
@@ -1643,7 +1644,7 @@ below.
 | better | quality improved, and cost within ±5%, below +5% or cheaper; or quality non-inferior and cost cheaper |
 | no difference | quality non-inferior, and cost within ±5% or below +5% |
 | worse | quality inferior beyond the margin, or cost more expensive unless quality improved |
-| cannot tell | anything else; and better or no difference while a test fell beyond the margin on its own; better, no difference or worse while more than 5% of an arm's runs of the tests both ran were lost to causes other than the subject |
+| cannot tell | anything else; and better or no difference while a test fell beyond the margin on its own; better, no difference or worse while more than 5% of an arm's runs of the tests both ran were lost to causes other than the subject; better or no difference while B completed fewer of its runs than A by a margin the runs show |
 
 "Below +5%" is a cost shown under A + 5% that is neither shown within −5% nor
 cheaper: lower than A, by an amount the runs cannot place. It ranks between
@@ -1659,7 +1660,10 @@ lose may not be lost at random; a verdict that already cannot tell is left as
 it is), "a test fell beyond the margin" when one test's own fall beyond the
 margin holds after Holm's adjustment (so steady tests added to both sides,
 whose runs all score the same, are not counted and cannot dilute a test that
-lost 22 points into "better"), "quality fell" when quality fell by an amount
+lost 22 points into "better"), "B completed fewer" when B completed a
+smaller share of its counted runs than A by a fall the runs show (a
+permutation test of each run's 0/1 completion at α/2: a hard gate a score
+cannot buy back), "quality fell" when quality fell by an amount
 the runs cannot bound, and "trade-off" when quality improved and the cost
 rose. Only a run whose report names a cause other than the subject is lost: a
 report older than causes names none, so it never holds a verdict this way. A
@@ -1668,8 +1672,9 @@ a version against itself shows one in nearly every comparison. Raising a B
 score or lowering a B cost never makes a p-value, a state or the verdict
 worse, but for Holm's count: a raise that leaves every run of a test at one
 score takes that test out of the count, which can bring another test's
-adjusted p under α. The runs-lost hold reads neither score nor cost and turns
-every verdict into cannot tell, so it keeps that order. Property tests check
+adjusted p under α. Neither guard reads a score or a cost: the runs-lost hold
+turns every verdict into cannot tell, and the completion hold everything above
+worse, so both keep that order. Property tests check
 it with uneven runs per test and with a sweep of B's cost.
 
 When fewer than half of the base arm's (A's) counted runs of a compared test
