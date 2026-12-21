@@ -315,9 +315,11 @@ Harness never rewrites what it already sent. `mechanism_evidence.reached` says
 whether the run reached the mechanism at all. For `context_pressure` it is true
 when the run compacted, else it compares the last billed prompt with the usable
 window (at or past it is reached), and it is absent when that cannot be read:
-the window is unknown or no step recorded its usage. For `timer_wake` it is a
-`harness::on-timer` observe call. It is absent for any other scenario. No gate
-reads it, and `compare` warns when the base arm rarely did.
+the window is unknown, no step recorded its usage, or the context overflowed
+without a compaction after a last billed prompt under the window. For
+`timer_wake` it is a `harness::on-timer` observe call. It is absent for any
+other scenario. No gate reads it, and `compare` warns when the base arm rarely
+did.
 
 Each criterion has a `description`, the question the subject is scored on, and
 a `label`, a 3–8 word statement the test card shows ("Stored record matches
