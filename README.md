@@ -1738,7 +1738,10 @@ comparison lists the groups whose points moved, largest first, over the
 scored runs the test's Δ reads, grouping criteria by the runs they fall short
 in and the runs that did not evaluate them, so the points a criterion left
 unevaluated cost are a change of their own and the changes add up to the
-test's Δ. All of it warns; nothing is hidden or held back.
+test's Δ. A criterion that is never full in any counted run that evaluated
+it, in every configuration of both arms (each from 9 such runs), gets a
+warning: likely a broken test or grader, not a Harness regression. All of it
+warns; nothing is hidden or held back.
 
 ### Large work
 
