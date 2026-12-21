@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use anyhow::{bail, Context, Result};
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 use harness_e2e::control::{scenarios_list, ScenariosListRequest};
 use harness_e2e::manifest;
 use harness_e2e::report::E2eReport;
@@ -199,6 +199,35 @@ struct CompareArgs {
     /// Print the comparison as JSON.
     #[arg(long)]
     json: bool,
+    /// Exit 3 when the verdict is one of these, comma-separated; `unavailable` is no calibrated verdict. Without it compare exits 0 whatever the verdict. Exit codes: 0 printed, verdict not listed; 1 error; 2 usage error; 3 printed, verdict listed.
+    #[arg(long, value_enum, value_delimiter = ',')]
+    fail_on: Vec<FailOn>,
+}
+
+/// A `compare --fail-on` word: a verdict, or `unavailable` when there is no calibrated verdict.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+#[value(rename_all = "snake_case")]
+enum FailOn {
+    Better,
+    NoDifference,
+    Worse,
+    CannotTell,
+    Unavailable,
+}
+
+fn fail_on_exit_code(verdict: Option<verdict::Verdict>, fail_on: &[FailOn]) -> i32 {
+    let word = match verdict {
+        Some(verdict::Verdict::Better) => FailOn::Better,
+        Some(verdict::Verdict::NoDifference) => FailOn::NoDifference,
+        Some(verdict::Verdict::Worse) => FailOn::Worse,
+        Some(verdict::Verdict::CannotTell) => FailOn::CannotTell,
+        None => FailOn::Unavailable,
+    };
+    if fail_on.contains(&word) {
+        3
+    } else {
+        0
+    }
 }
 
 fn main() -> Result<()> {
@@ -251,11 +280,15 @@ async fn run_cli() -> Result<()> {
         Some(Command::Models(args)) => models(args).await,
         Some(Command::Run(args)) => run(*args).await,
         Some(Command::Report(args)) => report(args),
-        Some(Command::Compare(args)) => compare(args),
+        Some(Command::Compare(args)) => match compare(args)? {
+            0 => Ok(()),
+            // std::process::exit flushes stdout first; the verdict is already printed.
+            code => std::process::exit(code),
+        },
     }
 }
 
-fn compare(args: CompareArgs) -> Result<()> {
+fn compare(args: CompareArgs) -> Result<i32> {
     let default = verdict::Rule::default();
     let rule = verdict::Rule {
         margin: args.margin.unwrap_or(default.margin),
@@ -292,7 +325,7 @@ fn compare(args: CompareArgs) -> Result<()> {
             verdict::text(&comparison, &args.label_a, &args.label_b)
         );
     }
-    Ok(())
+    Ok(fail_on_exit_code(comparison.verdict, &args.fail_on))
 }
 
 async fn models(args: ModelsArgs) -> Result<()> {
@@ -546,8 +579,9 @@ mod tests {
             label_a: "A".into(),
             label_b: "B".into(),
             json: true,
+            fail_on: Vec::new(),
         };
-        compare(args(None, None, 100)).unwrap();
+        assert_eq!(compare(args(None, None, 100)).unwrap(), 0);
         // Out of range, not finite, or no permutation.
         for (margin, equivalence, permutations) in [
             (Some(0.0), None, 100),
@@ -560,6 +594,55 @@ mod tests {
         ] {
             assert!(compare(args(margin, equivalence, permutations)).is_err());
         }
+    }
+
+    #[test]
+    fn compare_fail_on_exits_3_only_for_a_listed_verdict() {
+        use verdict::Verdict::*;
+        let all = [
+            Some(Better),
+            Some(NoDifference),
+            Some(Worse),
+            Some(CannotTell),
+            None,
+        ];
+        for v in all {
+            assert_eq!(fail_on_exit_code(v, &[]), 0);
+        }
+        let gate = [FailOn::Worse, FailOn::CannotTell];
+        assert_eq!(fail_on_exit_code(Some(Worse), &gate), 3);
+        assert_eq!(fail_on_exit_code(Some(CannotTell), &gate), 3);
+        assert_eq!(fail_on_exit_code(Some(Better), &gate), 0);
+        assert_eq!(fail_on_exit_code(Some(NoDifference), &gate), 0);
+        assert_eq!(fail_on_exit_code(None, &gate), 0);
+        assert_eq!(fail_on_exit_code(None, &[FailOn::Unavailable]), 3);
+        assert_eq!(fail_on_exit_code(Some(Better), &[FailOn::Better]), 3);
+        assert_eq!(
+            fail_on_exit_code(Some(NoDifference), &[FailOn::NoDifference]),
+            3
+        );
+
+        let parse = |extra: &[&str]| {
+            Cli::try_parse_from([&["harness-e2e", "compare", "a", "b"][..], extra].concat())
+        };
+        let Some(Command::Compare(args)) = parse(&[]).unwrap().command else {
+            panic!("compare")
+        };
+        assert!(args.fail_on.is_empty());
+        let Some(Command::Compare(args)) =
+            parse(&["--fail-on", "worse,cannot_tell", "--fail-on", "unavailable"])
+                .unwrap()
+                .command
+        else {
+            panic!("compare")
+        };
+        assert_eq!(
+            args.fail_on,
+            vec![FailOn::Worse, FailOn::CannotTell, FailOn::Unavailable]
+        );
+        let error = parse(&["--fail-on", "cannot-tell"]).unwrap_err();
+        assert_eq!(error.kind(), clap::error::ErrorKind::InvalidValue);
+        assert_eq!(error.exit_code(), 2);
     }
 
     #[test]

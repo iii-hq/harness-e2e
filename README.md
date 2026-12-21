@@ -1572,7 +1572,23 @@ has no `scenarios` list, and a scenario without a `scenario_id`, are skipped
 with a warning that names the file. `--margin` (5 points, a finite number
 above 0), `--equivalence` (0.05, between 0 and 1), `--permutations` (10,000,
 at least 1) and `--seed` (0) change the rule; `--json` prints the comparison
-whole. The Console's comparison of two executions shows the same verdict,
+whole.
+
+`--fail-on` makes CI fail on chosen verdicts: it takes verdict words,
+comma-separated or repeated, `better`, `no_difference`, `worse`,
+`cannot_tell`, and `unavailable` for no calibrated verdict (no test both arms
+ran, or a single run per test on a side). It matches the
+verdict, never its qualifier. Without it compare exits 0 whatever the verdict,
+which `scripts/harness_ab.py` and `scripts/memory_gain.py` rely on.
+
+| Exit | When |
+|---|---|
+| 0 | the comparison printed, its verdict not listed in `--fail-on` (always, without it) |
+| 1 | an error: an arm with no run or that cannot be read, a rule value out of range |
+| 2 | a usage error, an unknown `--fail-on` word among them |
+| 3 | the comparison printed, its verdict listed in `--fail-on` |
+
+The Console's comparison of two executions shows the same verdict,
 read by the worker (`e2e::dashboard::execution-verdict`) once both have
 finished, and the Trends overview shows it, with its warnings, for each
 combination of the latest release against the previous one, or says there is
