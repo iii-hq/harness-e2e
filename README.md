@@ -1652,24 +1652,25 @@ expensive, inconclusive, within ±5%, below +5% and cheaper, in that order and
 never back; with "within ±5%" alone in between, B 2% cheaper read no
 difference, 3% cheaper cannot tell and 3.5% cheaper better.
 
-"Cannot tell" adds "runs lost" when more than 5% of an arm's runs of the
-tests both arms ran were not counted, lost to the provider, the stack, the
-evaluator, the runner or the operator (runs the subject did not lose may not
-be lost at random; a verdict that already cannot tell is left as it is), "a
-test fell beyond the margin" when one test's own fall
-beyond the margin holds after Holm's adjustment (so steady tests added to
-both sides, whose runs all score the same, are not counted and cannot dilute
-a test that lost 22 points into "better"), "quality fell" when quality fell
-by an amount the runs cannot bound, and "trade-off" when quality improved and
-the cost rose. A test whose observed fall merely passes the margin is no
-warning: at nine runs a version against itself shows one in nearly every
-comparison. Raising a B score or lowering a B cost never
-makes a p-value, a state or the verdict worse, but for Holm's count: a raise
-that leaves every run of a test at one score takes that test out of the
-count, which can bring another test's adjusted p under α. The runs-lost hold
-reads neither score nor cost and turns every verdict into cannot tell, so it
-keeps that order. Property tests
-check it with uneven runs per test and with a sweep of B's cost.
+"Cannot tell" adds "runs lost" when more than 5% of an arm's runs of the tests
+both arms ran were not counted, lost to the provider, the stack, the
+evaluator, the runner, the operator, or undetermined (runs the subject did not
+lose may not be lost at random; a verdict that already cannot tell is left as
+it is), "a test fell beyond the margin" when one test's own fall beyond the
+margin holds after Holm's adjustment (so steady tests added to both sides,
+whose runs all score the same, are not counted and cannot dilute a test that
+lost 22 points into "better"), "quality fell" when quality fell by an amount
+the runs cannot bound, and "trade-off" when quality improved and the cost
+rose. Only a run whose report names a cause other than the subject is lost: a
+report older than causes names none, so it never holds a verdict this way. A
+test whose observed fall merely passes the margin is no warning: at nine runs
+a version against itself shows one in nearly every comparison. Raising a B
+score or lowering a B cost never makes a p-value, a state or the verdict
+worse, but for Holm's count: a raise that leaves every run of a test at one
+score takes that test out of the count, which can bring another test's
+adjusted p under α. The runs-lost hold reads neither score nor cost and turns
+every verdict into cannot tell, so it keeps that order. Property tests check
+it with uneven runs per test and with a sweep of B's cost.
 
 When fewer than half of the base arm's (A's) counted runs of a compared test
 reached the test's mechanism (`mechanism_evidence.reached`: a compaction or a
