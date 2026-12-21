@@ -169,16 +169,15 @@ impl E2eContext {
     /// Whether `function_id` is registered, waiting out the same grace for a
     /// stack that is still starting.
     pub async fn await_function(&self, function_id: &str) -> Result<bool> {
-        let deadline = Instant::now() + Self::CONTROL_PLANE_REGISTRATION_GRACE;
-        loop {
-            if self.function_exists(function_id).await? {
-                return Ok(true);
+        // The grace bounds each lookup too: one alone may wait longer than it.
+        tokio::time::timeout(Self::CONTROL_PLANE_REGISTRATION_GRACE, async {
+            while !self.function_exists(function_id).await? {
+                tokio::time::sleep(Self::CONTROL_PLANE_POLL).await;
             }
-            if Instant::now() >= deadline {
-                return Ok(false);
-            }
-            tokio::time::sleep(Self::CONTROL_PLANE_POLL).await;
-        }
+            Ok(true)
+        })
+        .await
+        .unwrap_or(Ok(false))
     }
 
     async fn control_plane_snapshot(&self) -> Result<ControlPlaneEvidence> {
