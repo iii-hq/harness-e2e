@@ -659,8 +659,7 @@ pub struct Comparison {
     pub criteria: Health,
 }
 
-/// The verdict alone, for a reader that has no run causes or criteria (the
-/// Trends overview).
+/// The verdict alone, for a reader that has no criteria (the Trends overview).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Summary {
     pub verdict: Option<Verdict>,

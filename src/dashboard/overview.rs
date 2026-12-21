@@ -111,7 +111,8 @@ pub(super) struct CombinationDelta {
     pub tests_left_out: Vec<LeftOutTest>,
     /// The latest against the previous over the tests compared, as
     /// `harness-e2e compare` reads them; without a verdict when a side ran
-    /// one run per test. Only the latest release's step has one.
+    /// one run per test. Its lost-runs guard also reads a test one side never
+    /// counted. Only the latest release's step has one.
     pub calibrated: Option<crate::verdict::Summary>,
 }
 
@@ -551,7 +552,9 @@ fn compare(
 
 /// A combination both releases first completed, over the tests both counted
 /// under one same definition; none when no test was. Every other test is
-/// left out with why.
+/// left out with why; the calibrated verdict still reads the runs of one a
+/// side never counted, for its lost-runs share and its no-cause warning, never
+/// for a score or a cost.
 fn delta(
     combination: &Combination,
     latest: &Ran,
@@ -560,7 +563,8 @@ fn delta(
 ) -> Option<CombinationDelta> {
     let (latest_tests, previous_tests) = (tests(latest), tests(previous));
     let (latest_counted, previous_counted) = (counted(latest), counted(previous));
-    let (mut alike, mut tests_left_out) = (BTreeSet::new(), Vec::new());
+    let (mut alike, mut uncounted, mut tests_left_out) =
+        (BTreeSet::new(), BTreeSet::new(), Vec::new());
     for test in latest_tests.union(&previous_tests).copied() {
         let reason = if !previous_tests.contains(test) {
             Some(TestLeftOut::OnlyLatest)
@@ -577,6 +581,12 @@ fn delta(
                 _ => Some(TestLeftOut::Redefined),
             }
         };
+        if matches!(
+            reason,
+            Some(TestLeftOut::NotCountedLatest | TestLeftOut::NotCountedPrevious)
+        ) {
+            uncounted.insert(test);
+        }
         match reason {
             Some(reason) => tests_left_out.push(LeftOutTest {
                 test: test.to_owned(),
@@ -594,7 +604,8 @@ fn delta(
         ran.runs
             .iter()
             .copied()
-            .filter(|run| keep(&run.test))
+            // A test one side never counted scores nothing, but its lost runs can hold the verdict.
+            .filter(|run| keep(&run.test) || uncounted.contains(run.test.as_str()))
             .map(verdict_run)
             .collect::<Vec<_>>()
     };
@@ -952,6 +963,81 @@ pub(super) mod tests {
         assert_eq!(
             calibrated(repeated(60.0), latest(None)).0,
             Some(Verdict::Better)
+        );
+    }
+
+    #[test]
+    fn the_overview_holds_its_verdict_for_a_test_whose_every_run_was_lost() {
+        use crate::verdict::{Qualifier, Verdict};
+        let summaries = [rc("p", 1, "1.9.2"), rc("l", 3, "1.9.3")].concat();
+        let delta = |previous: Vec<TrendRun>, latest: Vec<TrendRun>| {
+            let overview = overview(&summaries, &runs(vec![("p", previous), ("l", latest)]));
+            latest_step(&overview).compared[0].clone()
+        };
+        let with_t3 = |score: f64, t3: TrendRun| {
+            (0..3)
+                .flat_map(|test| {
+                    (0..10).map(move |i| scored(&format!("t{test}"), score + i as f64))
+                })
+                .chain(vec![t3; 10])
+                .collect::<Vec<_>>()
+        };
+        let lost = TrendRun {
+            cause: Some("provider_infrastructure".into()),
+            ..infra_failed("t3")
+        };
+        // The side that counted t3 scores 0 on it: a leak into the score shows.
+        let zeroed = with_t3(60.0, scored("t3", 0.0));
+
+        let held = delta(zeroed.clone(), with_t3(90.0, lost.clone()));
+        let calibrated = held.calibrated.unwrap();
+        assert_eq!(
+            (calibrated.verdict, calibrated.qualifier),
+            (Some(Verdict::CannotTell), Some(Qualifier::LostRuns))
+        );
+        assert!(
+            calibrated
+                .warnings
+                .iter()
+                .any(|warning| warning
+                    .contains("A 0 of 40, B 10 of 40 runs of the tests both arms ran")),
+            "{:?}",
+            calibrated.warnings
+        );
+        let quality = calibrated.quality.unwrap();
+        assert_eq!((quality.a, quality.b, quality.tests), (64.5, 94.5, 3));
+        // The measures beside the verdict still leave t3 out.
+        assert_eq!(
+            held.tests_left_out,
+            [left_test("t3", TestLeftOut::NotCountedLatest)]
+        );
+        assert_eq!(
+            (held.compared_tests, held.score_delta, held.completed_delta),
+            (3, Some(30.0), 0.0)
+        );
+        assert_eq!(
+            (held.previous.counted_runs, held.latest.counted_runs),
+            (30, 30)
+        );
+
+        // The previous release losing them holds a drop the same way.
+        let swapped = delta(with_t3(90.0, lost.clone()), zeroed.clone());
+        let calibrated = swapped.calibrated.unwrap();
+        assert_eq!(
+            (calibrated.verdict, calibrated.qualifier),
+            (Some(Verdict::CannotTell), Some(Qualifier::LostRuns))
+        );
+        assert_eq!(
+            swapped.tests_left_out,
+            [left_test("t3", TestLeftOut::NotCountedPrevious)]
+        );
+
+        // Lost under another definition, they are runs of a test only one side ran.
+        let changed = delta(zeroed, with_t3(90.0, redefined(lost)));
+        assert_eq!(changed.calibrated.unwrap().verdict, Some(Verdict::Better));
+        assert_eq!(
+            changed.tests_left_out,
+            [left_test("t3", TestLeftOut::NotCountedLatest)]
         );
     }
 
