@@ -85,3 +85,52 @@ can read these files, so never copy them into a repository, a report or a ticket
 The folder must not exist yet. The probe needs the network: it builds a small program in Rust, Go,
 Node and Python. It prints `WALL OK` when every check holds. Otherwise it prints one `FAIL` line per
 check and exits with 1. It deletes nothing, so use a new folder name each time.
+
+### Check the SDK languages
+
+```bash
+"$PY" -I scripts/lookout/lk_stack.py --hello "$LOOKOUT_ROOT/hello-1"
+```
+
+This starts one hello worker per SDK language (Node, Python, Rust, Go) on port 47100 behind the wall.
+It prints one `OK` line per worker when the worker registered with its own `runtime` and
+`hello::<language>` answered `{"ok": true}`. The first start builds every worker and needs the network.
+
+### Check the sign-ins
+
+```bash
+"$PY" -I scripts/lookout/lk_signin.py --family claude --out "$LOOKOUT_ROOT/signin-claude.json"
+"$PY" -I scripts/lookout/lk_signin.py --family codex --out "$LOOKOUT_ROOT/signin-codex.json"
+```
+
+Each command copies the access token from the credential store into a fresh trial folder and checks
+that the CLI and the iii provider accept it, behind the wall. It asks for no generation, so it spends
+no quota. It prints `OK` or `FAIL` per line and records no token. If `codex login status` fails, stop
+and ask the owner before using `--move-codex-login`: that flag moves the dedicated login into the trial
+folder and back.
+
+## What the iii note reaches
+
+A vendor agent learns iii from the `iii` skill that `iii-directory` serves. `lk_reach.py` reads that
+skill from a fresh engine and records which worker-building terms it holds:
+
+```bash
+"$PY" -I scripts/lookout/lk_reach.py --out "$LOOKOUT_ROOT/reach.json"
+```
+
+Measured on 2026-12-21 with `iii-directory` 1.5.0 (15,803 bytes, sha256
+`bafc1ba248a1d56b585b4b19a687f7e814d1bfdf9741b1d23e74e8fff9e87cc2`):
+
+| Term | In the skill |
+| --- | --- |
+| `path://` | yes |
+| Python | no |
+| Rust | no |
+| Go | no |
+| `iii.worker.yaml` | no |
+| `pip install iii-sdk` | no |
+| `cargo add iii-sdk` | no |
+| `go get github.com/iii-hq/iii/sdk/packages/go/iii` | no |
+
+So the skill tells an agent that a local worker is a `path://` container. It names no SDK language,
+no worker manifest and no SDK install command.

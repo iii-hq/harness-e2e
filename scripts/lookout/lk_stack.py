@@ -2,11 +2,13 @@
 """An isolated iii engine behind a Seatbelt wall, started and stopped by port.
 
 `lk_stack.py --probe <folder>` makes a fresh trial folder and proves its wall.
+`lk_stack.py --hello <folder>` starts one hello worker per SDK language behind that wall.
 """
 import argparse
 import json
 import os
 import pwd
+import shutil
 import socket
 import subprocess
 import sys
@@ -224,9 +226,40 @@ def probe(trial):
     return p.returncode == 0 and p.stdout.splitlines()[-1:] == ["WALL OK"]
 
 
+def hello(trial):
+    """True when the four hello workers each register with their own runtime and answer."""
+    # The builds write beside the sources, and the wall denies the repository.
+    shutil.copytree(HERE / "fixtures/hello", f"{trial}/stack")
+    stack = up(f"{trial}/stack/worker-compose.yaml", env_map(trial), trial)
+    names, seen = ("node", "python", "rust", "go"), {}
+    try:
+        deadline = time.monotonic() + 1500  # the first start builds every worker
+        while time.monotonic() < deadline and not all(name in seen for name in names):
+            time.sleep(5)
+            try:
+                seen = {w["name"]: w["runtime"] for w in call(stack["port"], "engine::workers::list", {})["workers"]}
+            except RuntimeError:  # the engine is still starting
+                pass
+        ok = True
+        for name in names:
+            try:
+                answer = call(stack["port"], f"hello::{name}", {})
+            except RuntimeError as e:
+                answer = str(e)
+            good = seen.get(name) == name and answer == {"ok": True}
+            print("OK  " if good else "FAIL", f"{name}: runtime {seen.get(name)}, hello::{name} -> {answer}", flush=True)
+            ok = ok and good
+        return ok
+    finally:
+        down(**stack)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--probe", metavar="FOLDER", required=True, help="a trial folder that does not exist yet")
-    folder = os.path.realpath(parser.parse_args().probe)
+    check = parser.add_mutually_exclusive_group(required=True)
+    check.add_argument("--probe", metavar="FOLDER", help="a trial folder that does not exist yet")
+    check.add_argument("--hello", metavar="FOLDER", help="a trial folder that does not exist yet")
+    args = parser.parse_args()
+    folder = os.path.realpath(args.probe or args.hello)
     make_trial(folder)
-    sys.exit(0 if probe(folder) else 1)
+    sys.exit(0 if (probe if args.probe else hello)(folder) else 1)

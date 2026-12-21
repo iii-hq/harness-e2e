@@ -1,0 +1,5 @@
+{
+  "name": "hello-node",
+  "private": true,
+  "dependencies": { "iii-sdk": "0.28.0" }
+}
