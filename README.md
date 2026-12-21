@@ -1599,11 +1599,13 @@ The Console's comparison of two executions shows the same verdict,
 read by the worker (`e2e::dashboard::execution-verdict`) once both have
 finished, and the Trends overview shows it, with its warnings, for each
 combination of the latest release against the previous one, or says there is
-none when a side ran one run per test. `python3 scripts/harness_ab.py A_DIR
-B_DIR` keeps its tables per metric and per scenario, whose intervals only
-describe the spread, and ends with this verdict; it exits 1 when the runner is
-missing or fails, and arms that share no test print empty tables and the
-runner's answer that there is no verdict.
+none when a side ran one run per test. A Trends projection written before run
+causes names none, so, as an old report is not, it is never held for lost
+runs. `python3 scripts/harness_ab.py A_DIR B_DIR` keeps its tables per metric
+and per scenario, whose intervals only describe the spread, and ends with
+this verdict; it exits 1 when the runner is missing or fails, and arms that
+share no test print empty tables and the runner's answer that there is no
+verdict.
 
 Only counted runs enter, those whose cause is the subject's (a run without a
 cause, or with a cause this version does not know, falls back to `technical`,

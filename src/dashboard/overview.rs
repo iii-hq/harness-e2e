@@ -672,13 +672,14 @@ fn round1(value: f64) -> f64 {
     (value * 10.0).round() / 10.0
 }
 
-/// A run as the verdict reads it; the read model keeps whether it counted,
-/// not its cause or its criteria.
+/// A run as the verdict reads it; the read model keeps whether it counted
+/// and its cause, not its criteria.
 fn verdict_run(run: &TrendRun) -> crate::verdict::Run {
     crate::verdict::Run {
         attempt_id: run.attempt_id.clone(),
         scenario: run.test.clone(),
         behavior: run.behavior_sha256.clone(),
+        cause: run.cause.clone(),
         counted: run.counted,
         score: run.score,
         completed: run.completed,
@@ -886,7 +887,7 @@ pub(super) mod tests {
         };
         let dropped = calibrated(repeated(90.0), repeated(60.0));
         assert_eq!(dropped.verdict, Some(crate::verdict::Verdict::Worse));
-        // The read model keeps no cause, and the summary carries the warnings.
+        // These runs carry no cause, and the summary carries the warnings.
         assert!(dropped.warnings[0].contains("carry no cause"));
         assert!(dropped.warnings.iter().any(|warning| warning
             .starts_with("t0 fell 30.0 points, beyond the 5-point margin on its own")));
@@ -911,6 +912,46 @@ pub(super) mod tests {
         assert_eq!(
             calibrated(before.clone(), latest),
             calibrated(before, reversed)
+        );
+    }
+
+    #[test]
+    fn the_overview_holds_its_verdict_for_lost_runs() {
+        let summaries = [rc("p", 1, "1.9.2"), rc("l", 3, "1.9.3")].concat();
+        let calibrated = |previous: Vec<TrendRun>, latest: Vec<TrendRun>| {
+            let overview = overview(&summaries, &runs(vec![("p", previous), ("l", latest)]));
+            let summary = latest_step(&overview).compared[0]
+                .calibrated
+                .clone()
+                .unwrap();
+            (summary.verdict, summary.qualifier)
+        };
+        let repeated = |score: f64| {
+            (0..4)
+                .flat_map(|test| {
+                    (0..10).map(move |i| scored(&format!("t{test}"), score + i as f64))
+                })
+                .collect::<Vec<_>>()
+        };
+        // 3 of the latest 40 runs lost to the provider: over 5%.
+        let latest = |cause: Option<&str>| {
+            let mut latest = repeated(90.0);
+            for run in latest.iter_mut().step_by(10).take(3) {
+                run.counted = false;
+                run.score = None;
+                run.cause = cause.map(str::to_owned);
+            }
+            latest
+        };
+        use crate::verdict::{Qualifier, Verdict};
+        assert_eq!(
+            calibrated(repeated(60.0), latest(Some("provider_infrastructure"))),
+            (Some(Verdict::CannotTell), Some(Qualifier::LostRuns))
+        );
+        // A projection written before causes is never held for lost runs.
+        assert_eq!(
+            calibrated(repeated(60.0), latest(None)).0,
+            Some(Verdict::Better)
         );
     }
 
