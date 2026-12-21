@@ -1552,10 +1552,11 @@ counted runs only, so the lost-runs guard never fires in it, and a verdict held
 for lost runs is outside the calibration. Drawing both arms with replacement
 from one arm of the pair below, the four arms in turn (SplitMix64 seed 5 for
 the draws, each comparison seeded with its index), 3,000 comparisons each at
-the default rule, a version against itself gave one in 3.6%, 3.7% and 3.5%
-of them at 5, 9 and 11 runs per test (better or worse alone, 2.8%, 2.9% and
-3.1%); with every compared test in Holm's count, as before tests whose runs
-all score the same left it, 3.5%, 3.7% and 3.5%.
+the default rule, a version against itself gave one in 3.6%, 3.7% and 3.4%
+of them at 5, 9 and 11 runs per test (better or worse alone, 2.8%, 3.0% and
+2.9%; held by the completion guard, 0.0% at each size); with every compared
+test in Holm's count, as before tests whose runs all score the same left it,
+3.5%, 3.7% and 3.5% (measured before the completion guard).
 
 A/B: dispatch the suite once with each stack (for example
 `1.8.44.yaml` and `1.8.50.yaml`), pass the YAML as `stack`:
