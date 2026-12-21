@@ -79,23 +79,34 @@
 //! or cheaper, or quality non-inferior and cost cheaper; no difference =
 //! quality non-inferior and cost equivalent or below the bound; anything else
 //! cannot tell. An inferior test turns better or no difference into cannot
-//! tell. Cannot tell is qualified `test_inferior` when a test is inferior,
-//! else `quality_fell` when quality fell, else `trade_off` when quality
-//! improved and cost is more expensive.
+//! tell. Cannot tell is qualified `lost_runs` when lost runs hold the verdict
+//! (Guards), else `test_inferior` when a test is inferior, else
+//! `quality_fell` when quality fell, else `trade_off` when quality improved
+//! and cost is more expensive.
+//!
+//! Guards. Over the runs, counted or not, of each (`scenario_id`,
+//! `behavior_sha256`) both arms ran, a side's lost share is its runs not
+//! counted over all of them. Above 0.05 (+1e-12) on either side, better, no
+//! difference and worse turn cannot tell, qualified `lost_runs`, with a
+//! warning that counts each side's lost runs. A verdict that already cannot
+//! tell is left as it is.
 //!
 //! Calibration and order. A version against itself reads better, worse or a
 //! qualifier at most about 2α = 5% of the time: quality moves either way at
 //! α / 2 (inferior needs a fall beyond the margin too), cost either way at
-//! α / 2, and a test is inferior at α over all of them together. The table is
-//! monotone, worst first: quality inferior, fell, inconclusive, non-inferior,
-//! improved; cost more expensive, inconclusive, equivalent, below the bound,
-//! cheaper; verdict worse, cannot tell, no difference, better. Raising a B
+//! α / 2, and a test is inferior at α over all of them together. A verdict
+//! held for lost runs is not a false signal of the subject: it reads runs
+//! lost to other causes, not what the subject did. The table is monotone,
+//! worst first: quality inferior, fell, inconclusive, non-inferior, improved;
+//! cost more expensive, inconclusive, equivalent, below the bound, cheaper;
+//! verdict worse, cannot tell, no difference, better. Raising a B
 //! score or lowering a B cost moves each of its side's statistics against
 //! the observed one the same way in every round, so no p, state or verdict
 //! gets worse (cheaper implies below the bound: B divided by 1 + equivalence
 //! is B lowered), but for Holm's K: a raise that leaves every run of a test
 //! at one score takes that test out of the K, which can bring another test's
-//! adjusted `p_inferior` under α.
+//! adjusted `p_inferior` under α. The lost-runs guard reads neither score
+//! nor cost and turns every verdict into cannot tell, so it keeps the order.
 //!
 //! Repetitions. When the runs cannot tell, the runs per arm N that would
 //! settle what is undecided, the runs already made kept: quality when it is
@@ -114,9 +125,9 @@
 //! uncertain as the runs measured it (normal); f is the fewest runs per arm
 //! whose smallest p, 1 / Π C(2n, n) over the tests whose pool is not
 //! constant, is below the test's level. `needed` is the largest N, "more
-//! than 30" when one has none. No number while a test is inferior, when
-//! quality improved and the cost is or may be more expensive, or without a
-//! cost.
+//! than 30" when one has none. No number while lost runs hold the verdict,
+//! while a test is inferior, when quality improved and the cost is or may
+//! be more expensive, or without a cost.
 mod criteria;
 
 use std::collections::btree_map::Entry;
@@ -134,6 +145,7 @@ use crate::report::RunCause;
 /// Above it the repetitions needed read "more than".
 pub const REPETITIONS_CAP: usize = 30;
 const TIE: f64 = 1e-12;
+const MAX_LOST_SHARE: f64 = 0.05;
 /// One-sided normal quantiles of the default α = 0.025, of α / 2, and of a
 /// predicted 80%.
 const Z_ALPHA: f64 = 1.959_964;
@@ -458,6 +470,8 @@ pub enum Verdict {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Qualifier {
+    /// More than 5% of an arm's runs of the shared tests were not counted (provider, stack, evaluator, runner, operator): lost runs may not be random.
+    LostRuns,
     /// A test fell beyond the margin on its own, whatever the mean says.
     TestInferior,
     /// Quality fell, by an amount the runs cannot bound.
@@ -801,6 +815,34 @@ fn cells_of(runs: &[Run]) -> BTreeMap<Key, Vec<&Run>> {
     cells
 }
 
+/// Each side's (runs not counted, all runs) over the tests both arms have
+/// runs of, counted or not.
+fn lost(a: &[Run], b: &[Run]) -> Sides<(usize, usize)> {
+    let by_test = |runs: &[Run]| {
+        let mut tally = BTreeMap::<Key, (usize, usize)>::new();
+        for run in runs {
+            let entry = tally
+                .entry((run.scenario.clone(), run.behavior.clone()))
+                .or_default();
+            entry.0 += usize::from(!run.counted);
+            entry.1 += 1;
+        }
+        tally
+    };
+    let (by_a, by_b) = (by_test(a), by_test(b));
+    let mut sides = Sides {
+        a: (0, 0),
+        b: (0, 0),
+    };
+    for (key, (lost_a, all_a)) in &by_a {
+        if let Some((lost_b, all_b)) = by_b.get(key) {
+            sides.a = (sides.a.0 + lost_a, sides.a.1 + all_a);
+            sides.b = (sides.b.0 + lost_b, sides.b.1 + all_b);
+        }
+    }
+    sides
+}
+
 /// The tests both sides have a value of `of` for.
 fn values<'a>(
     shared: &'a [Key],
@@ -939,8 +981,24 @@ pub fn compare(a: &[Run], b: &[Run], rule: &Rule) -> Comparison {
     let states = quality
         .as_ref()
         .map(|quality| (quality.state, cost.as_ref().map(|cost| cost.state)));
-    let verdict = states.map(|states| verdict_of(states.0, states.1, blocked));
+    let decided = states.map(|states| verdict_of(states.0, states.1, blocked));
+    let share = |(lost, all): (usize, usize)| {
+        if all == 0 {
+            0.0
+        } else {
+            lost as f64 / all as f64
+        }
+    };
+    let l = lost(a, b);
+    let too_many_lost = share(l.a).max(share(l.b)) > MAX_LOST_SHARE + TIE
+        && decided.is_some_and(|v| v != Verdict::CannotTell);
+    let verdict = if too_many_lost {
+        Some(Verdict::CannotTell)
+    } else {
+        decided
+    };
     let qualifier = match (verdict, states) {
+        _ if too_many_lost => Some(Qualifier::LostRuns),
         (Some(Verdict::CannotTell), _) if blocked => Some(Qualifier::TestInferior),
         (Some(Verdict::CannotTell), Some((QualityState::Fell, _))) => Some(Qualifier::QualityFell),
         (
@@ -949,13 +1007,20 @@ pub fn compare(a: &[Run], b: &[Run], rule: &Rule) -> Comparison {
         ) => Some(Qualifier::TradeOff),
         _ => None,
     };
+    let held = if too_many_lost {
+        Some("Runs were lost to causes other than the subject: rerun them before adding more.")
+    } else if blocked {
+        Some("A test fell beyond the margin on its own: more runs do not lift a clear fall.")
+    } else {
+        None
+    };
     let repetitions = repetitions(
         &scores,
         &costs,
         quality.as_ref(),
         cost.as_ref(),
         verdict,
-        blocked,
+        held,
         rule,
     );
     let figures = figures(&shared, &cells_a, &cells_b);
@@ -993,6 +1058,15 @@ pub fn compare(a: &[Run], b: &[Run], rule: &Rule) -> Comparison {
         ));
     }
     warnings.extend(configuration_warnings(a, b));
+    if let (true, Some(decided)) = (too_many_lost, decided) {
+        let ((la, ta), (lb, tb)) = (l.a, l.b);
+        warnings.push(format!(
+            "Runs lost to causes other than the subject: A {la} of {ta}, B {lb} of {tb} runs of \
+             the tests both arms ran; more than 5% on a side, and runs the subject did not lose \
+             may not be lost at random: the verdict cannot read {}.",
+            decided.label()
+        ));
+    }
     warnings.extend(tests.iter().filter(|test| test.warning).map(|test| {
         format!(
             "{} fell {:.1} points, beyond the {}-point margin on its own ({} Holm-adjusted over \
@@ -1290,7 +1364,7 @@ fn repetitions(
     quality: Option<&Quality>,
     cost: Option<&Cost>,
     verdict: Option<Verdict>,
-    blocked: bool,
+    held: Option<&str>,
     rule: &Rule,
 ) -> Repetitions {
     let have = |pick: fn(&Cell) -> usize| scores.iter().map(pick).min().unwrap_or(0);
@@ -1322,8 +1396,8 @@ fn repetitions(
     let mut note = |text: &str| {
         repetitions.note = Some(text.to_owned());
     };
-    if blocked {
-        note("A test fell beyond the margin on its own: more runs do not lift a clear fall.");
+    if let Some(text) = held {
+        note(text);
         return repetitions;
     }
     let n0 = have.a.min(have.b);
@@ -1737,6 +1811,9 @@ pub fn text(comparison: &Comparison, label_a: &str, label_b: &str) -> String {
             "Verdict, {label_b} against {label_a}: {}{}",
             verdict.label(),
             match comparison.qualifier {
+                Some(Qualifier::LostRuns) => {
+                    " (more than 5% of an arm's runs lost to causes other than the subject)"
+                }
                 Some(Qualifier::TestInferior) => " (a test fell beyond the margin on its own)",
                 Some(Qualifier::QualityFell) =>
                     " (quality fell, by an amount the runs cannot bound)",
@@ -1909,6 +1986,71 @@ mod tests {
             cost_usd: Some(cost),
             ..Run::default()
         }
+    }
+
+    /// 4 tests × 10 runs, scores base..base+9, cost 1.0, all completed.
+    fn arm(side: &str, base: f64) -> Vec<Run> {
+        (0..4)
+            .flat_map(|t| (0..10).map(move |i| (t, i)))
+            .map(|(t, i)| {
+                run(
+                    &format!("{side}{t}{i:02}"),
+                    &format!("t{t}"),
+                    base + i as f64,
+                    1.0,
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn runs_lost_to_causes_other_than_the_subject_hold_a_decided_verdict() {
+        let lose = |runs: &mut [Run]| {
+            for run in runs {
+                run.counted = false;
+                run.cause = Some("provider_infrastructure".into());
+            }
+        };
+        let (a, mut b) = (arm("a", 60.0), arm("b", 90.0));
+        assert_eq!(
+            compare(&a, &b, &Rule::default()).verdict,
+            Some(Verdict::Better)
+        );
+        lose(&mut b[..2]); // 2 of 40 is 5%, not more
+        let kept = compare(&a, &b, &Rule::default());
+        assert_eq!(
+            (kept.verdict, kept.qualifier),
+            (Some(Verdict::Better), None)
+        );
+        let mut only_b = b.clone(); // lost runs of a test only B ran do not count
+        only_b.extend((0..5).map(|i| run(&format!("b9{i}"), "t9", 0.0, 1.0)));
+        lose(&mut only_b[40..]);
+        assert_eq!(
+            compare(&a, &only_b, &Rule::default()).verdict,
+            Some(Verdict::Better)
+        );
+        lose(&mut b[2..3]); // 3 of 40
+        let held = compare(&a, &b, &Rule::default());
+        assert_eq!(
+            (held.verdict, held.qualifier),
+            (Some(Verdict::CannotTell), Some(Qualifier::LostRuns))
+        );
+        assert!(held.warnings.iter().any(|w| w == "Runs lost to causes other than the subject: A 0 of 40, B 3 of 40 runs of the tests both arms ran; more than 5% on a side, and runs the subject did not lose may not be lost at random: the verdict cannot read better."));
+        assert_eq!(
+            (held.repetitions.needed, held.repetitions.note.as_deref()),
+            (
+                None,
+                Some("Runs were lost to causes other than the subject: rerun them before adding more.")
+            )
+        );
+        assert!(text(&held, "A", "B").starts_with(
+            "Verdict, B against A: cannot tell (more than 5% of an arm's runs lost to causes other than the subject)"
+        ));
+        let reversed = compare(&b, &a, &Rule::default()); // worse is held too
+        assert_eq!(
+            (reversed.verdict, reversed.qualifier),
+            (Some(Verdict::CannotTell), Some(Qualifier::LostRuns))
+        );
     }
 
     // Worst first, as the header orders them.
@@ -2222,7 +2364,7 @@ mod tests {
     }
 
     /// Three tests, each with these scores and a cost a hair apart per run.
-    fn arm(prefix: &str, scores: [f64; 5], cost: f64) -> Vec<Run> {
+    fn three_tests(prefix: &str, scores: [f64; 5], cost: f64) -> Vec<Run> {
         (0..3)
             .flat_map(|test| {
                 scores.iter().enumerate().map(move |(i, score)| Run {
@@ -2242,52 +2384,68 @@ mod tests {
 
     #[test]
     fn clear_changes_read_as_better_no_difference_and_worse() {
-        let base = arm("a", [90.0, 91.0, 92.0, 90.0, 91.0], 1.0);
+        let base = three_tests("a", [90.0, 91.0, 92.0, 90.0, 91.0], 1.0);
         let rule = Rule::default();
         let verdict = |b: Vec<Run>| compare(&base, &b, &rule).verdict;
         assert_eq!(
-            verdict(arm("b", [90.0, 91.0, 92.0, 90.0, 91.0], 0.5)),
+            verdict(three_tests("b", [90.0, 91.0, 92.0, 90.0, 91.0], 0.5)),
             Some(Verdict::Better)
         );
         assert_eq!(
-            verdict(arm("b", [91.0, 90.0, 92.0, 91.0, 90.0], 1.0)),
+            verdict(three_tests("b", [91.0, 90.0, 92.0, 91.0, 90.0], 1.0)),
             Some(Verdict::NoDifference)
         );
         assert_eq!(
-            verdict(arm("b", [91.0, 90.0, 92.0, 91.0, 90.0], 2.0)),
+            verdict(three_tests("b", [91.0, 90.0, 92.0, 91.0, 90.0], 2.0)),
             Some(Verdict::Worse)
         );
         assert_eq!(
-            verdict(arm("b", [60.0, 61.0, 62.0, 60.0, 61.0], 0.5)),
+            verdict(three_tests("b", [60.0, 61.0, 62.0, 60.0, 61.0], 0.5)),
             Some(Verdict::Worse)
         );
         // Clearly higher quality at the same cost is better.
-        let higher = compare(&base, &arm("b", [96.0, 97.0, 98.0, 96.0, 97.0], 1.0), &rule);
+        let higher = compare(
+            &base,
+            &three_tests("b", [96.0, 97.0, 98.0, 96.0, 97.0], 1.0),
+            &rule,
+        );
         assert_eq!(
             (higher.quality.as_ref().unwrap().state, higher.verdict),
             (QualityState::Improved, Some(Verdict::Better))
         );
         // Five points down, every run: it fell, by about the margin itself,
         // which more runs cannot settle.
-        let fell = compare(&base, &arm("b", [85.0, 86.0, 87.0, 85.0, 86.0], 0.5), &rule);
+        let fell = compare(
+            &base,
+            &three_tests("b", [85.0, 86.0, 87.0, 85.0, 86.0], 0.5),
+            &rule,
+        );
         assert_eq!(fell.verdict, Some(Verdict::CannotTell));
         assert_eq!(fell.qualifier, Some(Qualifier::QualityFell));
         assert_eq!(fell.repetitions.more_than, Some(REPETITIONS_CAP));
         assert_eq!(fell.repetitions.settles, ["quality"]);
         // Fallen, or undecided, and more expensive is worse.
-        let fell = compare(&base, &arm("b", [85.0, 86.0, 87.0, 85.0, 86.0], 2.0), &rule);
+        let fell = compare(
+            &base,
+            &three_tests("b", [85.0, 86.0, 87.0, 85.0, 86.0], 2.0),
+            &rule,
+        );
         assert_eq!(fell.quality.unwrap().state, QualityState::Fell);
         assert_eq!((fell.verdict, fell.qualifier), (Some(Verdict::Worse), None));
         let noisy = [70.0, 100.0, 80.0, 95.0, 85.0];
-        let unsure = compare(&base, &arm("b", noisy, 1.0), &rule);
+        let unsure = compare(&base, &three_tests("b", noisy, 1.0), &rule);
         assert_eq!(unsure.verdict, Some(Verdict::CannotTell));
         assert!(unsure.repetitions.missing.is_some() || unsure.repetitions.more_than.is_some());
         assert_eq!(
-            compare(&base, &arm("b", noisy, 2.0), &rule).verdict,
+            compare(&base, &three_tests("b", noisy, 2.0), &rule).verdict,
             Some(Verdict::Worse)
         );
         // Clearly higher quality for a higher cost is a trade-off, not worse.
-        let dearer = compare(&base, &arm("b", [96.0, 97.0, 98.0, 96.0, 97.0], 2.0), &rule);
+        let dearer = compare(
+            &base,
+            &three_tests("b", [96.0, 97.0, 98.0, 96.0, 97.0], 2.0),
+            &rule,
+        );
         assert_eq!(
             dearer.quality.as_ref().unwrap().state,
             QualityState::Improved
@@ -2412,9 +2570,13 @@ mod tests {
 
     #[test]
     fn a_fall_within_the_margin_says_it_fell_and_by_how_much() {
-        let base = arm("a", [90.0, 91.0, 92.0, 90.0, 91.0], 1.0);
+        let base = three_tests("a", [90.0, 91.0, 92.0, 90.0, 91.0], 1.0);
         let rule = Rule::default();
-        let lower = compare(&base, &arm("b", [88.0, 89.0, 90.0, 88.0, 89.0], 1.0), &rule);
+        let lower = compare(
+            &base,
+            &three_tests("b", [88.0, 89.0, 90.0, 88.0, 89.0], 1.0),
+            &rule,
+        );
         let quality = lower.quality.as_ref().unwrap();
         // The state and the verdict stay non-inferior and no difference.
         assert_eq!(quality.state, QualityState::NonInferior);
@@ -2425,7 +2587,11 @@ mod tests {
             "Quality -2.0 points: it fell (p < 0.001), within the 5-point margin (p < 0.001)."
         );
         // No fall shown: the margin alone.
-        let level = compare(&base, &arm("b", [91.0, 90.0, 92.0, 91.0, 90.0], 1.0), &rule);
+        let level = compare(
+            &base,
+            &three_tests("b", [91.0, 90.0, 92.0, 91.0, 90.0], 1.0),
+            &rule,
+        );
         assert_eq!(
             level.reasons[0],
             "Quality +0.0 points: within the 5-point margin (p < 0.001)."
@@ -2438,8 +2604,8 @@ mod tests {
             permutations: 500,
             ..Rule::default()
         };
-        let a = arm("a", [90.0, 91.0, 92.0, 90.0, 91.0], 1.0);
-        let b = arm("b", [88.0, 89.0, 90.0, 88.0, 89.0], 1.0);
+        let a = three_tests("a", [90.0, 91.0, 92.0, 90.0, 91.0], 1.0);
+        let b = three_tests("b", [88.0, 89.0, 90.0, 88.0, 89.0], 1.0);
         let base = compare(&a, &b, &rule);
         for score in [-1.0, 100.5, 1e13, 1e20, f64::INFINITY, f64::NAN] {
             let mut odd = b.clone();
@@ -2472,8 +2638,8 @@ mod tests {
 
     #[test]
     fn a_run_in_both_arms_is_counted_and_named() {
-        let a = arm("a", [90.0, 91.0, 92.0, 90.0, 91.0], 1.0);
-        let b = arm("b", [90.0, 91.0, 92.0, 90.0, 91.0], 1.0);
+        let a = three_tests("a", [90.0, 91.0, 92.0, 90.0, 91.0], 1.0);
+        let b = three_tests("b", [90.0, 91.0, 92.0, 90.0, 91.0], 1.0);
         assert_eq!(shared_runs(&a, &b), None);
         assert_eq!(
             shared_runs(&a, &a).as_deref(),
@@ -2877,8 +3043,8 @@ mod tests {
         // Beyond the margin, the runs that would show it inferior.
         let a = [85.0, 95.0, 90.0, 82.0, 98.0];
         let below = compare(
-            &arm("a", a, 1.0),
-            &arm("b", [87.0, 77.0, 90.0, 82.0, 74.0], 1.0),
+            &three_tests("a", a, 1.0),
+            &three_tests("b", [87.0, 77.0, 90.0, 82.0, 74.0], 1.0),
             &Rule::default(),
         );
         let quality = below.quality.as_ref().unwrap();

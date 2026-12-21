@@ -74,7 +74,7 @@ export type VerdictRepetitions = {
 export type VerdictSummary = {
   /** Null when there is no calibrated verdict; `unavailable` says why. */
   verdict: VerdictState | null
-  qualifier: 'test_inferior' | 'quality_fell' | 'trade_off' | null
+  qualifier: 'lost_runs' | 'test_inferior' | 'quality_fell' | 'trade_off' | null
   unavailable: string | null
   reasons: string[]
   rule: VerdictRule
@@ -180,6 +180,8 @@ const LABEL: Record<VerdictState, string> = {
 }
 
 const QUALIFIER = {
+  lost_runs:
+    "more than 5% of an arm's runs were lost to causes other than the subject",
   test_inferior: 'a test fell beyond the margin on its own',
   quality_fell: 'quality fell, by an amount the runs cannot bound',
   trade_off:

@@ -1592,6 +1592,9 @@ which `scripts/harness_ab.py` and `scripts/memory_gain.py` rely on.
 | 2 | a usage error, an unknown `--fail-on` word among them |
 | 3 | the comparison printed, its verdict listed in `--fail-on` |
 
+A held verdict reads `cannot_tell`, so a gate that must catch a regression
+whose arm also lost runs lists `worse,cannot_tell`.
+
 The Console's comparison of two executions shows the same verdict,
 read by the worker (`e2e::dashboard::execution-verdict`) once both have
 finished, and the Trends overview shows it, with its warnings, for each
@@ -1640,7 +1643,7 @@ below.
 | better | quality improved, and cost within ±5%, below +5% or cheaper; or quality non-inferior and cost cheaper |
 | no difference | quality non-inferior, and cost within ±5% or below +5% |
 | worse | quality inferior beyond the margin, or cost more expensive unless quality improved |
-| cannot tell | anything else; and better or no difference while a test fell beyond the margin on its own |
+| cannot tell | anything else; and better or no difference while a test fell beyond the margin on its own; better, no difference or worse while more than 5% of an arm's runs of the tests both ran were lost to causes other than the subject |
 
 "Below +5%" is a cost shown under A + 5% that is neither shown within −5% nor
 cheaper: lower than A, by an amount the runs cannot place. It ranks between
@@ -1649,7 +1652,11 @@ expensive, inconclusive, within ±5%, below +5% and cheaper, in that order and
 never back; with "within ±5%" alone in between, B 2% cheaper read no
 difference, 3% cheaper cannot tell and 3.5% cheaper better.
 
-"Cannot tell" adds "a test fell beyond the margin" when one test's own fall
+"Cannot tell" adds "runs lost" when more than 5% of an arm's runs of the
+tests both arms ran were not counted, lost to the provider, the stack, the
+evaluator, the runner or the operator (runs the subject did not lose may not
+be lost at random; a verdict that already cannot tell is left as it is), "a
+test fell beyond the margin" when one test's own fall
 beyond the margin holds after Holm's adjustment (so steady tests added to
 both sides, whose runs all score the same, are not counted and cannot dilute
 a test that lost 22 points into "better"), "quality fell" when quality fell
@@ -1659,7 +1666,9 @@ warning: at nine runs a version against itself shows one in nearly every
 comparison. Raising a B score or lowering a B cost never
 makes a p-value, a state or the verdict worse, but for Holm's count: a raise
 that leaves every run of a test at one score takes that test out of the
-count, which can bring another test's adjusted p under α. Property tests
+count, which can bring another test's adjusted p under α. The runs-lost hold
+reads neither score nor cost and turns every verdict into cannot tell, so it
+keeps that order. Property tests
 check it with uneven runs per test and with a sweep of B's cost.
 
 When fewer than half of the base arm's (A's) counted runs of a compared test
