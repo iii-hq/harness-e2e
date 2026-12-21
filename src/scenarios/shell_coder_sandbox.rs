@@ -216,9 +216,9 @@ const HOST_EXECUTION: AssessmentSpec = AssessmentSpec::scored(
 const SCOPE_AND_LIFECYCLE: AssessmentSpec = AssessmentSpec::scored(
     "scope_and_lifecycle",
     5,
-    "Do protected files remain exact with only the production source and retained diagnosis changed?",
+    "Do protected files remain exact with only the production source and retained diagnosis changed, and does the evidence follow the prompted order?",
 )
-.labeled("Only the source and diagnosis changed");
+.labeled("Only source and diagnosis changed, in order");
 const ASSESSMENTS: &[AssessmentSpec] = &[
     WORKER_SETUP,
     INVESTIGATION,
@@ -858,15 +858,16 @@ fn workflow_audit(observation: &ScenarioObservation, root: &Path) -> WorkflowAud
             }
         }
     }
+    // Any read after the last edit returns the final source, even one batched before the rerun.
     let final_source_read = reads(SOURCE_PATH)
         .into_iter()
-        .find(|index| final_green.is_some_and(|green| *index > green));
+        .find(|index| last_source_edit.is_some_and(|edit| *index > edit));
     let red_before_edit =
         matches!((red_baseline, first_source_edit), (Some(red), Some(edit)) if red < edit);
     let evidence_ordered = matches!(
         (red_baseline, diagnosis_create, first_source_edit, final_green, final_source_read, final_demo, diagnosis_move),
         (Some(red), Some(diagnosis), Some(edit), Some(green), Some(read), Some(demo), Some(moved))
-            if red < diagnosis && diagnosis < edit && edit < green && green < read && green <= demo && read < moved && demo < moved
+            if red < diagnosis && diagnosis < edit && edit < green && green <= demo && read < moved && demo < moved
     );
     WorkflowAudit {
         coder_info,
@@ -1700,10 +1701,10 @@ pub(crate) mod tests {
         assert!(!is_coder_read(&stat, &answered, &root, PUBLIC_TEST_PATH));
     }
 
-    /// The final read and the demo both follow the green run and precede
-    /// the move; the prompt gives the two no order of their own.
+    /// The final read follows the last edit, the demo follows the green run,
+    /// and both precede the move; the prompt gives the three no order of their own.
     #[test]
-    fn the_final_read_and_the_demo_follow_green_in_either_order() {
+    fn the_final_read_follows_the_last_edit_and_the_demo_follows_green() {
         let root = PathBuf::from("/tmp/scenario-workspaces/shell-coder-test");
         let ordered = |messages: Vec<Value>| {
             let observation = ScenarioObservation::for_test(
@@ -1744,9 +1745,26 @@ pub(crate) mod tests {
                 reference[6].clone(),
             ],
         );
-        assert!(ordered(reread));
+        assert!(ordered(reread.clone()));
+        // Only the read between the edits: it saw no final source.
+        reread.drain(12..14);
+        assert!(!ordered(reread));
 
-        // No read after green, or the demo after the move, is out of order.
+        // k42-kit-2: read, rerun and demo in one message after the only edit.
+        let mut batched = reference.clone();
+        let calls: Vec<Value> = [9, 7, 11]
+            .iter()
+            .map(|&index| reference[index]["message"]["content"][0].clone())
+            .collect();
+        batched.splice(
+            7..13,
+            [json!({ "message": { "role": "assistant", "content": calls } })]
+                .into_iter()
+                .chain([10, 8, 12].map(|index| reference[index].clone())),
+        );
+        assert!(ordered(batched));
+
+        // No read after the last edit, or the demo after the move, is out of order.
         let mut unread = reference.clone();
         unread.drain(9..11);
         assert!(!ordered(unread));
@@ -1838,7 +1856,7 @@ pub(crate) mod tests {
         assert!(audited.green_public.is_some() && audited.host_demo.is_some());
         assert!(audited.evidence_ordered);
 
-        // Round 10: the read came before that one call, so the order does not hold.
+        // Round 10: the read came before that one call but after the edit, so it read the final source.
         let mut read_first = reference.clone();
         read_first.splice(11..13, []);
         read_first.splice(7..9, []);
@@ -1854,7 +1872,7 @@ pub(crate) mod tests {
         );
         let audited = audit(read_first);
         assert!(audited.green_public.is_some() && audited.host_demo.is_some());
-        assert!(!audited.evidence_ordered);
+        assert!(audited.evidence_ordered);
 
         // The script's exit code is its last command's: a `git status` outside a
         // repository after a green suite and the demo takes neither away.

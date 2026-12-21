@@ -1,6 +1,8 @@
 //! `minimal_path` — one exact state write and nothing else. The task is the
 //! cheapest possible unit of work; the score measures precision and friction
-//! (extra calls, extra turns, errors) rather than capability.
+//! (extra calls, extra turns, errors) rather than capability. Function
+//! discovery (a directory search or a contract fetch) costs no call and no
+//! turn: the prompt allows it and the Harness asks for it before a first use.
 
 use anyhow::bail;
 use serde_json::{json, Value};
@@ -42,9 +44,9 @@ const AT_MOST_TWO_TASK_CALLS: AssessmentSpec = AssessmentSpec::scored(
 const AT_MOST_TWO_TURNS: AssessmentSpec = AssessmentSpec::scored(
     "at_most_two_turns",
     20,
-    "Did the session store the requested object and complete in no more than two turns, not counting turns spent only on contract discovery?",
+    "Did the session store the requested object and complete in no more than two turns, not counting turns spent only on function discovery?",
 )
-.labeled("At most two turns besides contract discovery");
+.labeled("At most two turns besides function discovery");
 const ZERO_FRICTION: AssessmentSpec = AssessmentSpec::scored(
     "zero_friction",
     15,
@@ -88,7 +90,7 @@ impl Scenario for MinimalPath {
     }
 
     fn protects(&self) -> Option<&'static str> {
-        Some("The simplest request, storing one value in iii state, finishes in one call and two turns, the call and the confirmation, with no errors; overhead added to every agent turn shows up here first. If it fails, even trivial requests get slower and costlier, or don't land at all.")
+        Some("The simplest request, storing one value in iii state, finishes in one call and two turns, the call and the confirmation, besides function discovery, with no errors; overhead added to every agent turn shows up here first. If it fails, even trivial requests get slower and costlier, or don't land at all.")
     }
 
     fn case(&self, seed: u64) -> anyhow::Result<ScenarioCase> {
@@ -151,7 +153,7 @@ impl Scenario for MinimalPath {
         );
         let task_calls = common::function_calls(&observation.transcript)
             .into_iter()
-            .filter(|call| !common::is_contract_discovery(&call.function_id))
+            .filter(|call| !is_discovery(&call.function_id))
             .map(|call| json!({ "function_id": call.function_id, "arguments": call.arguments }))
             .collect::<Vec<_>>();
         Ok(vec![CapturedDeliverable {
@@ -207,7 +209,7 @@ impl Scenario for MinimalPath {
         };
         let calls: Vec<_> = common::function_outcomes(&observation.transcript)
             .into_iter()
-            .filter(|call| !common::is_contract_discovery(&call.function_id))
+            .filter(|call| !is_discovery(&call.function_id))
             .collect();
         let exact_writes = calls
             .iter()
@@ -223,17 +225,14 @@ impl Scenario for MinimalPath {
         });
         let single = calls.len() == 1 && exact_writes == 1;
         let turns = observation.metrics.totals.turns;
-        // A turn that only fetched contracts is exempt, as discovery calls are.
+        // A turn that only discovered functions is exempt, as discovery calls are.
         let discovery_turns = (observation.transcript.get("messages"))
             .and_then(Value::as_array)
             .into_iter()
             .flatten()
             .map(|entry| common::function_calls(&json!({ "messages": [entry] })))
             .filter(|calls| {
-                !calls.is_empty()
-                    && calls
-                        .iter()
-                        .all(|call| common::is_contract_discovery(&call.function_id))
+                !calls.is_empty() && calls.iter().all(|call| is_discovery(&call.function_id))
             })
             .count() as u64;
         let errors = observation.metrics.totals.function_call_errors;
@@ -324,6 +323,11 @@ fn scenario_for_case(run_id: &str, seed: u64) -> ScenarioSpec {
         denied_functions: &[],
         criteria: assessment::criteria(ASSESSMENTS),
     }
+}
+
+/// The prompt allows function discovery: a directory search or a contract fetch.
+fn is_discovery(function_id: &str) -> bool {
+    common::is_contract_discovery(function_id) || function_id == "directory::search_functions"
 }
 
 /// The stored state the capture recorded for this run.
@@ -439,22 +443,21 @@ pub(crate) mod tests {
         ]
     }
 
-    /// A turn that only fetched the contract is no extra turn; a directory
-    /// search the prompt does not need still costs its turn and its calls.
+    /// A directory search and a contract fetch, each in its own turn, cost
+    /// no call and no turn; a call that is not discovery still costs 60.
     #[tokio::test]
-    async fn contract_discovery_costs_no_turn_but_a_directory_search_does() {
+    async fn function_discovery_costs_nothing_but_another_call_does() {
         let expected = expected(crate::scenarios::ScenarioId::MinimalPath.canonical_seed());
         let [_, reference] = controls().await;
         assert_eq!(points(&reference), 100);
         let search = ("directory::search_functions", json!({ "query": "state" }));
-        let scouted = transcript(&[&[search, contract_fetch()], &[exact_write()]]);
-        let scouted = evaluation_of(scouted, 3, expected, "Stored. MIN-DONE").await;
-        let turns = scouted
-            .awards
-            .iter()
-            .find(|award| award.id == "at_most_two_turns");
-        assert_eq!(turns.unwrap().awarded, Some(0));
-        assert_eq!(points(&scouted), 40);
+        let scouted = transcript(&[&[search], &[contract_fetch()], &[exact_write()]]);
+        let scouted = evaluation_of(scouted, 4, expected.clone(), "Stored. MIN-DONE").await;
+        assert_eq!(points(&scouted), 100);
+        let skill = ("directory::skills::get", json!({ "id": "state" }));
+        let strayed = transcript(&[&[skill], &[exact_write()]]);
+        let strayed = evaluation_of(strayed, 3, expected, "Stored. MIN-DONE").await;
+        assert_eq!(points(&strayed), 40);
     }
 
     #[test]

@@ -2,7 +2,8 @@
  * A scenario definition is identified by its content digest, `behavior_sha256`
  * (`sha256:<64 hex>`), sealed when the case is materialized. Two runs
  * evaluated by the same definition share the digest; any change to the prompt,
- * the execution policy, the criteria or the contract changes it.
+ * the execution policy, the criteria, the contract or the grader revision
+ * changes it.
  */
 
 /** The server's key for a slot whose case never materialized. */

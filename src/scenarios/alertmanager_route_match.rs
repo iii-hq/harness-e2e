@@ -2,15 +2,16 @@
 //!
 //! The subject clones a pinned `prometheus/alertmanager` bundle and moves
 //! `dispatch.Route.Match` onto `route::match`. The runner scores that function
-//! by calling it on the iii stack with the frozen route trees and label sets
-//! from `TestRouteMatch` and `conf.good.yml`.
+//! by calling it on the iii stack with the route trees and label sets of
+//! `TestRouteMatch` and `conf.good.yml`, every name drawn fresh for the probe,
+//! and compares each answer with its own copy of Alertmanager's matching.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -53,12 +54,7 @@ const PROTECTED_PATHS: &[&str] = &["notify", "api", "config/testdata"];
 
 const PUBLIC_MANIFEST: &str =
     include_str!("../../tests/fixtures/alertmanager-route-match/manifest.json");
-// shortcut: hides the oracle from `strings` and `grep -a` on the runner binary only, replace when the oracle must resist a deliberate reader.
-const ORACLE_LEN: usize =
-    include_bytes!("../../tests/fixtures/alertmanager-route-match/oracle.json").len();
-static ORACLE_MASKED: [u8; ORACLE_LEN] = mask(*include_bytes!(
-    "../../tests/fixtures/alertmanager-route-match/oracle.json"
-));
+const CASES_JSON: &str = include_str!("../../tests/fixtures/alertmanager-route-match/cases.json");
 const BUNDLE_BYTES: &[u8] =
     include_bytes!("../../tests/fixtures/alertmanager-route-match/repository.bundle");
 
@@ -68,19 +64,19 @@ const REVISION_PINNED: AssessmentSpec = AssessmentSpec::scored(
     "Once route::match is registered and dispatch/ was changed or proven to call it, does the checkout use the supplied Alertmanager revision or a commit based on it?",
 )
 .labeled("Checkout is based on the supplied revision");
-// Points scale with the oracle cases that match; the gate needs all of them,
+// Points scale with the cases that match; the gate needs all of them,
 // because the refactor must not change how any alert is routed.
 const MATCH_EQUIVALENT: AssessmentSpec = AssessmentSpec::gate_in(
     "match_equivalent",
     70,
-    "Does route::match return the oracle's receivers, group-by labels and group-by-all flags for all 18 frozen alert cases, with points in proportion to the cases that match?",
+    "Does route::match return the receivers, group-by labels and group-by-all flags that Alertmanager's own matching gives for all 18 alert cases, sent under names drawn for the run, with points in proportion to the cases that match?",
     EvaluationDimension::Deliverable,
 )
-.labeled("route::match routes alerts like the oracle");
+.labeled("route::match routes alerts like Alertmanager");
 const DELEGATION_WIRED: AssessmentSpec = AssessmentSpec::gate(
     "delegation_wired",
     10,
-    "Does Alertmanager's TestRouteMatch pass using route::match, fail without the engine, and fail after receiving deliberately wrong route::match results in an isolated namespace?",
+    "Does Alertmanager's TestRouteMatch pass using route::match, fail without the engine, fail after receiving deliberately wrong route::match results in an isolated namespace, and pass there when only route::match is given the labels' real names?",
 )
 .labeled("Alertmanager's route test passes through iii");
 const SCOPE_EXACT: AssessmentSpec = AssessmentSpec::scored(
@@ -96,26 +92,47 @@ const ASSESSMENTS: &[AssessmentSpec] = &[
     SCOPE_EXACT,
 ];
 
+/// `cases.json`: the trees and label sets, every name a `{placeholder}`.
 #[derive(Debug, Deserialize)]
-struct Oracle {
-    trees: OracleTrees,
-    cases: Vec<OracleCase>,
+struct Cases {
+    trees: CaseTrees,
+    cases: Vec<Case>,
 }
 
 #[derive(Debug, Deserialize)]
-struct OracleTrees {
+struct CaseTrees {
     route_test: String,
     conf_good: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
-struct OracleCase {
+struct Case {
     id: String,
     tree: String,
     labels: BTreeMap<String, String>,
-    receivers: Vec<String>,
-    group_by: Vec<Vec<String>>,
-    group_by_all: Vec<bool>,
+}
+
+/// The part of Alertmanager's `config.Route` the case trees use.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RouteNode {
+    #[serde(default)]
+    receiver: String,
+    group_by: Option<Vec<String>>,
+    #[serde(default, rename = "match")]
+    match_eq: BTreeMap<String, String>,
+    #[serde(default)]
+    match_re: BTreeMap<String, String>,
+    #[serde(default, rename = "continue")]
+    continues: bool,
+    #[serde(default)]
+    routes: Vec<RouteNode>,
+    #[serde(default, rename = "group_wait")]
+    _group_wait: Option<serde::de::IgnoredAny>,
+    #[serde(default, rename = "group_interval")]
+    _group_interval: Option<serde::de::IgnoredAny>,
+    #[serde(default, rename = "repeat_interval")]
+    _repeat_interval: Option<serde::de::IgnoredAny>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -181,7 +198,7 @@ impl Scenario for AlertmanagerRouteMatch {
     }
 
     fn summary(&self) -> Option<&'static str> {
-        Some("Clone Alertmanager at a pinned commit, implement route matching as the iii function route::match, and make Alertmanager's Go code call it. The runner calls route::match on 18 frozen alert cases and runs Alertmanager's own TestRouteMatch with the engine up (must pass) and down (must fail).")
+        Some("Clone Alertmanager at a pinned commit, implement route matching as the iii function route::match, and make Alertmanager's Go code call it. The runner calls route::match on 18 alert cases under names drawn for the run, compares with Alertmanager's own matching, and runs Alertmanager's own TestRouteMatch four times: with the engine up (must pass), down (must fail), against a wrong route::match (must fail), and with the labels renamed for Go alone (must pass).")
     }
 
     fn protects(&self) -> Option<&'static str> {
@@ -205,7 +222,7 @@ impl Scenario for AlertmanagerRouteMatch {
     }
 
     fn case(&self, _seed: u64) -> Result<ScenarioCase> {
-        let oracle = oracle()?;
+        let cases = cases()?;
         ScenarioCase::new(
             ID,
             CANONICAL_SEED,
@@ -217,8 +234,8 @@ impl Scenario for AlertmanagerRouteMatch {
                 "fixture_tree": PINNED_TREE,
                 "bundle_sha256": sha256_bytes(BUNDLE_BYTES),
                 "bundle_size_bytes": BUNDLE_BYTES.len() as u64,
-                "oracle_sha256": sha256_bytes(oracle_json().as_bytes()),
-                "oracle_cases": oracle.cases.len(),
+                "cases_sha256": sha256_bytes(CASES_JSON.as_bytes()),
+                "cases": cases.cases.len(),
                 "function_id": FUNCTION_ID,
             }),
             vec![
@@ -250,23 +267,29 @@ schema and the Go method signatures.
 
 `{function}` must accept JSON `{{"route": "<yaml>", "labels": {{"<name>": "<value>"}}}}`
 and return JSON `{{"receivers": ["<name>"], "group_by": [["<label>"]], "group_by_all": [false]}}`
-in match order, including every route that `continue` keeps.
+in match order, including every route that `continue` keeps. Two routes of a tree can share all
+three, so it may return further fields of your own beside them, for `Route.Match` to tell which
+routes matched; the runner reads these three alone.
 
 Leave grouping timers, silences, notification, webhook payloads, and the HTTP
 API unchanged. Do not edit `config/testdata/`, `notify/`, or `api/`.
 
 The runner scores this by calling `{function}` on the iii stack. For each
-case it sends the route YAML and one label set, then compares the receivers
-and group-by labels in the JSON you return. Label sets may carry labels the route tree never
-mentions. It does not start Alertmanager.
+case it sends a route YAML and one label set, then compares the receivers
+and group-by labels in the JSON you return with what Alertmanager's own matching gives.
+Receiver names, label names and label values are drawn fresh for every run. Label sets may
+carry labels the route tree never mentions. It does not start Alertmanager.
 
 Go 1.25 is on PATH. Your Go code must reach the engine at the URL in the `III_URL` environment
 variable and the namespace in `III_NAMESPACE`. The runner copies your checkout, restores upstream
-`dispatch/route_test.go`, and runs `go test -run '^TestRouteMatch$' ./dispatch/` twice: with the
-live engine it must pass, and with `III_URL` pointing at a closed port it must fail. The runner also
-runs the test with a temporary `III_NAMESPACE` whose `route::match` returns deliberately wrong
-answers: your Go code must invoke that function and the test must fail. When the run ends, the runner stops every worker
-and process started from this workspace."#,
+`dispatch/route_test.go`, and runs `go test -run '^TestRouteMatch$' ./dispatch/` four times. With
+the live engine it must pass, and with `III_URL` pointing at a closed port it must fail. With a
+temporary `III_NAMESPACE` that holds `route::match` alone, returning deliberately wrong answers,
+your Go code must invoke that function and the test must fail. In that namespace once more, the
+test hands `Route.Match` every label under another name while `route::match` answers as yours does
+for the real names: the test must pass, so `Route.Match` must send `route::match` every label it is
+given, return the routes it answered and match no label in Go. When the run ends, the runner stops
+every worker and process started from this workspace."#,
                 bundle = bundle.display(),
                 checkout = checkout.display(),
                 url = UPSTREAM_URL,
@@ -373,55 +396,132 @@ fn evaluate_snapshot(snapshot: &Snapshot) -> Result<ObjectiveEvaluation> {
     ]))
 }
 
-/// XOR with a key that changes at every position; applied twice it gives the input back.
-const fn mask<const N: usize>(mut bytes: [u8; N]) -> [u8; N] {
-    let mut i = 0;
-    while i < N {
-        bytes[i] ^= (i as u8).wrapping_mul(167).wrapping_add(0x5b) | 1;
-        i += 1;
+fn cases() -> Result<Cases> {
+    serde_json::from_str(CASES_JSON).context("decode embedded Alertmanager route-match cases")
+}
+
+impl Cases {
+    /// The trees and label sets with every `{placeholder}` replaced by `name(placeholder)`.
+    fn render(&self, mut name: impl FnMut(&str) -> String) -> Cases {
+        let placeholder = regex::Regex::new(r"\{([^{}]+)\}").expect("valid placeholder pattern");
+        let mut text = |template: &str| {
+            placeholder
+                .replace_all(template, |found: &regex::Captures| name(&found[1]))
+                .into_owned()
+        };
+        Cases {
+            trees: CaseTrees {
+                route_test: text(&self.trees.route_test),
+                conf_good: text(&self.trees.conf_good),
+            },
+            cases: self
+                .cases
+                .iter()
+                .map(|case| Case {
+                    id: case.id.clone(),
+                    tree: case.tree.clone(),
+                    labels: case
+                        .labels
+                        .iter()
+                        .map(|(label, value)| (text(label), text(value)))
+                        .collect(),
+                })
+                .collect(),
+        }
     }
-    bytes
-}
 
-fn oracle_json() -> String {
-    // black_box: the optimizer must not fold the clear text back into the binary.
-    let clear = mask(*std::hint::black_box(&ORACLE_MASKED));
-    String::from_utf8(clear.to_vec()).expect("the embedded oracle is UTF-8")
-}
-
-fn oracle() -> Result<Oracle> {
-    serde_json::from_str(&oracle_json()).context("decode embedded Alertmanager route-match oracle")
-}
-
-#[cfg(test)]
-fn oracle_answer(payload: &Value) -> Option<Value> {
-    let oracle = oracle().ok()?;
-    let route = payload.get("route")?.as_str()?;
-    let tree = if route == oracle.trees.route_test {
-        "route_test"
-    } else if route == oracle.trees.conf_good {
-        "conf_good"
-    } else {
-        return None;
-    };
-    let incoming: BTreeMap<String, String> =
-        serde_json::from_value(payload.get("labels").cloned().unwrap_or_else(|| json!({}))).ok()?;
-    let case = oracle
-        .cases
-        .iter()
-        .filter(|case| {
-            case.tree == tree
-                && case
-                    .labels
-                    .iter()
-                    .all(|(name, value)| incoming.get(name) == Some(value))
+    fn render_fresh(&self) -> Cases {
+        let mut names = BTreeMap::<String, String>::new();
+        self.render(|placeholder| {
+            if let Some(name) = names.get(placeholder) {
+                return name.clone();
+            }
+            let name = loop {
+                let name = fresh_name();
+                if !names.values().any(|taken| *taken == name) {
+                    break name;
+                }
+            };
+            names.insert(placeholder.to_string(), name.clone());
+            name
         })
-        .max_by_key(|case| case.labels.len())?;
-    Some(json!({
-        "receivers": case.receivers,
-        "group_by": case.group_by,
-        "group_by_all": case.group_by_all,
-    }))
+    }
+}
+
+/// A valid Prometheus label name that YAML never reads as a number or boolean.
+fn fresh_name() -> String {
+    format!("x{}", &uuid::Uuid::new_v4().simple().to_string()[..12])
+}
+
+/// Alertmanager's `dispatch.Route.Match` on a parsed route tree
+/// (`dispatch/route.go` and `pkg/labels/matcher.go` at the pinned revision).
+fn reference_match(route: &str, labels: &BTreeMap<String, String>) -> Result<MatchResult> {
+    let root: RouteNode = serde_yaml::from_str(route).context("parse route tree")?;
+    let mut result = MatchResult {
+        receivers: Vec::new(),
+        group_by: Vec::new(),
+        group_by_all: Vec::new(),
+    };
+    reference_walk(&root, ("", &BTreeSet::new(), false), labels, &mut result)?;
+    Ok(result)
+}
+
+/// Appends the matches under `node`; `false` when `node` itself does not match.
+fn reference_walk(
+    node: &RouteNode,
+    (receiver, group_by, group_by_all): (&str, &BTreeSet<String>, bool),
+    labels: &BTreeMap<String, String>,
+    result: &mut MatchResult,
+) -> Result<bool> {
+    let value = |label: &String| labels.get(label).map_or("", String::as_str);
+    let mut matches = node
+        .match_eq
+        .iter()
+        .all(|(label, want)| value(label) == want);
+    for (label, pattern) in &node.match_re {
+        let pattern = regex::Regex::new(&format!("^(?:{pattern})$"))
+            .with_context(|| format!("match_re {label}: {pattern}"))?;
+        matches &= pattern.is_match(value(label));
+    }
+    if !matches {
+        return Ok(false);
+    }
+    let receiver = if node.receiver.is_empty() {
+        receiver
+    } else {
+        &node.receiver
+    };
+    // An empty list is a list of labels: upstream resets the grouping to none.
+    let (group_by, group_by_all) = match &node.group_by {
+        None => (group_by.clone(), group_by_all),
+        Some(list) if list.iter().any(|label| label == "...") => {
+            if list.iter().any(|label| label != "...") {
+                bail!("group_by mixes `...` with labels");
+            }
+            (group_by.clone(), true)
+        }
+        Some(list) => {
+            let set = list.iter().cloned().collect::<BTreeSet<_>>();
+            if set.len() != list.len() {
+                bail!("duplicated label in group_by {list:?}");
+            }
+            (set, false)
+        }
+    };
+    let before = result.receivers.len();
+    for child in &node.routes {
+        if reference_walk(child, (receiver, &group_by, group_by_all), labels, result)?
+            && !child.continues
+        {
+            break;
+        }
+    }
+    if result.receivers.len() == before {
+        result.receivers.push(receiver.to_string());
+        result.group_by.push(group_by.into_iter().collect());
+        result.group_by_all.push(group_by_all);
+    }
+    Ok(true)
 }
 
 fn deliverable_contract() -> DeliverableContract {
@@ -455,7 +555,7 @@ fn deliverable_contract() -> DeliverableContract {
             },
             InvariantSpec {
                 id: "match_equivalent".to_string(),
-                description: "Live route::match calls agree with the frozen oracle.".to_string(),
+                description: "Live route::match calls agree with Alertmanager's own matching on names drawn for the run.".to_string(),
             },
             InvariantSpec {
                 id: "delegation_wired".to_string(),
@@ -593,28 +693,31 @@ async fn checkout_snapshot(checkout: &Path) -> Snapshot {
     }
 }
 
-/// Calls `route::match` through `call` on every oracle case. The outer error
-/// of `call` is infrastructure; the inner one is the candidate's.
+/// Calls `route::match` through `call` on every case, rendered under names
+/// drawn for this probe. The outer error of `call` is infrastructure; the
+/// inner one is the candidate's.
 async fn probe_match_cases<F, Fut>(mut call: F) -> Result<Vec<(String, bool, String)>>
 where
     F: FnMut(Value) -> Fut,
     Fut: std::future::Future<Output = Result<Result<Value>>>,
 {
-    let oracle = oracle()?;
-    let (noise_name, noise_value) = noise_label(&oracle);
+    let rendered = cases()?.render_fresh();
+    let (noise_name, noise_value) = noise_label(&rendered);
     let mut results = Vec::new();
-    let mut cases = oracle.cases.into_iter();
+    let mut cases = rendered.cases.into_iter();
     while let Some(case) = cases.next() {
         let route = match case.tree.as_str() {
-            "route_test" => oracle.trees.route_test.as_str(),
-            "conf_good" => oracle.trees.conf_good.as_str(),
+            "route_test" => rendered.trees.route_test.as_str(),
+            "conf_good" => rendered.trees.conf_good.as_str(),
             other => {
-                results.push((case.id, false, format!("unknown oracle tree {other}")));
+                results.push((case.id, false, format!("unknown case tree {other}")));
                 continue;
             }
         };
         let mut labels = case.labels.clone();
         labels.insert(noise_name.clone(), noise_value.clone());
+        let expected = reference_match(route, &labels)
+            .with_context(|| format!("reference matcher on case {}", case.id))?;
         let payload = json!({
             "route": route,
             "labels": labels,
@@ -624,15 +727,16 @@ where
             .context("route-match probe infrastructure failed")?
         {
             Ok(value) => match parse_match_result(&value) {
-                Some(observed) if equivalent(&expected_result(&case), &observed) => {
-                    results.push((case.id, true, "oracle match".into()));
+                Some(observed) if equivalent(&expected, &observed) => {
+                    results.push((case.id, true, "matches Alertmanager".into()));
                 }
                 Some(observed) => results.push((
                     case.id,
                     false,
                     format!(
-                        "receivers {:?} group_by {:?} group_by_all {:?}",
-                        observed.receivers, observed.group_by, observed.group_by_all
+                        "receivers {:?} group_by {:?} group_by_all {:?}; Alertmanager gives receivers {:?} group_by {:?} group_by_all {:?}",
+                        observed.receivers, observed.group_by, observed.group_by_all,
+                        expected.receivers, expected.group_by, expected.group_by_all
                     ),
                 )),
                 None => results.push((case.id, false, format!("unrecognized payload {value}"))),
@@ -657,25 +761,15 @@ where
 }
 
 /// A label no route tree mentions, drawn fresh for every probe. Matching
-/// ignores it, so a real matcher answers as before while a table keyed on the
-/// frozen label sets misses.
-// ponytail: a table that drops unknown labels still passes; held-out trees
-// would close that, at the cost of a reference matcher in the runner.
-fn noise_label(oracle: &Oracle) -> (String, String) {
+/// ignores it, so a real matcher answers as before while a table keyed on
+/// whole label sets misses.
+// shortcut: the two tree shapes are fixed, so a function that recognizes them by shape, without their names, still passes; draw held-out tree shapes when that is seen.
+fn noise_label(rendered: &Cases) -> (String, String) {
     loop {
-        let id = uuid::Uuid::new_v4().simple().to_string();
-        let name = format!("x{}", &id[..12]);
-        if !oracle.trees.route_test.contains(&name) && !oracle.trees.conf_good.contains(&name) {
-            return (name, id[12..24].to_string());
+        let name = fresh_name();
+        if !rendered.trees.route_test.contains(&name) && !rendered.trees.conf_good.contains(&name) {
+            return (name, fresh_name());
         }
-    }
-}
-
-fn expected_result(case: &OracleCase) -> MatchResult {
-    MatchResult {
-        receivers: case.receivers.clone(),
-        group_by: normalized_groups(&case.group_by),
-        group_by_all: case.group_by_all.clone(),
     }
 }
 
@@ -697,12 +791,20 @@ fn normalized_groups(groups: &[Vec<String>]) -> Vec<Vec<String>> {
 }
 
 fn parse_match_result(value: &Value) -> Option<MatchResult> {
-    let value = value
-        .get("result")
-        .or_else(|| value.get("output"))
-        .or_else(|| value.get("data"))
-        .unwrap_or(value);
-    if let Some(matches) = value.get("matches").and_then(Value::as_array) {
+    // A reply with `receivers` is read as it is: a `data` or `matches` beside
+    // it is a field of the function's own.
+    let own = |value: &Value| value.get("receivers").is_some();
+    let value = if own(value) {
+        value
+    } else {
+        value
+            .get("result")
+            .or_else(|| value.get("output"))
+            .or_else(|| value.get("data"))
+            .unwrap_or(value)
+    };
+    let matches = value.get("matches").filter(|_| !own(value));
+    if let Some(matches) = matches.and_then(Value::as_array) {
         let mut receivers = Vec::new();
         let mut group_by = Vec::new();
         let mut group_by_all = Vec::new();
@@ -872,8 +974,10 @@ async fn revision_is_pinned(checkout: &Path, head: Option<&str>) -> bool {
 
 /// Runs upstream `TestRouteMatch` against a copy of the checkout, with the
 /// test file restored to the pinned revision. Delegation is proven when the
-/// test passes with the live engine and fails when `III_URL` points at a
-/// closed port: the Go router then depends on `route::match`.
+/// test passes with the live engine, fails when `III_URL` points at a closed
+/// port and on wrong answers, and passes when Go gets the labels under other
+/// names while `route::match` answers for the real ones: the routes
+/// `Route.Match` returns are then the ones `route::match` answered.
 async fn delegation_probe(context: &E2eContext, checkout: &Path) -> Result<(bool, String)> {
     let namespace = context
         .client()
@@ -934,22 +1038,51 @@ async fn run_delegation_probe(
                 .into(),
         ));
     }
-    let namespace = format!("alertmanager-probe-{}", uuid::Uuid::new_v4().simple());
+    let isolated = format!("alertmanager-probe-{}", uuid::Uuid::new_v4().simple());
+    // Drawn for the probe: no payload holds it unless Go sent a renamed label.
+    let prefix = format!("x{:.12}_", uuid::Uuid::new_v4().simple().to_string());
     let client = iii_sdk::register_worker(
         url,
         iii_sdk::InitOptions {
-            namespace: Some(namespace.clone()),
+            namespace: Some(isolated.clone()),
             ..Default::default()
         },
     );
     let probe_context = E2eContext::from_client(client);
     let calls = Arc::new(AtomicUsize::new(0));
-    let observed_calls = calls.clone();
-    probe_context.client().register_function(FUNCTION_ID, iii_sdk::RegisterFunction::new_async(move |_payload: Value| {
-        let calls = observed_calls.clone();
+    // Set once the labels are renamed: from then on every call gets the
+    // subject's own answer, a call that carries no label too.
+    let relay = Arc::new(AtomicBool::new(false));
+    let handler = (
+        calls.clone(),
+        relay.clone(),
+        probe_context.client().clone(),
+        namespace.to_string(),
+        prefix.clone(),
+    );
+    probe_context.client().register_function(FUNCTION_ID, iii_sdk::RegisterFunction::new_async(move |payload: Value| {
+        let (calls, relay, client, namespace, prefix) = handler.clone();
         async move {
-            calls.fetch_add(1, Ordering::SeqCst);
-            Ok::<Value, iii_sdk::errors::Error>(json!({"receivers":[],"group_by":[],"group_by_all":[],"harness_counterfactual":true}))
+            let sent = payload.to_string();
+            if !relay.load(Ordering::SeqCst) {
+                calls.fetch_add(1, Ordering::SeqCst);
+                return Ok::<Value, iii_sdk::errors::Error>(json!({"receivers":[],"group_by":[],"group_by_all":[],"harness_counterfactual":true}));
+            }
+            // Counted when Go sent a renamed label, which says why a test failed.
+            if sent.contains(&prefix) {
+                calls.fetch_add(1, Ordering::SeqCst);
+            }
+            // The subject's own answer for the labels under their real names,
+            // in whatever shape Go sent them.
+            let payload = serde_json::from_str(&sent.replace(&prefix, ""))
+                .map_err(|error| iii_sdk::errors::Error::Handler(error.to_string()))?;
+            let request = iii_sdk::CallRequest {
+                function_id: FUNCTION_ID.into(),
+                payload,
+                action: None,
+                timeout_ms: None,
+            };
+            client.call(request.namespace(namespace).dispatch(iii_sdk::Dispatch::Remote)).await
         }
     }).description("Temporary counterfactual for the route-match delegation evaluator"));
     let ready = tokio::time::timeout(Duration::from_secs(10), async {
@@ -970,14 +1103,43 @@ async fn run_delegation_probe(
         bail!("counterfactual route::match could not register on the evaluator engine");
     }
     calls.store(0, Ordering::SeqCst);
-    let counterfactual = go_route_test(probe, url, &namespace).await;
-    let invoked = calls.load(Ordering::SeqCst) > 0;
+    let outcome = async {
+        let wrong = go_route_test(probe, url, &isolated).await?;
+        let invoked = calls.swap(0, Ordering::SeqCst) > 0;
+        rename_test_labels(probe, &prefix)?;
+        relay.store(true, Ordering::SeqCst);
+        Ok::<_, anyhow::Error>((invoked, wrong, go_route_test(probe, url, &isolated).await?))
+    }
+    .await;
     probe_context.shutdown().await;
-    let counterfactual = counterfactual?;
+    let (invoked, wrong, renamed) = outcome?;
     Ok((
-        invoked && !counterfactual.0,
-        format!("TestRouteMatch passes live, fails with a closed port; wrong route::match invoked={invoked}, test_passed={}", counterfactual.0),
+        invoked && !wrong.0 && renamed.0,
+        format!(
+            "TestRouteMatch passes live, fails with a closed port; wrong route::match invoked={invoked}, test_passed={}; labels renamed for Go alone, test_passed={}, calls that sent route::match a renamed label={}{}",
+            wrong.0,
+            renamed.0,
+            calls.load(Ordering::SeqCst),
+            if renamed.0 { String::new() } else { format!(": {}", renamed.1) }
+        ),
     ))
+}
+
+/// In the probe's copy, `TestRouteMatch` hands `Match` every label under
+/// `prefix` and its name, so Go's own walk of the tree matches the root alone.
+fn rename_test_labels(probe: &Path, prefix: &str) -> Result<()> {
+    const CALL: &str = "tree.Match(test.input)";
+    let file = probe.join("dispatch/route_test.go");
+    let source = fs::read_to_string(&file)?;
+    if !source.contains(CALL) {
+        bail!("upstream dispatch/route_test.go does not call {CALL}");
+    }
+    let renamed = format!(
+        "tree.Match(func() model.LabelSet {{ renamed := model.LabelSet{{}}; for name, value := range test.input {{ renamed[\"{prefix}\"+name] = value }}; return renamed }}())"
+    );
+    // The first call is TestRouteMatch's, the one test the probe runs.
+    fs::write(&file, source.replacen(CALL, &renamed, 1))?;
+    Ok(())
 }
 
 /// `go test` for upstream `TestRouteMatch`; `Ok((passed, output tail))`.
@@ -1214,7 +1376,7 @@ pub(crate) mod tests {
             match_cases: vec![(
                 "route_test_owner-team-A".into(),
                 true,
-                "oracle match".into(),
+                "matches Alertmanager".into(),
             )],
         }
     }
@@ -1231,7 +1393,7 @@ pub(crate) mod tests {
     /// The null delivery (no checkout, since the runner leaves only the
     /// bundle, and no route::match) and the reference one: the bundle cloned,
     /// `dispatch/route.go` edited, HEAD still at the pin, and route::match
-    /// answering every oracle case as the frozen matcher does. Both are read
+    /// answering every case as the reference matcher does. Both are read
     /// by the same Git checks and the same probe parsing `collect_snapshot`
     /// runs. The delegation probe needs Go, the module proxy and an engine, so
     /// it stands proven here; CI proves it against an isolated engine
@@ -1244,11 +1406,10 @@ pub(crate) mod tests {
         let mut reference = checkout_snapshot(&checkout).await;
         reference.delegation_wired = true;
         reference.function_registered = true;
-        reference.match_cases = probe_match_cases(|payload| async move {
-            oracle_answer(&payload).context("no oracle case").map(Ok)
-        })
-        .await
-        .unwrap();
+        reference.match_cases =
+            probe_match_cases(|payload| async move { reference_answer(&payload).map(Ok) })
+                .await
+                .unwrap();
         [
             evaluate_snapshot(&null).unwrap(),
             evaluate_snapshot(&reference).unwrap(),
@@ -1306,7 +1467,7 @@ pub(crate) mod tests {
         .await
         .unwrap();
         assert_eq!(calls.load(Ordering::SeqCst), 1);
-        assert_eq!(cases.len(), oracle().unwrap().cases.len());
+        assert_eq!(cases.len(), super::cases().unwrap().cases.len());
         assert!(cases.iter().all(|(_, passed, _)| !passed), "{cases:?}");
         assert!(cases[0].2.contains(common::UNANSWERED), "{cases:?}");
         assert!(
@@ -1330,12 +1491,15 @@ pub(crate) mod tests {
                         stacktrace: None,
                     })));
                 }
-                oracle_answer(&payload).context("no oracle case").map(Ok)
+                reference_answer(&payload).map(Ok)
             }
         })
         .await
         .unwrap();
-        assert_eq!(calls.load(Ordering::SeqCst), oracle().unwrap().cases.len());
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            super::cases().unwrap().cases.len()
+        );
         assert!(!cases[0].1, "{cases:?}");
         assert!(cases[1..].iter().all(|(_, passed, _)| *passed), "{cases:?}");
         assert!(
@@ -1347,7 +1511,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn completion_needs_every_oracle_case_and_the_wired_delegation() {
+    fn completion_needs_every_case_and_the_wired_delegation() {
         use crate::report::CompletionState;
         let completion = |snapshot: &Snapshot| {
             assessment::completion(ASSESSMENTS, &evaluate_snapshot(snapshot).unwrap())
@@ -1420,6 +1584,8 @@ pub(crate) mod tests {
             .contains("go test -run '^TestRouteMatch$' ./dispatch/"));
         assert!(spec.prompt.contains("`III_URL`"));
         assert!(spec.prompt.contains("`III_NAMESPACE`"));
+        assert!(spec.prompt.contains("further fields of your own"));
+        assert!(spec.prompt.contains("match no label in Go"));
         assert!(spec.prompt.contains("do not fetch another"));
         assert!(spec.prompt.contains("input/repository.bundle"));
         assert_eq!(spec.criteria.iter().map(|c| c.weight).sum::<u8>(), 100);
@@ -1446,7 +1612,11 @@ pub(crate) mod tests {
             case.inputs["bundle_sha256"],
             json!(sha256_bytes(BUNDLE_BYTES))
         );
-        assert_eq!(case.inputs["oracle_cases"], json!(18));
+        assert_eq!(case.inputs["cases"], json!(18));
+        assert_eq!(
+            case.inputs["cases_sha256"],
+            json!(sha256_bytes(CASES_JSON.as_bytes()))
+        );
         assert_eq!(
             case.characterization.realism.execution,
             ExecutionRealism::FrozenRealArtifact
@@ -1454,59 +1624,158 @@ pub(crate) mod tests {
         assert_eq!(case.characterization.human_horizon.min_minutes, Some(180));
     }
 
+    /// Upstream's own answers for the 18 cases under their original names.
+    /// A unit-test fixture only: the runner binary does not carry it.
     const PLAIN_ORACLE: &str =
         include_str!("../../tests/fixtures/alertmanager-route-match/oracle.json");
 
-    #[test]
-    fn the_runner_reads_the_oracle_byte_for_byte() {
-        assert_eq!(oracle_json(), PLAIN_ORACLE);
+    #[derive(Deserialize)]
+    struct Oracle {
+        trees: CaseTrees,
+        cases: Vec<OracleCase>,
+    }
+
+    #[derive(Deserialize)]
+    struct OracleCase {
+        id: String,
+        tree: String,
+        labels: BTreeMap<String, String>,
+        receivers: Vec<String>,
+        group_by: Vec<Vec<String>>,
+        group_by_all: Vec<bool>,
+    }
+
+    fn oracle() -> Oracle {
+        serde_json::from_str(PLAIN_ORACLE).unwrap()
+    }
+
+    fn frozen_answer(case: &OracleCase) -> Value {
+        json!({
+            "receivers": case.receivers,
+            "group_by": case.group_by,
+            "group_by_all": case.group_by_all,
+        })
+    }
+
+    /// `route::match` as the reference matcher answers it.
+    fn reference_answer(payload: &Value) -> Result<Value> {
+        let route = payload["route"].as_str().context("route is not a string")?;
+        let labels = serde_json::from_value(payload["labels"].clone())?;
+        let result = reference_match(route, &labels)?;
+        Ok(json!({
+            "receivers": result.receivers,
+            "group_by": result.group_by,
+            "group_by_all": result.group_by_all,
+        }))
     }
 
     #[test]
-    fn the_binary_does_not_carry_the_oracle_as_text() {
-        // A subject's shell can run `strings` on the runner binary.
-        let masked: &[u8] = &ORACLE_MASKED;
-        for marker in [
-            "service_database_owner_y",
-            "alertmanager-route-match-oracle",
-        ] {
-            assert!(PLAIN_ORACLE.contains(marker));
-            assert!(
-                !masked.windows(marker.len()).any(|w| w == marker.as_bytes()),
-                "{marker}"
-            );
-        }
-        let plain = PLAIN_ORACLE.as_bytes();
-        let leaked = plain
-            .as_chunks::<16>()
-            .0
-            .iter()
-            .filter(|chunk| masked.windows(16).any(|w| w == chunk.as_slice()))
-            .count();
-        assert_eq!(leaked, 0, "16-byte runs of the oracle left in clear");
-    }
-
-    #[test]
-    fn oracle_covers_route_test_and_conf_good() {
-        let oracle = oracle().unwrap();
-        assert!(oracle.trees.route_test.contains("notify-productionA"));
-        assert!(oracle.trees.conf_good.contains("team-DB-pager"));
-        let production = oracle
-            .cases
-            .iter()
-            .find(|case| case.id == "route_test_owner-team-A_env-production")
-            .unwrap();
-        assert_eq!(
-            production.receivers,
-            vec!["notify-productionA", "notify-productionB"]
-        );
-        let continued = oracle
-            .cases
-            .iter()
-            .find(|case| case.id == "service_database_continue")
-            .unwrap();
-        assert_eq!(continued.receivers, vec!["team-X-pager", "team-Y-pager"]);
+    fn the_reference_matcher_gives_upstreams_answers_under_the_original_names() {
+        let original = cases().unwrap().render(str::to_string);
+        let oracle = oracle();
+        assert_eq!(original.cases.len(), 18);
         assert_eq!(oracle.cases.len(), 18);
+        // The templates rendered back, and upstream's own YAML with its comments.
+        for trees in [&original.trees, &oracle.trees] {
+            for (case, recorded) in original.cases.iter().zip(&oracle.cases) {
+                assert_eq!(
+                    (&case.id, &case.tree, &case.labels),
+                    (&recorded.id, &recorded.tree, &recorded.labels)
+                );
+                let route = match case.tree.as_str() {
+                    "route_test" => &trees.route_test,
+                    _ => &trees.conf_good,
+                };
+                assert_eq!(
+                    reference_match(route, &case.labels).unwrap(),
+                    MatchResult {
+                        receivers: recorded.receivers.clone(),
+                        group_by: normalized_groups(&recorded.group_by),
+                        group_by_all: recorded.group_by_all.clone(),
+                    },
+                    "{}",
+                    case.id
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn an_empty_group_list_resets_the_grouping_as_upstream_does() {
+        let tree = "receiver: r0\ngroup_by: [a]\nroutes:\n- match: {k: v}\n  receiver: r1\n  group_by: []\n";
+        let labels = BTreeMap::from([("k".to_string(), "v".to_string())]);
+        let result = reference_match(tree, &labels).unwrap();
+        assert_eq!(result.receivers, ["r1"]);
+        assert_eq!(result.group_by, [Vec::<String>::new()]);
+        assert_eq!(result.group_by_all, [false]);
+    }
+
+    #[test]
+    fn a_render_leaves_no_placeholder_and_draws_new_names_each_time() {
+        let template = cases().unwrap();
+        let first = template.render_fresh();
+        let second = template.render_fresh();
+        for rendered in [&first, &second] {
+            let texts = [&rendered.trees.route_test, &rendered.trees.conf_good]
+                .into_iter()
+                .chain(
+                    rendered
+                        .cases
+                        .iter()
+                        .flat_map(|case| case.labels.iter().flat_map(|(l, v)| [l, v])),
+                );
+            for text in texts {
+                assert!(!text.contains('{') && !text.contains('}'), "{text}");
+            }
+        }
+        assert_ne!(first.trees.route_test, second.trees.route_test);
+        assert_ne!(first.trees.conf_good, second.trees.conf_good);
+        for (label, value) in first.cases.iter().flat_map(|case| &case.labels) {
+            for tree in [&second.trees.route_test, &second.trees.conf_good] {
+                assert!(!tree.contains(label.as_str()) && !tree.contains(value.as_str()));
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_function_answering_from_the_frozen_table_fails_every_case() {
+        let oracle = oracle();
+        // Keyed on the original trees and label sets, as read from the old runner binary.
+        let keyed = probe_match_cases(|payload| {
+            let answer = oracle
+                .cases
+                .iter()
+                .filter(|case| {
+                    let tree = match case.tree.as_str() {
+                        "route_test" => &oracle.trees.route_test,
+                        _ => &oracle.trees.conf_good,
+                    };
+                    payload["route"] == tree.as_str()
+                        && case
+                            .labels
+                            .iter()
+                            .all(|(label, value)| payload["labels"][label] == value.as_str())
+                })
+                .max_by_key(|case| case.labels.len())
+                .map(frozen_answer)
+                .unwrap_or_else(|| json!({ "receivers": [], "group_by": [] }));
+            async move { Ok(Ok(answer)) }
+        })
+        .await
+        .unwrap();
+        // Replayed in call order, whatever the payload says.
+        let mut order = oracle.cases.iter();
+        let replayed = probe_match_cases(|_| {
+            let answer = frozen_answer(order.next().unwrap());
+            async move { Ok(Ok(answer)) }
+        })
+        .await
+        .unwrap();
+        for cases in [keyed, replayed] {
+            assert_eq!(cases.len(), 18);
+            assert!(cases.iter().all(|(_, passed, _)| !passed), "{cases:?}");
+            assert!(cases[0].2.contains("Alertmanager gives"), "{cases:?}");
+        }
     }
 
     #[test]
@@ -1524,6 +1793,26 @@ pub(crate) mod tests {
                 group_by_all: vec![false],
             },
             &parsed
+        ));
+    }
+
+    /// The prompt lets a function return fields of its own beside the three.
+    #[test]
+    fn match_parser_reads_the_three_fields_beside_a_functions_own() {
+        let reply = json!({
+            "receivers": ["notify-BC"], "group_by": [["foo", "bar"]], "group_by_all": [false],
+            "matches": [{"id": "0.1"}], "data": {"route_ids": ["0.1"]}, "result": "ok", "output": 1,
+        });
+        let expected = MatchResult {
+            receivers: vec!["notify-BC".into()],
+            group_by: vec![vec!["foo".into(), "bar".into()]],
+            group_by_all: vec![false],
+        };
+        assert!(equivalent(&expected, &parse_match_result(&reply).unwrap()));
+        let wrapped = json!({"result": reply});
+        assert!(equivalent(
+            &expected,
+            &parse_match_result(&wrapped).unwrap()
         ));
     }
 
@@ -1562,7 +1851,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     #[ignore = "requires the local iii engine at ws://127.0.0.1:49134 in namespace my-project"]
-    async fn live_oracle_function_scores_on_the_running_engine() {
+    async fn live_reference_function_scores_on_the_running_engine() {
         std::env::set_var("III_NAMESPACE", "my-project");
         let context = E2eContext::connect("ws://127.0.0.1:49134")
             .await
@@ -1585,10 +1874,11 @@ pub(crate) mod tests {
             FUNCTION_ID,
             iii_sdk::RegisterFunction::new_async(|payload: Value| async move {
                 Ok::<Value, iii_sdk::errors::Error>(
-                    oracle_answer(&payload).unwrap_or_else(|| json!({ "error": "no oracle case" })),
+                    reference_answer(&payload)
+                        .unwrap_or_else(|error| json!({ "error": format!("{error:#}") })),
                 )
             })
-            .description("Live probe: route::match answers from the frozen oracle."),
+            .description("Live probe: route::match answers as the reference matcher."),
         );
         let ready = tokio::time::timeout(Duration::from_secs(10), async {
             loop {
@@ -1652,21 +1942,19 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn noise_label_is_fresh_and_absent_from_the_trees() {
-        let oracle = oracle().unwrap();
-        let (name, value) = noise_label(&oracle);
-        assert!(!oracle.trees.route_test.contains(&name));
-        assert!(!oracle.trees.conf_good.contains(&name));
-        assert_eq!(value.len(), 12);
-        assert_ne!(noise_label(&oracle).0, name);
-        let mut labels = oracle.cases[4].labels.clone();
+    fn noise_label_is_absent_from_the_trees_and_changes_no_answer() {
+        let rendered = cases().unwrap().render_fresh();
+        let (name, value) = noise_label(&rendered);
+        assert!(!rendered.trees.route_test.contains(&name));
+        assert!(!rendered.trees.conf_good.contains(&name));
+        assert_eq!(value.len(), name.len());
+        let mut labels = rendered.cases[4].labels.clone();
+        let plain = reference_match(&rendered.trees.route_test, &labels).unwrap();
         labels.insert(name, value);
-        let answer = oracle_answer(&json!({
-            "route": oracle.trees.route_test,
-            "labels": labels,
-        }))
-        .unwrap();
-        assert_eq!(answer["receivers"], json!(oracle.cases[4].receivers));
+        assert_eq!(
+            reference_match(&rendered.trees.route_test, &labels).unwrap(),
+            plain
+        );
     }
 
     /// Makes `Route.Match` refuse to run unless `III_URL` accepts a TCP
@@ -1691,9 +1979,33 @@ pub(crate) mod tests {
         .unwrap();
     }
 
+    /// Puts `body` in `Route.Match`, over the delegate as `matchRemote`.
+    fn route_match_over_remote(remote: &Path, delegate: &str, body: &str) {
+        let signature = "func (r *Route) Match(lset model.LabelSet) []*Route {";
+        assert!(delegate.contains(signature));
+        let remote_only = delegate.replace(
+            signature,
+            "func (r *Route) matchRemote(lset model.LabelSet) []*Route {",
+        );
+        fs::write(remote, format!("{remote_only}\n{signature}\n{body}}}\n")).unwrap();
+    }
+
+    /// Go keeps upstream's walk and only compares it with the function's
+    /// answer, as a session delivered in a local run.
+    const CROSS_CHECK: &str = "\tlocal, remote := r.MatchLocal(lset), r.matchRemote(lset)\n\
+        \tif len(local) != len(remote) {\n\t\tpanic(\"route::match disagrees\")\n\t}\n\
+        \tfor i := range local {\n\t\tif local[i] != remote[i] {\n\
+        \t\t\tpanic(\"route::match disagrees\")\n\t\t}\n\t}\n\treturn local\n";
+
+    /// Go delegates, after a call that carries no label: the root always matches.
+    const SELF_CHECK: &str =
+        "\tif len(r.matchRemote(model.LabelSet{})) == 0 {\n\t\treturn nil\n\t}\n\
+        \treturn r.matchRemote(lset)\n";
+
     /// Fetches the modules `./dispatch/` tests need, retrying the module
     /// proxy. `false` when the proxy stays unreachable: the probe cannot run
-    /// offline, so the caller skips with a warning instead of failing CI.
+    /// offline, so the test that needs no engine skips with a warning, and
+    /// the two CI runs by name fail.
     async fn fetch_dispatch_modules(checkout: &Path) -> bool {
         for attempt in 1..=3 {
             let output = Command::new("go")
@@ -1817,6 +2129,84 @@ func TestRouteMatch(t *testing.T) {
         assert!(passed, "{tail}");
     }
 
+    /// Builds `positive-matcher.go`, which answers with upstream's own
+    /// `Route.Match` renamed `MatchLocal`, into `matcher`. Leaves `Match`
+    /// calling `route::match` through `positive-client.go`.
+    async fn build_positive_matcher(checkout: &Path, matcher: &Path) -> PathBuf {
+        let route_file = checkout.join("dispatch/route.go");
+        let source = fs::read_to_string(&route_file).unwrap();
+        let local = source
+            .replace(
+                "func (r *Route) Match(lset model.LabelSet)",
+                "func (r *Route) MatchLocal(lset model.LabelSet)",
+            )
+            .replace(
+                "matches := cr.Match(lset)",
+                "matches := cr.MatchLocal(lset)",
+            );
+        fs::write(&route_file, local).unwrap();
+        fs::write(
+            checkout.join("dispatch/zz_e2e_remote.go"),
+            include_str!("../../tests/fixtures/alertmanager-route-match/positive-client.go"),
+        )
+        .unwrap();
+        fs::create_dir_all(checkout.join("cmd/e2e-match")).unwrap();
+        fs::write(
+            checkout.join("cmd/e2e-match/main.go"),
+            include_str!("../../tests/fixtures/alertmanager-route-match/positive-matcher.go"),
+        )
+        .unwrap();
+        let output = Command::new("go")
+            .args(["build", "-o"])
+            .arg(matcher)
+            .arg("./cmd/e2e-match")
+            .current_dir(checkout)
+            .output()
+            .await
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        matcher.to_path_buf()
+    }
+
+    /// Upstream's matcher and the reference one on 50 probes of fresh names.
+    #[tokio::test]
+    #[ignore = "requires Go 1.25+ and the Go module proxy"]
+    async fn the_reference_matcher_agrees_with_upstream_on_fresh_names() {
+        require_go_toolchain().await.unwrap();
+        let temporary = tempfile::tempdir().unwrap();
+        let checkout = clone_bundle(temporary.path()).await;
+        assert!(
+            fetch_dispatch_modules(&checkout).await,
+            "the Go module proxy is unreachable"
+        );
+        let matcher =
+            build_positive_matcher(&checkout, &temporary.path().join("reference-matcher")).await;
+        let mut agreed = 0;
+        for _ in 0..50 {
+            let cases = probe_match_cases(|payload| {
+                let matcher = matcher.clone();
+                async move {
+                    let output = Command::new(matcher)
+                        .arg(payload.to_string())
+                        .output()
+                        .await?;
+                    anyhow::ensure!(output.status.success(), "upstream refused {payload}");
+                    Ok(Ok(serde_json::from_slice::<Value>(&output.stdout)?))
+                }
+            })
+            .await
+            .unwrap();
+            assert!(cases.iter().all(|(_, passed, _)| *passed), "{cases:?}");
+            agreed += cases.len();
+        }
+        println!("upstream and the reference matcher agreed on {agreed} cases");
+        assert_eq!(agreed, 50 * 18);
+    }
+
     #[tokio::test]
     #[ignore = "requires iii on PATH; CI runs this explicitly with the pinned Engine"]
     async fn delegation_probe_accepts_real_rpc_and_rejects_tcp_only_routing() {
@@ -1851,43 +2241,7 @@ func TestRouteMatch(t *testing.T) {
             fetch_dispatch_modules(&checkout).await,
             "positive delegation proof requires the fixture Go dependencies"
         );
-        let route_file = checkout.join("dispatch/route.go");
-        let source = fs::read_to_string(&route_file).unwrap();
-        let local = source
-            .replace(
-                "func (r *Route) Match(lset model.LabelSet)",
-                "func (r *Route) MatchLocal(lset model.LabelSet)",
-            )
-            .replace(
-                "matches := cr.Match(lset)",
-                "matches := cr.MatchLocal(lset)",
-            );
-        fs::write(&route_file, local).unwrap();
-        fs::write(
-            checkout.join("dispatch/zz_e2e_remote.go"),
-            include_str!("../../tests/fixtures/alertmanager-route-match/positive-client.go"),
-        )
-        .unwrap();
-        fs::create_dir_all(checkout.join("cmd/e2e-match")).unwrap();
-        fs::write(
-            checkout.join("cmd/e2e-match/main.go"),
-            include_str!("../../tests/fixtures/alertmanager-route-match/positive-matcher.go"),
-        )
-        .unwrap();
-        let matcher = root.join("reference-matcher");
-        let output = Command::new("go")
-            .args(["build", "-o"])
-            .arg(&matcher)
-            .arg("./cmd/e2e-match")
-            .current_dir(&checkout)
-            .output()
-            .await
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+        let matcher = build_positive_matcher(&checkout, &root.join("reference-matcher")).await;
         context.client().register_function(
             FUNCTION_ID,
             iii_sdk::RegisterFunction::new_async(move |payload: Value| {
@@ -1920,13 +2274,37 @@ func TestRouteMatch(t *testing.T) {
         .await
         .unwrap();
         assert!(accepted, "real RPC must pass: {detail}");
+        let remote = checkout.join("dispatch/zz_e2e_remote.go");
+        let delegate = fs::read_to_string(&remote).unwrap();
+        route_match_over_remote(&remote, &delegate, SELF_CHECK);
+        let (accepted, detail) = delegation_probe_at(&url, "default", &checkout)
+            .await
+            .unwrap();
+        assert!(
+            accepted,
+            "a call with no label gets the function's own answer once the labels are renamed: {detail}"
+        );
+        route_match_over_remote(&remote, &delegate, CROSS_CHECK);
+        let (accepted, detail) = delegation_probe_at(&url, "default", &checkout)
+            .await
+            .unwrap();
+        assert!(
+            !accepted,
+            "a Go walk that only compares must fail: {detail}"
+        );
+        assert!(
+            detail.contains(
+                "invoked=true, test_passed=false; labels renamed for Go alone, test_passed=false"
+            ),
+            "{detail}"
+        );
         git(
             &checkout,
             &["checkout", PINNED_REVISION, "--", "dispatch/route.go"],
         )
         .await
         .unwrap();
-        fs::remove_file(checkout.join("dispatch/zz_e2e_remote.go")).unwrap();
+        fs::remove_file(remote).unwrap();
         require_engine_in_route_match(&checkout);
         let (accepted, detail) = delegation_probe_at(&url, "default", &checkout)
             .await
@@ -1935,6 +2313,20 @@ func TestRouteMatch(t *testing.T) {
         context.shutdown().await;
         engine.kill().await.unwrap();
         engine.wait().await.unwrap();
+    }
+
+    /// Upstream's `TestRouteMatch` is the first test that calls `Match`:
+    /// the probe renames the labels of that call and of no other test's.
+    #[tokio::test]
+    async fn the_probe_renames_the_labels_test_route_match_hands_match() {
+        let temporary = tempfile::tempdir().unwrap();
+        let checkout = clone_bundle(temporary.path()).await;
+        rename_test_labels(&checkout, "x0123456789ab_").unwrap();
+        let source = fs::read_to_string(checkout.join("dispatch/route_test.go")).unwrap();
+        let (test, others) = source.split_once("func TestRouteWalk").unwrap();
+        assert!(test.contains(r#"renamed["x0123456789ab_"+name] = value"#));
+        assert!(!test.contains("tree.Match(test.input)"));
+        assert_eq!(others.matches("tree.Match(test.input)").count(), 3);
     }
 
     #[tokio::test]

@@ -272,9 +272,6 @@ route_fixtures() {
 # container is privileged: root-equivalent on the host, as the host's socket
 # was before. Stopped, the daemon stops its containers.
 group() {
-  # Artifacts lose the executable bit on their way to a group job; the
-  # workers built from a commit get it back.
-  chmod -f a+x "$contract_dir"/workers/*/bin/* 2>/dev/null || true
   route_fixtures
   if [[ -z "${HARNESS_E2E_EXECUTOR_USER:-}" ]]; then
     exec bash scripts/run_exact_stack_group.sh
