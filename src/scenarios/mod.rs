@@ -1551,7 +1551,7 @@ form_flow_build sha256:dc0b5a73cc5bc762879c5776bd86bb17abc0269c674e59e3ea56a875d
 state_machine_canvas_build sha256:7439086985f0fd07ffa36d7dd545793c5f58ddd11e32bdae08477629c6c01d39
 chess_play_ladder sha256:93c9f26b6f20f060338e0a32b32ef076aacab524e0566cf5370eb580e60f12ce
 trend_blog sha256:3c3434652032c9bf4e7f0c3d0bdb68c6ea4fd15d55dd57de4e28583c88d9925b
-trending_topics_build sha256:ed5dee1ef9a8593f753d17370be340a234677650aada93001d3ca1d562f4e61f
+trending_topics_build sha256:3f18f68502320620d366a1db7478e945cd13390d6bf05af8f61a2f837475c7d6
 typescript_chat_service sha256:5ed2f47723600fc7aa515a8a6b8f00257e5933531772eda05f5852a4ae1c142e
 tool_contract_recovery sha256:28e4b08a40e4df5d5410678fd4c0afddabf3bd326f99dc7ccac7d6fe549a3f57
 policy_bound_action sha256:1f91a05a93f084603b89a3e3cde743b504cd0fae59e57981a9f924ea85ba1594
@@ -1640,6 +1640,7 @@ terminal_client_review sha256:45bc424a3499502cc36835f42ef3e2a7de299bd6d706ef4967
             (ScenarioId::GitRegressionForensics, 2),
             (ScenarioId::RegistryImplementation, 1),
             (ScenarioId::ShellCoderSandbox, 1),
+            (ScenarioId::TrendingTopicsBuild, 1),
         ] {
             assert_eq!(definition(id)["grader_revision"], revision, "{id:?}");
         }

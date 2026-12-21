@@ -163,6 +163,9 @@ import json, os, subprocess
 def git(*args, env=None):
     return subprocess.run(['git', '--no-replace-objects', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', *args], env=env, capture_output=True)
 root = '/subject/app'
+if not os.path.isdir(root):
+    print(json.dumps({'head': None, 'branch': None, 'origin': None, 'index_clean': True, 'tracked_clean': True, 'untracked': []}))
+    raise SystemExit(0)
 result = {}
 for key, args in [('head', ['rev-parse', '--verify', 'HEAD']), ('branch', ['symbolic-ref', '--short', 'HEAD']), ('origin', ['config', '--local', '--no-includes', '--get-all', 'remote.origin.url'])]:
     command = git('-C', root, *args)
@@ -262,12 +265,22 @@ def finish(args):
     result = {"criteria": [], "complete": False, "infrastructure_errors": [], "delivery": {}, "evaluations": {}}
     write_json(root / "result.json", result)
     try:
+        git_service_ran = run(["docker", "inspect", "--format", "{{.State.Running}}", state["git_service"]],
+                              check=False).stdout.strip() == b"true"
         run(["docker", "stop", "--time", "2", state["subject"]])
         run(["docker", "stop", "--time", "2", state["git_service"]])
         remote = root / "remote/origin.git"
         delivered = git(remote, "rev-parse", "--verify", "refs/heads/build").stdout.decode().strip()
         result["delivery"] = {"remote_sha": delivered, "initial_sha": BASELINE_SHA, "fixture_revision": FIXTURE_SHA,
                               "remote_url": REMOTE_URL, "branch": "build", "runtime_image": state["image"]}
+        if delivered == BASELINE_SHA:
+            # A Git service that died left the subject nowhere to push: not the subject's failure.
+            if not git_service_ran:
+                raise RuntimeError("the Git service was not running when the run ended")
+            result["criteria"] = [{"id": f"B{index:02}", "status": "failed",
+                                   "reason": "No implementation commit was delivered to origin/build"} for index in range(1, 11)]
+            write_json(root / "result.json", result)
+            return result
         run(["git", "clone", "--quiet", "--no-checkout", "--no-local", remote, root / "verifier"])
         git(root / "verifier", "checkout", "--quiet", "--detach", delivered)
         reasons = delivery_checks(remote, BASELINE_SHA, delivered)
