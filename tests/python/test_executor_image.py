@@ -102,39 +102,101 @@ class WrapperTests(unittest.TestCase):
         (self.root / "src/scenarios/kanban/catalog.json").write_text("{}")
         (self.root / "src/scenarios/alertmanager_route_match.rs").write_text("")
         (self.root / "tests/fixtures/alertmanager-route-match/oracle.json").write_text("{}")
+        # What an execution that runs every group from one checkout leaves
+        # below target/ by the time a later group starts.
+        for directory in ("harness-e2e-contract/workers/runner/bin", "execution-template", "kanban-fixture",
+                          "registry-sources/registry", "registry-sources/e2e-fixture",
+                          "registry-verification-fixture", "trending-topics-fixture", "harness-e2e-campaign",
+                          "artifacts/e2e-observation-1-campaign-case-other-gh-1"):
+            (self.root / "target" / directory).mkdir(parents=True)
+        (self.root / "target/harness-e2e-contract/workers/runner/bin/harness-e2e").write_text("")
 
     def group_volumes(self, group):
         if self.log.exists():
             self.log.unlink()
-        _, invoked = self.run_wrapper("group", env={"HARNESS_E2E_CAMPAIGN_GROUP_ID": group})
+        _, invoked = self.run_wrapper("group", env={
+            "HARNESS_E2E_CAMPAIGN_GROUP_ID": group,
+            "HARNESS_E2E_ARTIFACTS_DIR": str(self.root.resolve() / "target/artifacts/own")})
         run = next(call for call in invoked if call[0] == "run")
+        # Over a target/ of the group's own, never the checkout's.
+        self.assertIn(("--mount", f'type=tmpfs,"dst={self.root.resolve()}/target",tmpfs-size=67108864'), pairs(run))
         return sorted(value for flag, value in pairs(run) if flag == "--volume")
 
     def test_a_group_sees_the_fixtures_its_own_case_reads_and_no_others(self):
         self.checkout_tree()
         root = self.root.resolve()
-        base = [f"{root}/{path}:{root}/{path}:ro" for path in ("scripts", "config", "stacks", "schemas")]
-        base.append(f"{root}/target:{root}/target")
+        base = [f"{root}/{path}:{root}/{path}:ro" for path in (
+            "scripts", "config", "stacks", "schemas", "target/harness-e2e-contract", "target/execution-template")]
+        base.append(f"{root}/target/artifacts/own:{root}/target/artifacts/own")
         # What a released runner or the launcher reads from disk for that
-        # case alone; src/, the rest of tests/ and docs/ are never there.
+        # case alone; src/, the rest of tests/ and docs/ are never there, nor
+        # another group's evidence, the campaign's summary or another case's
+        # fixture below target/. Only the artifacts and the Kanban checkout,
+        # where the bootstrap installs, are writable.
         for group, extra in [
-            ("case-alertmanager-route-match", None),
-            ("case-kanban-c1-foundation", "src/scenarios/kanban/catalog.json"),
-            ("case-chess-engine-build", "tests/fixtures/chess-worker"),
-            ("case-form-flow-build", "tests/fixtures/visual-worker"),
-            ("case-state-machine-canvas-build", "tests/fixtures/visual-worker"),
-            ("case-release-train-recovery", "fixtures/release_train_recovery"),
-            ("case-cross-repo-contract-migration", "fixtures/cross_repo_contract_migration"),
+            ("case-alertmanager-route-match", []),
+            ("case-kanban-c1-foundation", ["src/scenarios/kanban/catalog.json:ro", "target/kanban-fixture"]),
+            ("case-chess-engine-build", ["tests/fixtures/chess-worker:ro"]),
+            ("case-form-flow-build", ["tests/fixtures/visual-worker:ro"]),
+            ("case-state-machine-canvas-build", ["tests/fixtures/visual-worker:ro"]),
+            ("case-release-train-recovery", ["fixtures/release_train_recovery:ro"]),
+            ("case-cross-repo-contract-migration", ["fixtures/cross_repo_contract_migration:ro"]),
+            ("case-registry-implementation", ["target/registry-sources/registry:ro",
+                                              "target/registry-sources/e2e-fixture:ro"]),
+            ("case-registry-verification", ["target/registry-sources/registry:ro",
+                                            "target/registry-verification-fixture:ro"]),
+            ("case-trending-topics-build", ["target/trending-topics-fixture:ro"]),
         ]:
             with self.subTest(group=group):
-                expected = base + ([f"{root}/{extra}:{root}/{extra}:ro"] if extra else [])
+                expected = base + [f"{root}/{path.removesuffix(':ro')}:{root}/{path}" for path in extra]
                 self.assertEqual(self.group_volumes(group), sorted(expected))
+        # The workers a commit built run again after an artifact dropped the bit.
+        self.assertTrue(os.access(root / "target/harness-e2e-contract/workers/runner/bin/harness-e2e", os.X_OK))
         # A path the checkout lacks (the Console writes only what the
         # scripts read) is not mounted.
         shutil.rmtree(self.root / "tests/fixtures/chess-worker")
         shutil.rmtree(self.root / "schemas")
-        self.assertEqual(self.group_volumes("case-chess-engine-build"),
-                         sorted(base[:3] + [f"{root}/target:{root}/target"]))
+        shutil.rmtree(self.root / "target/execution-template")
+        self.assertEqual(self.group_volumes("case-chess-engine-build"), sorted(base[:3] + [base[4], base[6]]))
+        # Neither is a link a build left below target/: the host would follow
+        # it out of the checkout, to bind what it names or to chmod it.
+        outside = self.directory / "host-file"
+        outside.write_text("")
+        shutil.rmtree(self.root / "target/trending-topics-fixture")
+        (self.root / "target/trending-topics-fixture").symlink_to(self.directory)
+        (self.root / "target/harness-e2e-contract/workers/runner/bin/linked").symlink_to(outside)
+        self.assertEqual(self.group_volumes("case-trending-topics-build"), sorted(base[:3] + [base[4], base[6]]))
+        self.assertFalse(os.access(outside, os.X_OK))
+        # Nor is a directory reached through one: the registry's sources and
+        # the contract's workers, moved out of the checkout behind a link.
+        for linked in ("registry-sources", "harness-e2e-contract"):
+            shutil.move(self.root / "target" / linked, self.directory / linked)
+            (self.root / "target" / linked).symlink_to(self.directory / linked)
+        hidden = self.directory / "harness-e2e-contract/workers/runner/bin/harness-e2e"
+        hidden.chmod(0o644)
+        self.assertEqual(self.group_volumes("case-registry-implementation"), sorted(base[:3] + [base[6]]))
+        self.assertFalse(os.access(hidden, os.X_OK))
+
+    def test_a_group_starts_only_on_an_artifacts_directory_of_its_own_below_target(self):
+        """The launcher refuses any other; unbound, its evidence would go with the container."""
+        root = self.root.resolve()
+        (root / "target/inside").mkdir(parents=True)
+        (root / "target/out").symlink_to(self.directory)
+        (root / "target/in").symlink_to(root / "target/inside")
+        for path in (self.directory / "elsewhere", root / "target", f"{root}/target/", f"{root}/target/../elsewhere",
+                     f"{root}/target/new/../../elsewhere", root / "target/out", root / "target/out/sub",
+                     root / "target/in", root / "target/in/sub"):
+            with self.subTest(path=path):
+                result, invoked = self.run_wrapper("group", env={"HARNESS_E2E_ARTIFACTS_DIR": str(path)}, status=2)
+                self.assertIn("is not a directory of its own below", result.stderr)
+                self.assertFalse(any(call[0] == "run" for call in invoked))
+        for made in (self.directory / "elsewhere", root / "elsewhere", self.directory / "sub",
+                     root / "target/inside/sub", root / "target/new"):
+            self.assertFalse(made.exists(), made)
+        # Two dots in a name lead nowhere.
+        _, invoked = self.run_wrapper("group", env={"HARNESS_E2E_ARTIFACTS_DIR": f"{root}/target/a..b/"})
+        run = next(call for call in invoked if call[0] == "run")
+        self.assertIn(("--volume", f"{root}/target/a..b:{root}/target/a..b"), pairs(run))
 
     def test_a_group_runs_in_the_published_image_with_the_checkout_mounted_where_it_is(self):
         root = self.root.resolve()
@@ -163,11 +225,12 @@ class WrapperTests(unittest.TestCase):
             ("--mount", "type=volume,dst=/var/lib/docker,volume-label=harness-e2e.execution=42,"
                         "volume-label=harness-e2e.phase=group,volume-label=harness-e2e.group=case-minimal-path"),
             ("--security-opt", "no-new-privileges"),
-            # The scripts read-only, target/ alone writable: the group's
-            # subject cannot rewrite the scripts the host runs after it, and
-            # sees no more of the checkout than the group reads.
+            # The scripts read-only, its artifacts alone writable: the
+            # group's subject cannot rewrite the scripts the host runs after
+            # it, and sees no more of the checkout than the group reads.
             ("--volume", f"{root}/scripts:{root}/scripts:ro"),
-            ("--volume", f"{root}/target:{root}/target"),
+            ("--mount", f'type=tmpfs,"dst={root}/target",tmpfs-size=67108864'),
+            ("--volume", f"{root}/target/harness-e2e-shadow:{root}/target/harness-e2e-shadow"),
             ("--workdir", str(root)),
             ("--env", f"HARNESS_E2E_EXECUTOR_IMAGE={DIGEST}"),
             ("--label", "harness-e2e.execution=42"),
@@ -176,7 +239,8 @@ class WrapperTests(unittest.TestCase):
         ]:
             self.assertIn(pair, options)
         self.assertEqual(sorted(value for flag, value in options if flag == "--volume"),
-                         [f"{root}/scripts:{root}/scripts:ro", f"{root}/target:{root}/target"])
+                         [f"{root}/scripts:{root}/scripts:ro",
+                          f"{root}/target/harness-e2e-shadow:{root}/target/harness-e2e-shadow"])
         for flag in ("--group-add", "--network", "--env-file"):
             self.assertNotIn(flag, run)
         self.assertFalse(any("docker.sock" in value or value.startswith("TMPDIR=") for value in run))

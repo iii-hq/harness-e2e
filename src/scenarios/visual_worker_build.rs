@@ -96,7 +96,7 @@ const CONSOLE: AssessmentSpec = AssessmentSpec::gate_in(
 const INTERACTION: AssessmentSpec = AssessmentSpec::scored_in(
     "browser_interaction",
     10,
-    "Does the Console page complete its form or simulator flow, apply the edit with Tab and Enter, persist it after reload, open the updated Canvas graph, fit a narrow pane without horizontal overflow, and apply visibly different light and dark themes with at least 3:1 contrast for the result and main control?",
+    "Does the Console page complete its form or simulator flow, apply the edit from the keyboard (Tab, then Enter or Space), persist it after reload, open the updated Canvas graph, fit a narrow pane without horizontal overflow, and apply visibly different light and dark themes with at least 3:1 contrast for the result and main control?",
     EvaluationDimension::Deliverable,
 )
 .labeled("Console page flow, edit and themes work");
@@ -413,7 +413,7 @@ so a Worker you start for your own checks is not the one evaluated. It already i
 dependencies; do not change them.
 You may add build scripts to package.json while keeping dependency versions fixed.
 Register `{domain}`, `{canvas}`, and `{ui}` with non-empty descriptions and object JSON
-schemas. iii injects `_caller_worker_id` into object payloads for worker-to-worker calls. This is
+request and response schemas. iii injects `_caller_worker_id` into object payloads for worker-to-worker calls. This is
 runtime metadata, not a business field: set it aside before strict validation,
 and keep rejecting unknown business fields. Observe `ade::ui::asset` with `iii.observe` once per asset, args `{{kind: 'script' | 'style', path}}`,
 targeting `{ui}` at `{script}` and `{style}`. Build the ESM asset with `buildWorkerUi`; it must default-export
@@ -1246,29 +1246,56 @@ return {{focused,active_tag:document.activeElement?.tagName?.toLowerCase()??null
         .await?;
     if effect_before["result"] == true {
         return Ok(
-            json!({"passed":false,"reason":"keyboard edit effect was already present before Enter","preparation":prepared["result"],"tab":tab,"focus":focused["result"],"effect_before":true}),
+            json!({"passed":false,"reason":"keyboard edit effect was already present before the key press","preparation":prepared["result"],"tab":tab,"focus":focused["result"],"effect_before":true}),
         );
     }
-    let enter = context
-        .trigger_value(
-            "browser::act",
-            json!({"session_id":session,"action":"press","key":"Enter"}),
-        )
-        .await?;
-    let effect = context
-        .trigger_value(
-            "browser::execute",
-            json!({"session_id":session,"timeout_ms":10000,"code":format!(r#"return await (async()=>{{
+    // Enter activates a button; a checkbox, radio or switch ignores it by design and toggles on Space.
+    let mut presses = Vec::new();
+    let mut effect = Value::Null;
+    for key in ["Enter", "Space"] {
+        let press = if key == "Enter" {
+            context
+                .trigger_value(
+                    "browser::act",
+                    json!({"session_id":session,"action":"press","key":key}),
+                )
+                .await?
+        } else {
+            // shortcut: browser::act press has no space bar, so the page gets the key events and a native control its click; press "Space" once the browser worker accepts it.
+            context
+                .trigger_value(
+                    "browser::execute",
+                    json!({"session_id":session,"code":SPACE_KEY}),
+                )
+                .await?
+        };
+        presses.push(json!({"key":key,"press":press,"simulated":key == "Space"}));
+        effect = context
+            .trigger_value(
+                "browser::execute",
+                json!({"session_id":session,"timeout_ms":10000,"code":format!(r#"return await (async()=>{{
 const expected={effect_text};
 for(let i=0;i<100;i++){{const e=document.querySelector('[data-testid="canvas-source"]');if(e?.textContent?.includes(expected))return true;await new Promise(r=>setTimeout(r,50))}}
 return false;
 }})();"#)}),
-        )
-        .await?;
+            )
+            .await?;
+        if effect["result"] == true {
+            break;
+        }
+    }
     Ok(
-        json!({"passed":effect["result"] == true,"preparation":prepared["result"],"tab":tab,"focus":focused["result"],"enter":enter,"effect_before":effect_before["result"],"effect_observed":effect["result"]}),
+        json!({"passed":effect["result"] == true,"preparation":prepared["result"],"tab":tab,"focus":focused["result"],"presses":presses,"effect_before":effect_before["result"],"effect_observed":effect["result"]}),
     )
 }
+
+/// What a space bar does to the focused control: keydown to it, keyup to
+/// whatever has focus then, and the click a native button, checkbox or radio
+/// gets when focus is on it after both and neither was cancelled.
+const SPACE_KEY: &str = r#"const e=document.activeElement,init={key:' ',code:'Space',keyCode:32,which:32,bubbles:true,cancelable:true};
+const down=e.dispatchEvent(new KeyboardEvent('keydown',init)),t=document.activeElement,up=t.dispatchEvent(new KeyboardEvent('keyup',init));
+if(t===e&&document.activeElement===e&&(e instanceof HTMLButtonElement||(e instanceof HTMLInputElement&&['checkbox','radio','button','submit','reset','image'].includes(e.type)))&&down&&up)e.click();
+return {active_tag:e.tagName.toLowerCase(),keyup_tag:t.tagName.toLowerCase(),cancelled:!(down&&up)};"#;
 
 fn keyboard_and_theme_passed(keyboard: &Value, appearance: &Value) -> bool {
     keyboard["passed"] == true

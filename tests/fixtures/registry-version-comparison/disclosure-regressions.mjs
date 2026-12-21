@@ -30,8 +30,37 @@ const details = label => `<!doctype html><main><details><summary><span>review</s
 // 0.46.0 r02: the kind label is an inline element right after the path, so the
 // label span's text reads '/timeoutMschanged'.
 const inlineKind = (path, style = '') => `<!doctype html><main><ul><li><details><summary><span aria-hidden="true">→</span><span style="${style}">${path}<span style="margin-left:8px">changed</span></span><span>~ review</span><span>show values</span></summary><div><div><p>before</p><pre><code>3000</code></pre></div><div><p>after</p><pre><code>5000</code></pre></div></div></details></li></ul></main>`;
+// 0.56.0 k29-def-1: a div row whose own details/summary holds the values, below an unrelated panel button.
+const divRowDetails = '<!doctype html><main><section><div><button type="button">reverse</button></div><div><div><div><span>timeoutMs</span><span>CHANGED</span><code>/timeoutMs</code></div><details><summary>view before / after</summary><div><div>before</div><pre><code>3000</code></pre><div>after</div><pre><code>5000</code></pre></div></details></div></div></section></main>';
+// A plain container that holds another change's toggle is not the timeout's row; the timeout's own inner row is.
+const toggles = "<script>document.querySelectorAll('button').forEach(b => b.onclick = () => { b.setAttribute('aria-expanded', 'true'); document.getElementById(b.getAttribute('aria-controls')).hidden = false; });</script>";
+const otherDetails = '<!doctype html><main><div><code>/timeoutMs</code></div><div><details><summary>/retryMs</summary><p>3000 5000</p></details></div></main>';
+const otherButton = `<!doctype html><main><div><code>/timeoutMs</code></div><div><code>/retryMs</code> <button aria-expanded="false" aria-controls="x">show</button><div id="x" hidden>3000 5000</div></div></main>${toggles}`;
+const innerToggle = `<!doctype html><main><div><div><code>/timeoutMs</code> <button aria-expanded="false" aria-controls="t">show</button><div id="t" hidden>3000 5000</div></div><div><code>/retryMs</code></div></div></main>${toggles}`;
+// The label's glued kind ('/timeoutMschanged') is not another path.
+const gluedToggle = `<!doctype html><main><div><div><span>/timeoutMs<span style="margin-left:8px">changed</span></span> <button aria-expanded="false" aria-controls="g">show</button><div id="g" hidden>3000 5000</div></div><div><code>/retryMs</code></div></div></main>${toggles}`;
+// The timeout's own row beside another change's, in a plain list or inside one list item for the area.
+const shownValues = '<div id="t" hidden>3000 5000</div>';
+const routeRow = '<div><code>/route~1name</code> <button aria-expanded="false" aria-controls="r">show</button><div id="r" hidden>orders orders/v2</div></div>';
+const beside = row => `<!doctype html><main><div>${routeRow}${row}</div></main>${toggles}`;
+const ownRow = head => `<div>${head}<button aria-expanded="false" aria-controls="t">show</button>${shownValues}</div>`;
 const cases = {
+  // A second mention of the path, glued to the next word or ending a sentence, is not another path.
+  row_bare_key_first: [beside(ownRow('<span>timeoutMs</span> <code>/timeoutMs</code>')), true],
+  row_caption_period: [beside(ownRow('<code>/timeoutMs</code> <span>Value at /timeoutMs.</span> ')), true],
+  // The label's element may be the row itself, or the toggle.
+  row_label_is_row: [beside(ownRow('/timeoutMs<span style="margin-left:8px">changed</span> ')), true],
+  row_label_is_toggle: [`<!doctype html><main><section><button aria-expanded="false" aria-controls="r">/route~1name</button><div id="r" hidden>orders</div><button aria-expanded="false" aria-controls="t">/timeoutMs</button>${shownValues}</section></main>${toggles}`, true],
+  // A summary that is the label opens its details; a button without aria-controls shows its values beside it.
+  row_label_is_summary: ['<!doctype html><main><details><summary>/route~1name</summary><div>orders orders/v2</div></details><details><summary>/timeoutMs</summary><div>before 3000 after 5000</div></details></main>', true],
+  row_label_is_plain_button: [`<!doctype html><main><div><button aria-expanded="false" onclick="this.setAttribute('aria-expanded', 'true'); this.nextElementSibling.hidden = false">/timeoutMs</button><div hidden>before 3000 after 5000</div></div></main>`, true],
+  row_in_area_item: [`<!doctype html><main><ul><li><h3>Configuration</h3>${routeRow}${ownRow('<code>/timeoutMs</code> <span>Value at /timeoutMs.</span> ')}</li></ul></main>${toggles}`, true],
+  row_other_details: [otherDetails, false],
+  row_other_button: [otherButton, false],
+  row_inner_toggle: [innerToggle, true],
+  row_glued_kind: [gluedToggle, true],
   nested: [page({ layout: 'nested' }), true],
+  div_row_inner_details: [divRowDetails, true],
   details_combined_label: [details('configuration /timeoutMs'), true],
   details_nested_path: [details('configuration /retry/timeoutMs'), false],
   details_longer_key: [details('configuration /timeoutMsOverride'), false],
