@@ -1987,7 +1987,7 @@
           "additionalProperties": true
         },
         "reached": {
-          "description": "Whether the run reached the scenario's mechanism: for context_pressure a compaction or a prompt past the usable window, for timer_wake a harness::on-timer observe call whatever its outcome. Absent for any other scenario, or when the window is unknown. No gate reads it.",
+          "description": "Whether the run reached the scenario's mechanism. For context_pressure true when the run compacted, else whether the last billed prompt is at or past the usable window, absent when that cannot be read (the window is unknown or no step recorded its usage). For timer_wake a harness::on-timer observe call whatever its outcome. Absent for any other scenario. No gate reads it.",
           "type": [
             "boolean",
             "null"

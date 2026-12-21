@@ -312,10 +312,12 @@ extra round trip to the runner. `persistent_state`'s observer also appends one
 line to the prompt, which its behavior digest covers, and its gate requires
 each step's messages to begin with the messages of the step before: the
 Harness never rewrites what it already sent. `mechanism_evidence.reached` says
-whether the run reached the mechanism at all: a compaction or a prompt past the
-usable window for `context_pressure`, a `harness::on-timer` observe call for
-`timer_wake`. No gate reads it, and `compare` warns when the base arm rarely
-did.
+whether the run reached the mechanism at all. For `context_pressure` it is true
+when the run compacted, else it compares the last billed prompt with the usable
+window (at or past it is reached), and it is absent when that cannot be read:
+the window is unknown or no step recorded its usage. For `timer_wake` it is a
+`harness::on-timer` observe call. It is absent for any other scenario. No gate
+reads it, and `compare` warns when the base arm rarely did.
 
 Each criterion has a `description`, the question the subject is scored on, and
 a `label`, a 3–8 word statement the test card shows ("Stored record matches
@@ -1539,17 +1541,21 @@ about US$45.
 
 A/A, to check the calibration: dispatch the same stack of
 `stacks/harness-ab/` twice as both arms, the same suite and model, and compare
-them as below. "Cannot tell" or "no difference" is the expected result. By
-design a version against itself reads better, worse or a qualifier at most
-about 2α = 5% of the time: quality moves either way at α/2, the cost either
-way at α/2, and a test falls beyond the margin on its own at α over all the
-tests together. Drawing both arms with replacement from one arm of the pair
-below, the four arms in turn (SplitMix64 seed 5 for the draws, each
-comparison seeded with its index), 3,000 comparisons each at the default
-rule, it did in 3.6%, 3.7% and 3.5% of them at 5, 9 and 11 runs per test
-(better or worse alone, 2.8%, 2.9% and 3.1%); with every compared test in
-Holm's count, as before tests whose runs all score the same left it, 3.5%,
-3.7% and 3.5%.
+them as below. "Cannot tell" or "no difference" is the expected result;
+better, worse or a qualifier is a false signal. Each part of it is bounded by
+design, without a claim that the parts sum to 5%: quality moves either way at
+α/2, the cost either way at α/2, a test falls beyond the margin on its own at
+α over all the tests together, and B completes fewer at α/2. What is enforced
+is measured: the calibration test holds the rate at which a version against
+itself gives a false signal under 5% on the golden arms. The calibration draws
+counted runs only, so the lost-runs guard never fires in it, and a verdict held
+for lost runs is outside the calibration. Drawing both arms with replacement
+from one arm of the pair below, the four arms in turn (SplitMix64 seed 5 for
+the draws, each comparison seeded with its index), 3,000 comparisons each at
+the default rule, a version against itself gave one in 3.6%, 3.7% and 3.5%
+of them at 5, 9 and 11 runs per test (better or worse alone, 2.8%, 2.9% and
+3.1%); with every compared test in Holm's count, as before tests whose runs
+all score the same left it, 3.5%, 3.7% and 3.5%.
 
 A/B: dispatch the suite once with each stack (for example
 `1.8.44.yaml` and `1.8.50.yaml`), pass the YAML as `stack`:
@@ -1679,13 +1685,14 @@ turns every verdict into cannot tell, and the completion hold everything above
 worse, so both keep that order. Property tests check
 it with uneven runs per test and with a sweep of B's cost.
 
-When fewer than half of the base arm's (A's) counted runs of a compared test
-reached the test's mechanism (`mechanism_evidence.reached`: a compaction or a
-prompt past the usable window for `context_pressure`, a `harness::on-timer`
-observe call for `timer_wake`), the comparison warns that the mechanism does
-not bind. The verdict stands, but it does not measure that mechanism. Runs
-that do not report the fact are left out of the share. The Trends overview
-verdict does not read the fact, so it never shows this warning.
+When fewer than half of the base arm's (A's) counted runs of a compared
+scenario, its compared definitions read together, reached the scenario's
+mechanism (`mechanism_evidence.reached`: a compaction or a prompt at or past
+the usable window for `context_pressure`, a `harness::on-timer` observe call
+for `timer_wake`), the comparison warns that the mechanism does not bind.
+The verdict stands, but it does not measure that mechanism. Runs that do not
+report the fact are left out of the share. The Trends overview verdict does
+not read the fact, so it never shows this warning.
 
 When the runs cannot tell, it says how many runs per test each arm would
 need, the runs made kept, to settle what is undecided: quality at the margin

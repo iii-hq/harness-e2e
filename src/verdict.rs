@@ -27,9 +27,10 @@
 //! scores or more on each side. An arm that mixes models or stacks, sides
 //! that differ in more than the Harness, a results.json that does not parse
 //! or has no `scenarios` list (skipped) and a scenario without a
-//! `scenario_id` (skipped) are warnings. A compared test whose counted A runs
-//! that report `mechanism_evidence.reached` show it true on fewer than half of
-//! them gives a warning that the mechanism does not bind. Runs without the
+//! `scenario_id` (skipped) are warnings. A compared scenario, its compared
+//! definitions read together, whose counted A runs that report
+//! `mechanism_evidence.reached` show it true on fewer than half of them gives
+//! a warning that the mechanism does not bind. Runs without the
 //! field are left out of that share, and the verdict stands.
 //!
 //! Figures. Quality is the official run score: the suite figure is the mean
@@ -99,13 +100,16 @@
 //! difference turn cannot tell, qualified `fewer_completed`, with a warning
 //! that gives each side's completion.
 //!
-//! Calibration and order. A version against itself reads better, worse or a
-//! qualifier at most about 2α = 5% of the time: quality moves either way at
-//! α / 2 (inferior needs a fall beyond the margin too), cost either way at
-//! α / 2, and a test is inferior at α over all of them together, plus α / 2
-//! for the completion guard. A verdict held for lost runs is not a false
-//! signal of the subject: it reads runs lost to other causes, not what the
-//! subject did. The table is monotone,
+//! Calibration and order. A version against itself that reads better, worse
+//! or a qualifier gives a false signal. Each part is bounded by design, and
+//! the parts are not claimed to sum to 5%: quality moves either way at α / 2
+//! (inferior needs a fall beyond the margin too), cost either way at α / 2, a
+//! test is inferior at α over all of them together, and the completion guard
+//! holds at α / 2. What is enforced is measured: the calibration test holds
+//! the rate of a version against itself under 5% on the golden arms. The
+//! calibration draws counted runs only, so the lost-runs guard never fires in
+//! it, and a verdict held for lost runs is outside the calibration. The table
+//! is monotone,
 //! worst first: quality inferior, fell, inconclusive, non-inferior, improved;
 //! cost more expensive, inconclusive, equivalent, below the bound, cheaper;
 //! verdict worse, cannot tell, no difference, better. Raising a B

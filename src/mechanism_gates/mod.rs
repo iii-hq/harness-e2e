@@ -61,7 +61,7 @@ pub struct MechanismEvidence {
     /// A gate whose probe is absent is not judged: a replayed run has none.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub probes: BTreeMap<String, Value>,
-    /// Whether the run reached the scenario's mechanism: for context_pressure a compaction or a prompt past the usable window, for timer_wake a harness::on-timer observe call whatever its outcome. Absent for any other scenario, or when the window is unknown. No gate reads it.
+    /// Whether the run reached the scenario's mechanism. For context_pressure true when the run compacted, else whether the last billed prompt is at or past the usable window, absent when that cannot be read (the window is unknown or no step recorded its usage). For timer_wake a harness::on-timer observe call whatever its outcome. Absent for any other scenario. No gate reads it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reached: Option<bool>,
 }
@@ -114,7 +114,7 @@ pub fn violations(report: &E2eRunReport) -> Vec<HarnessViolation> {
 }
 
 /// Whether the run reached its scenario's mechanism; `None` when the
-/// scenario has no such fact or the window is unknown.
+/// scenario has no such fact or its prompt cannot be set against the window.
 pub fn reached(
     scenario: &str,
     transcript: &Value,

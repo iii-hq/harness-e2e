@@ -72,8 +72,9 @@ fn pressure(transcript: &Value, metrics: Option<&SessionMetricsResponse>) -> Opt
     (usable > 0).then(|| (last + summarized) as f64 / usable as f64)
 }
 
-/// Whether the run compacted or its prompt outgrew the usable window;
-/// `None` when the window is unknown.
+/// Whether the run compacted, else whether its last prompt reached the
+/// usable window; `None` when the window is unknown or no step recorded its
+/// usage.
 pub(super) fn reached(
     transcript: &Value,
     metrics: Option<&SessionMetricsResponse>,

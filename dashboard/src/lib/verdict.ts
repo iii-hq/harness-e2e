@@ -168,7 +168,10 @@ export type ExecutionVerdict = VerdictSummary & {
     min_runs: number
     configurations: CriteriaConfiguration[]
     changes: CriterionChange[]
-    /** A side whose runs do not record their model or stack. */
+    /**
+     * A side whose runs do not record their model or stack, and a criterion
+     * never full in both sides' counted runs.
+     */
     warnings: string[]
   }
 }
