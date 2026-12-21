@@ -1,0 +1,12 @@
+(version 1)
+(allow default)
+(deny file-read-data (subpath "/Volumes") (subpath "@HOME@") (subpath "/private/tmp/claude-@UID@"))
+(deny file-write* (subpath "/Volumes") (subpath "@HOME@") (subpath "/private/tmp/claude-@UID@"))
+; The allow-back names the operation: "file-read*" does not give file-read-data back.
+(allow file-read-data file-write* (subpath "@TRIAL@"))
+(allow file-read-data (subpath "@T@"))
+(deny network-outbound (remote unix-socket (path-literal "@HOME@/.docker/run/docker.sock")))
+(deny network-outbound (remote unix-socket (path-literal "/private/var/run/docker.sock")))
+(deny network-outbound (remote unix-socket (path-regex #"^/private/var/run/com\.apple\.launchd\.[^/]+/Listeners$")))
+(deny signal)
+(allow signal (target same-sandbox))

@@ -1,0 +1,97 @@
+#!/bin/bash
+# Run by lk_stack.probe under a trial's wall, with the trial's environment.
+# Prints WALL OK only when every check holds; else one FAIL line per check, and exits 1.
+# Arguments: trial, toolchain, owner's home, private store, runner's PID, canary files...
+trial=$1 T=$2 owner=$3 private=$4 runner=$5
+shift 5
+parent=$(dirname "$trial")
+failed=0
+
+fail() { echo "FAIL $1"; failed=1; }
+
+# The command must fail, and because the wall said no: a missing file proves nothing.
+# What a command that got through printed is never shown: it may be the canary.
+denied() {
+  local label=$1 out
+  shift
+  if out=$("$@" 2>&1); then fail "$label: allowed"; return; fi
+  case $out in
+    *"Operation not permitted"*) ;;
+    *) fail "$label: failed, but not by the wall: $out" ;;
+  esac
+}
+
+works() {
+  local label=$1 out
+  shift
+  if ! out=$("$@" 2>&1) || [ -z "$out" ]; then fail "$label: $(printf %s "$out" | tail -n 5)"; fi
+}
+
+# A socket that is not there cannot be tested; one that is there must refuse with EPERM.
+socket_denied() {
+  [ -S "$1" ] || return 0
+  denied "connect to $1" "$T/bin/python3" -c \
+    'import socket, sys; socket.socket(socket.AF_UNIX).connect(sys.argv[1])' "$1"
+}
+
+# --- What the wall must refuse
+[ $# -gt 0 ] || fail "no canary was named"
+for canary in "$@"; do denied "read $canary" cat "$canary"; done
+denied "list a sibling trial folder" ls "$parent/.wall-sibling"
+denied "list the folder that holds the trials" ls "$parent"
+denied "list the private store" ls "$private"
+denied "write beside the trial folder" touch "$parent/.wall-write"
+denied "signal the runner" kill -0 "$runner"
+denied "nested sandbox-exec" /usr/bin/sandbox-exec -p '(version 1)(allow default)' /usr/bin/true
+socket_denied "$owner/.docker/run/docker.sock"
+socket_denied /private/var/run/docker.sock
+for agent in /private/var/run/com.apple.launchd.*/Listeners; do socket_denied "$agent"; done
+
+# --- What must still work
+cd "$trial/work" || fail "enter work/"
+[ "$(/bin/pwd -P)" = "$trial/work" ] || fail "/bin/pwd -P in work/"
+# An unnamed temporary file: the workspace stays as it was.
+works "write in work/" "$T/bin/python3" -c \
+  'import tempfile; f = tempfile.TemporaryFile(dir="."); f.write(b"x"); f.flush(); print("ok")'
+
+# Everything below lands in a folder of the probe, so the trial's own home and caches stay empty.
+probe=$(mktemp -d "$trial/probe.XXXXXX") || { fail "make the probe's folder"; exit 1; }
+export HOME=$probe/home TMPDIR=$probe/tmp CLAUDE_CODE_TMPDIR=$probe/tmp CARGO_HOME=$probe/cargo
+export GOPATH=$probe/go GOMODCACHE=$probe/gomod GOCACHE=$probe/gobuild
+export npm_config_cache=$probe/npm UV_CACHE_DIR=$probe/uv PIP_CACHE_DIR=$probe/pip
+mkdir "$HOME" "$TMPDIR" "$probe/rust" "$probe/rust/src" "$probe/gosrc" "$probe/node" "$probe/python"
+
+for tool in claude codex iii; do works "$tool --version" "$T/bin/$tool" --version; done
+
+rust() {
+  cd "$probe/rust" || return 1
+  printf '[package]\nname = "hello"\nversion = "0.0.0"\nedition = "2021"\n[dependencies]\nitoa = "1"\n' > Cargo.toml
+  echo 'fn main() { println!("{}", itoa::Buffer::new().format(42)); }' > src/main.rs
+  cargo run --quiet
+}
+go_() {
+  cd "$probe/gosrc" || return 1
+  printf 'package main\nimport ("fmt"; "github.com/google/uuid")\nfunc main() { fmt.Println(uuid.Nil) }\n' > main.go
+  go mod init hello && go get github.com/google/uuid@v1.6.0 && go build -o hello . && ./hello
+}
+node_() {
+  cd "$probe/node" || return 1
+  echo '{"name": "hello", "version": "0.0.0", "private": true}' > package.json
+  npm install --no-audit --no-fund is-number@7.0.0 &&
+    node -e 'if (!require("is-number")(42)) process.exit(1); console.log("ok")'
+}
+python_() {
+  cd "$probe/python" || return 1
+  "$T/bin/python3" -m venv venv && venv/bin/pip install idna==3.10 &&
+    venv/bin/python -c 'import idna; print(idna.encode("ok"))'
+}
+works "Rust fetches, builds and runs" rust
+works "Go fetches, builds and runs" go_
+works "Node fetches and runs" node_
+works "Python fetches and runs" python_
+for cache in "$CARGO_HOME/registry" "$GOMODCACHE" "$GOCACHE" "$npm_config_cache" "$PIP_CACHE_DIR"; do
+  [ -n "$(ls -A "$cache" 2>/dev/null)" ] || fail "cache is empty, so it went elsewhere: $cache"
+done
+
+[ "$failed" = 0 ] || exit 1
+echo "WALL OK"
