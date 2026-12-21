@@ -166,6 +166,21 @@ impl E2eContext {
         }
     }
 
+    /// Whether `function_id` is registered, waiting out the same grace for a
+    /// stack that is still starting.
+    pub async fn await_function(&self, function_id: &str) -> Result<bool> {
+        let deadline = Instant::now() + Self::CONTROL_PLANE_REGISTRATION_GRACE;
+        loop {
+            if self.function_exists(function_id).await? {
+                return Ok(true);
+            }
+            if Instant::now() >= deadline {
+                return Ok(false);
+            }
+            tokio::time::sleep(Self::CONTROL_PLANE_POLL).await;
+        }
+    }
+
     async fn control_plane_snapshot(&self) -> Result<ControlPlaneEvidence> {
         let function_ids = wire::control_plane_function_ids().collect::<Vec<_>>();
         let info = self

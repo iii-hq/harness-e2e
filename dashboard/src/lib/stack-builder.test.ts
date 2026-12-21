@@ -234,7 +234,7 @@ describe('stack builder', () => {
     const directory = (declared: Declared[], template: string | null = null) =>
       addedWhenItRuns(template, declared, lookups).at(-1)?.why
     expect(directory([pkg('fp')])).toBe(
-      'not added: runs with an agent profile need it declared here or brought by a declared worker',
+      'not added: every run needs it for its agent profile, declared here or brought by a declared worker',
     )
     expect(
       addedWhenItRuns(null, [pkg('harness')], {

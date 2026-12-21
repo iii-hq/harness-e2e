@@ -107,8 +107,9 @@ pub struct SubjectConfig {
     pub thinking_level: Option<String>,
     /// Provider-native per-call options for the subject's turns.
     pub provider_options: Option<serde_json::Value>,
-    /// Directory agent profile the subject session runs as. `None` keeps the
-    /// Harness built-in identity.
+    /// Directory agent profile the subject session runs as. Callers pass
+    /// `None` to name none; `run_suite` then fills in the one the tests fix,
+    /// else [`DEFAULT_AGENT_PROFILE`].
     pub agent: Option<String>,
     /// Whether the router catalog prices the subject model per token. `None`
     /// until `run_suite` resolves the catalog record; callers pass `None`.
@@ -1151,9 +1152,15 @@ impl ResolvedAgentProfile {
     }
 }
 
+/// The profile a run takes when it names none and its tests fix none:
+/// iii-directory's `default`, the one a new conversation starts with in the
+/// product (kit `iii/base`). The Harness's own prompt is the profile `iii`.
+pub(crate) const DEFAULT_AGENT_PROFILE: &str = "default";
+
 /// The profile the run's session takes: the one its tests fix, else the
-/// requested one. A run whose tests fix different profiles, or fix one beside
-/// tests that do not, cannot have one session identity and is refused.
+/// requested one, else [`DEFAULT_AGENT_PROFILE`]. A run whose tests fix
+/// different profiles, or fix one beside tests that do not, cannot have one
+/// session identity and is refused.
 fn pinned_agent_profile(
     scenarios: &[ScenarioId],
     requested: Option<String>,
@@ -1164,7 +1171,11 @@ fn pinned_agent_profile(
         .collect();
     let pinned = match pins.into_iter().collect::<Vec<_>>().as_slice() {
         [Some(pinned)] => *pinned,
-        [None] | [] => return Ok(requested),
+        [None] | [] => {
+            return Ok(Some(
+                requested.unwrap_or_else(|| DEFAULT_AGENT_PROFILE.into()),
+            ));
+        }
         _ => {
             bail!("these tests fix different agent profiles; run each profile in its own execution")
         }
@@ -1178,6 +1189,12 @@ fn pinned_agent_profile(
 }
 
 async fn resolve_agent_profile(context: &E2eContext, id: &str) -> Result<ResolvedAgentProfile> {
+    // Every run resolves a profile, so a Directory that is still registering
+    // is waited for; one that never comes fails in the query below.
+    // shortcut: a Directory that installs `iii/base` by itself serves the
+    // bundled `default` until the kit lands, the same text today (kit 0.1.1);
+    // wait for the kit here once the registry's copy differs.
+    context.await_function("directory::agents::get").await?;
     let response: AgentProfileResponse = serde_json::from_value(
         context
             .trigger_value("directory::agents::get", json!({ "id": id }))
@@ -4141,6 +4158,13 @@ mod tests {
                 .unwrap()
                 .as_deref(),
             Some("tech-lead")
+        );
+        // Naming none, with no test that fixes one, runs the product's default.
+        assert_eq!(
+            pinned_agent_profile(&[ScenarioId::MinimalPath], None)
+                .unwrap()
+                .as_deref(),
+            Some("default")
         );
     }
 

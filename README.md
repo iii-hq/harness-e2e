@@ -171,12 +171,13 @@ what broke.
   and the score stays. A read of that surface that fails is an
   infrastructure error (`prompt_surface_collection_failed`) the slot re-runs.
   - `frozen_prompt_drift`: the root's `harness::system-prompt::get` built-in
-    layer is not the `default_only` one opening with `You are an iii agent
-    worker.` (for an `--agent` subject, the profile's `system_prompt`
-    followed by the `<preloaded_functions>` and `<preloaded_skills>` blocks
-    it declares); a child is held to the default only when its
-    `harness::spawn` named no `agent` and no `options.system_prompt` and its
-    parent ran no profile (a profiled parent's plain spawn continues it).
+    layer is not its profile's `system_prompt` followed by the
+    `<preloaded_functions>` and `<preloaded_skills>` blocks it declares
+    (`default` when the run names no profile). A child is held to its
+    parent's identity only when its `harness::spawn` named no `agent` and no
+    `options.system_prompt`: to the run's profile when its parent ran it, and
+    to the `default_only` layer opening with `You are an iii agent worker.`
+    when its parent ran no profile.
   - `runtime_context_malformed`: the frozen `runtime_context` aid does not
     open with `Your session id is <id>.`, names a working directory other
     than the one sent (else `harness::filesystem::info.default_root`, with
@@ -218,11 +219,14 @@ what broke.
 - A generation ran off its route (`model_misrouted`): a root generation not on
   the subject's provider and model, or a child not on the model its spawn
   named, else its parent's, with the provider its spawn named, else its
-  parent's. Sessions on an agent profile's route are not judged.
+  parent's. Sessions on an agent profile's route are not judged; a root on
+  `default` names no route, so it and the children that continue it are.
 - A session that runs with the subject's thinking switch off (`--thinking
   off`) still reasoned (`reasoning_while_disabled`): reasoning tokens or a
   non-empty thinking block. Children inherit the switch unless their spawn
-  names a thinking level; sessions on an agent profile are not judged.
+  names a thinking level; sessions on an agent profile are not judged,
+  except a root on `default`, which sets no effort, and the children that
+  continue it.
 
   Each of these leaves the run incomplete and keeps its score, like a lost
   function result.
@@ -1764,7 +1768,7 @@ A dispatch names what to test, where, and with whom:
 | `suite` | A suite id from `config/test-plan.json`, or one suite as JSON. |
 | `stack` | A stack in [`stacks/`](stacks/) by name (default `default`), or stack YAML. |
 | `model` | `provider/model` the subject runs. |
-| `profile` | Optional Directory agent profile the subject runs as. |
+| `profile` | Optional Directory agent profile the subject runs as. Without it, the stack's `agent_profile`, else the profile the tests fix, else `default`. |
 | `execution_id` | Optional Release Control execution. Without it the run only produces artifacts. |
 
 Top-level `stacks/*.yaml` presets and `config/agents/*.md` profiles are
@@ -1777,7 +1781,7 @@ A stack is an iii Compose project plus `iii` (a release, or `latest` for the
 newest `iii/v*` release candidate, as Release Control resolves it), an
 optional `template`
 (`<id>` or `<id>@<revision>` of `iii-hq/templates`) and an optional
-`agent_profile`, the profile an execution that names none runs as. Credentials never go in a
+`agent_profile`, the profile an execution that names none runs as (without it, `default`). Credentials never go in a
 stack: the executor stamps the namespace, the runner's data directory, the
 model's provider, what the suite needs and the private env file per group.
 It also turns off the prompt guidance (`scrapling.inject_guidance`) of the
@@ -2044,9 +2048,20 @@ missing fails resolution. A profile model overrides the plan model;
 `provider::model` also selects its provider. Results record the resolved
 subject model and the profile configuration hash. **Run again** resolves the
 same profile id in its test stack. Comparisons stay manual in Release Control.
-Omitting `profile` keeps the built-in agent, unless the stack names an
-`agent_profile`: the `onboarding` stack does, so there the run takes that
-profile and the profile-loading route above.
+Omitting `profile` runs the subject as iii-directory's `default`, the profile
+a new conversation starts with in the product (the `iii/base` kit's Default),
+unless the stack names an `agent_profile`: the `onboarding` stack does, so
+there the run takes that profile and the profile-loading route above. On a
+stack with no kits and no template agents or skills, a run that names no
+profile keeps the stack's own Directory: iii-directory installs `iii/base` by
+itself and serves its `default`. Wherever the Directory is isolated (a named
+profile, kits, or a template's agents or skills), `default` is the copy
+bundled in iii-directory, which also serves until the kit lands. The two are
+the same text at `iii/base` 0.1.1; the runner does not wait for the kit. The
+Harness's own prompt is the profile `iii`. Runners up to 0.59.0 ran that
+prompt when no profile was named, so do not pool their rounds with later
+ones: the dashboard shows both as no profile, and the runner version tells
+them apart.
 
 ### Deepwork
 
@@ -2257,6 +2272,9 @@ read from `main` at dispatch. The grading rules and the limits are the
 runner's too: the table above describes this checkout, and 0.58.0 still
 charges a directory search in `minimal_path` and holds
 `terminal_client_review` to 32,768 output tokens a reply.
+
+The rounds below ran on runners up to 0.59.0, where no profile meant the
+Harness's own prompt (now the profile `iii`), not `default`.
 
 Read each test by itself, never a suite mean, and read cost and time first.
 Measured on 18 executions of the ladder on `deepseek/deepseek-flash` between
