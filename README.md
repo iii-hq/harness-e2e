@@ -2909,6 +2909,16 @@ prompt when no profile was named, so do not pool their rounds with later
 ones: the dashboard shows both as no profile, and the runner version tells
 them apart.
 
+On an isolated Directory that `default` comes without the `iii/base` kit: the
+profile text is the one of the stack's iii-directory, and there is no
+`iii-backend` skill. `workflow-base-kit` is the `workflow` stack plus the
+pinned kit `iii/base@0.1.2`, to run the `workflow` suite with the kit a
+product project holds:
+
+```bash
+gh workflow run exact-stack-e2e.yml -f suite=workflow -f stack=workflow-base-kit -f model=deepseek/deepseek-flash
+```
+
 ### Deepwork
 
 In Release Control, select suite **deepwork**, stack **deepwork**, and agent
@@ -3023,7 +3033,9 @@ on the `workflow` stack. In Release Control, select suite **workflow**, stack
 **workflow**, and agent profile **workflow-e2e**, the Workflow kit working
 alone (below); for the default agent, leave the profile out. Run it with no
 profile and with each profile on one stack and model, and compare the arms
-test by test.
+test by test. Stack **workflow-base-kit** is the same stack with kit
+`iii/base` installed
+(see [Agent profile and project template](#agent-profile-and-project-template)).
 
 | Tier | Test | What it asks | A low score under a profile means |
 | --- | --- | --- | --- |
