@@ -301,6 +301,11 @@ fn unexpected_outcome(
 /// engine unreachable: the runner's failure, not the subject's.
 pub(crate) const UNOBSERVABLE: &str = "could not sample the session tree";
 
+/// The watchdog's copy when a session another harness runs asked the person a
+/// question and no turn followed: nobody was there to answer, or the answer
+/// started nothing. The stack's failure, not the subject's.
+pub(crate) const ASKED_PERSON: &str = "the session asked the person";
+
 fn ensure_not_cancelled(cancellation: Option<&watch::Receiver<bool>>) -> Result<()> {
     if cancellation.is_some_and(|receiver| *receiver.borrow()) {
         bail!(crate::report::EXECUTION_CANCELLED);
@@ -346,7 +351,8 @@ pub(crate) struct WaitOptions<'a> {
     /// How the root's turns are meant to end (`Scenario::expected_root_outcome`).
     pub expected_outcome: TurnStatus,
     /// Another harness runs the session (`SubjectConfig::harness`): the tree
-    /// is complete when the awaited root turn has ended as expected.
+    /// is complete when the awaited root turn has ended as expected, or, when
+    /// that turn ended on a question to the person, when a later one has.
     pub foreign: bool,
 }
 
@@ -370,6 +376,11 @@ pub(crate) async fn wait_until_complete<O: TreeObserver>(
     let mut previous_metrics = None;
     let mut unobservable = None;
     let mut expects_wake = false;
+    // The root turn of another harness that ended on a question to the person
+    // (a folder-trust card, say). The answer opens the turn that goes on, so
+    // this one is never the end, answered or not.
+    let mut asked: Option<String> = None;
+    let mut open_asks = 0;
     let mut machine = ObserveMachine::new(root_session_id, expected_turn_id, expected_outcome);
     let mut cancellation = cancellation.cloned();
 
@@ -387,9 +398,13 @@ pub(crate) async fn wait_until_complete<O: TreeObserver>(
             }
             // A root parked on an armed wake that never fires reads as stuck too.
             let parked = if expects_wake {
-                "; the root status still expects a wake"
+                "; the root status still expects a wake".to_string()
+            } else if open_asks > 0 {
+                format!("; {ASKED_PERSON} {open_asks} question(s) that nobody answered")
+            } else if asked.is_some() {
+                format!("; {ASKED_PERSON} a question, and no turn followed its answer")
             } else {
-                ""
+                String::new()
             };
             bail!(
                 "scenario {scenario_id} made no observable progress for {}s while waiting for \
@@ -431,10 +446,17 @@ pub(crate) async fn wait_until_complete<O: TreeObserver>(
                 }
                 EventKind::Progress => {
                     last_progress = tokio::time::Instant::now();
+                    if foreign {
+                        open_asks = event.open_asks;
+                        if open_asks > 0 {
+                            asked = Some(event.turn_id.clone());
+                        }
+                    }
                     match observer.pull_metrics(root_session_id).await {
                         Ok(metrics) => {
                             let _ = totals_changed(&mut previous_metrics, &metrics);
-                            let ended = foreign && event.status == expected_outcome;
+                            let ended =
+                                foreign && event.status == expected_outcome && open_asks == 0;
                             if metrics.complete || ended {
                                 // An expected cancellation may be the operator's stop.
                                 if event.status == TurnStatus::Cancelled {
@@ -471,7 +493,7 @@ pub(crate) async fn wait_until_complete<O: TreeObserver>(
                 continue;
             }
         };
-        let mut current_turn_observed = machine.expected_turn_id.is_none();
+        let mut current_turn_observed = machine.expected_turn_id.is_none() && asked.is_none();
         match observer.pull_root_status(root_session_id).await {
             Ok(Some(status)) => {
                 ensure_not_cancelled(cancellation.as_ref())?;
@@ -497,6 +519,16 @@ pub(crate) async fn wait_until_complete<O: TreeObserver>(
                 if expected_ended {
                     machine.expected_turn_id = None;
                     current_turn_observed = true;
+                }
+                if foreign {
+                    open_asks = status.open_asks;
+                    let ended =
+                        machine.expected_turn_id.is_none() && status.status == expected_outcome;
+                    if ended && open_asks > 0 {
+                        asked = status.turn_id.clone();
+                    }
+                    current_turn_observed =
+                        ended && open_asks == 0 && (asked.is_none() || status.turn_id != asked);
                 }
                 if log_heartbeat {
                     tracing::info!(
@@ -580,6 +612,10 @@ mod tests {
         fn set_metrics(&self, metrics: SessionMetricsResponse) {
             *self.metrics.lock().unwrap() = metrics;
         }
+
+        fn set_status(&self, status: StatusReport) {
+            *self.status.lock().unwrap() = status;
+        }
     }
 
     #[async_trait]
@@ -620,6 +656,7 @@ mod tests {
             status,
             terminal,
             result_error: result_error.map(str::to_string),
+            open_asks: 0,
         })
     }
 
@@ -662,6 +699,7 @@ mod tests {
             expects_wake,
             result_error: result_error.map(str::to_string),
             stop_reason: None,
+            open_asks: 0,
             validation_retries: 0,
             transient_resumes: 0,
         })
@@ -994,6 +1032,89 @@ mod tests {
         let polled = Injected::new(metrics(false, 1, 0), failed());
         let error = wait_foreign(&polled).await.unwrap_err().to_string();
         assert_eq!(error, "turn ended as Failed: Codex has no model \"o9\".");
+    }
+
+    /// The root turn of another harness, ended as completed with `open_asks`
+    /// questions to the person open: its status, and the event of its end.
+    fn asked(turn_id: &str, open_asks: u32) -> (StatusReport, TurnCompletedEvent) {
+        let status = root_status(turn_id, TurnStatus::Completed, false, None);
+        let ended = event("root", turn_id, TurnStatus::Completed, true, None);
+        (
+            StatusReport::from_normalized(StatusReportPayload {
+                open_asks,
+                ..status.into_normalized()
+            }),
+            TurnCompletedEvent::from_normalized(TurnCompletedPayload {
+                open_asks,
+                ..ended.into_normalized()
+            }),
+        )
+    }
+
+    /// A question to the person (a folder-trust card, say) ends the turn of
+    /// another harness as completed, and the answer opens the turn that does
+    /// the work: the turn that asked is never the end of the session.
+    #[tokio::test]
+    async fn a_foreign_turn_that_ended_on_a_question_to_the_person_is_not_the_end() {
+        let waits = "the session asked the person 1 question(s) that nobody answered";
+        // Nobody answers: the wait ends as stuck, and says what it waited on.
+        let (status, ended) = asked("turn-1", 1);
+        let observer = Injected::new(metrics(false, 1, 0), status.clone());
+        observer.push(ended.clone());
+        let error = wait_foreign(&observer).await.unwrap_err().to_string();
+        assert!(error.contains(waits), "{error}");
+
+        let polled = Injected::new(metrics(false, 1, 0), status.clone());
+        let error = wait_foreign(&polled).await.unwrap_err().to_string();
+        assert!(error.contains(waits), "{error}");
+
+        // Answered, with no turn open yet: the turn that asked, now with no
+        // question open, is still not the end.
+        let (answered, _) = asked("turn-1", 0);
+        let observer = Injected::new(metrics(false, 1, 0), status.clone());
+        let drive = async {
+            observer.push(ended.clone());
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            observer.set_status(answered.clone());
+        };
+        let (result, _) = tokio::join!(wait_foreign(&observer), drive);
+        let error = result.unwrap_err().to_string();
+        assert!(
+            error.ends_with(
+                "the session asked the person a question, and no turn followed its answer"
+            ),
+            "{error}"
+        );
+
+        // The turn the answer opened ends the session, with the work it did
+        // (7 function calls), seen in its event...
+        let (_, next) = asked("turn-2", 0);
+        let observer = Injected::new(metrics(false, 1, 0), status.clone());
+        let drive = async {
+            observer.push(ended.clone());
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            observer.set_metrics(metrics(false, 1, 7));
+            observer.push(next);
+        };
+        let (result, _) = tokio::join!(wait_foreign(&observer), drive);
+        let settled = result.unwrap();
+        assert!(settled.complete);
+        assert_eq!(settled.totals.function_calls, 7);
+
+        // ...or in the status alone, once that turn is the one that ended.
+        let observer = Injected::new(metrics(false, 1, 0), status);
+        let drive = async {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            let running = root_status("turn-2", TurnStatus::Running, false, None);
+            observer.set_status(running);
+            observer.set_metrics(metrics(false, 1, 7));
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            observer.set_status(asked("turn-2", 0).0);
+        };
+        let (result, _) = tokio::join!(wait_foreign(&observer), drive);
+        let settled = result.unwrap();
+        assert!(settled.complete);
+        assert_eq!(settled.totals.function_calls, 7);
     }
 
     /// A scenario that drives the root turn into a failure on purpose reads

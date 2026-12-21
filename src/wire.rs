@@ -261,6 +261,11 @@ pub struct StatusReportPayload {
     /// here and no `result_error`.
     #[serde(default)]
     pub stop_reason: Option<String>,
+    /// Questions to the person the session still waits on. A question ends
+    /// the turn of another harness as completed, and its answer opens the
+    /// turn that goes on.
+    #[serde(default)]
+    pub open_asks: u32,
     #[serde(default)]
     pub validation_retries: u32,
     #[serde(default)]
@@ -278,6 +283,9 @@ pub struct TurnCompletedPayload {
     pub terminal: bool,
     #[serde(default)]
     pub result_error: Option<String>,
+    /// Questions to the person still open as the turn ended.
+    #[serde(default)]
+    pub open_asks: u32,
 }
 
 pub type TurnCompletedEvent = Observed<TurnCompletedPayload>;

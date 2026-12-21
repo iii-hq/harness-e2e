@@ -3616,7 +3616,9 @@ fn subject_failure(phase: FailurePhase, message: String) -> RunFailure {
         failure.code = "provider_transport_failed".into();
         return failure;
     }
-    if message.contains(crate::observe::UNOBSERVABLE) {
+    if message.contains(crate::observe::UNOBSERVABLE)
+        || message.contains(crate::observe::ASKED_PERSON)
+    {
         return infrastructure_failure(phase, message);
     }
     let status = if is_resource_limit(&message) {
@@ -3889,6 +3891,7 @@ mod tests {
             expects_wake: false,
             result_error: Some("token budget exhausted".into()),
             stop_reason: None,
+            open_asks: 0,
             validation_retries: 0,
             transient_resumes: 0,
         })
@@ -5676,11 +5679,17 @@ mod tests {
         // A completed turn may have ended inside the deadline and been observed late.
         assert!(turn_wait_outcome("kanban-c1", Ok(()), deadline()).is_ok());
 
-        // A wait the stack could not observe, or a provider outage, is not the subject's.
+        // A wait the stack could not observe, a question to the person nobody
+        // answered, or a provider outage, is not the subject's.
         for stack_fault in [
             format!(
                 "scenario kanban-c1 {} e2e_x for 1800s: connection refused",
                 crate::observe::UNOBSERVABLE
+            ),
+            format!(
+                "scenario kanban-c1 made no observable progress for 1800s while waiting for the \
+                 complete session tree e2e_x; {} 1 question(s) that nobody answered",
+                crate::observe::ASKED_PERSON
             ),
             format!("turn ended as Failed: {}", PROVIDER_TRANSPORT_FAILURES[0]),
         ] {

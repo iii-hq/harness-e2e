@@ -443,6 +443,11 @@ cargo run --locked --bin harness-e2e -- run \
   not by harness.
 - The stuck timeout sees progress only in the function calls of the
   transcript: a turn that makes none for that long is stopped.
+- A question to the person, such as Claude Code's folder-trust card, ends the
+  other harness's turn, and its answer opens the turn that goes on. The run
+  waits for that turn. A question nobody answers within the stuck timeout, or
+  whose answer starts no turn, ends the run as an infrastructure failure: it
+  gets no score and stays out of the mean.
 - Test plans and Release Control dispatches always run in iii.
 
 ## Scenarios
