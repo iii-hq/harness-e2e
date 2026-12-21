@@ -1845,7 +1845,8 @@ Preparation resolves the rest, once:
    each pinned worker once per repository, commit and folder, in its own
    container, with no token or credentials and nothing else running: the
    commits' code runs there. The cache entry holds only the builds of those
-   commits: `target/worker-builds`, which GitHub restores and saves with
+   commits, compiled two at a time in the release profile without link-time
+   optimization: `target/worker-builds`, which GitHub restores and saves with
    `actions/cache` around this step alone, or its own folder under
    `worker-builds/` in a Docker execution's data directory, mounted into
    this step alone. It copies the build into the contract

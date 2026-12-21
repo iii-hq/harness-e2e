@@ -969,6 +969,8 @@ class CommitPinTests(unittest.TestCase):
             self.assertEqual(json.loads((built / "build.json").read_text())["commit"], self.FULL)
             cargo = next(command for command, _ in calls if command[0] == "cargo")
             self.assertEqual(cargo[:5], ["cargo", "build", "--release", "--locked", "--bin"])
+            environment = next(kwargs["env"] for command, kwargs in calls if command[0] == "cargo")
+            self.assertEqual(environment["CARGO_PROFILE_RELEASE_LTO"], "off")
             fetch = next(command for command, _ in calls if "fetch" in command)
             self.assertEqual(fetch[-2:], ["https://github.com/iii-hq/workers.git", self.FULL])
             self.assertFalse(any("GITHUB_TOKEN" in kwargs["env"] for _, kwargs in calls))
@@ -982,6 +984,24 @@ class CommitPinTests(unittest.TestCase):
                 patch.object(prepare_execution.subprocess, "run", side_effect=self.fake_build([], "node")), \
                 self.assertRaisesRegex(prepare_execution.ResolutionError, "not a Rust worker"):
             prepare_execution.build_worker(pin, Path(directory))
+
+    def test_containers_that_share_a_pin_share_its_build(self):
+        harness = {"worker": "harness", "repository": "iii-hq/workers", "path": "harness", "commit": self.FULL}
+        ade = {**harness, "worker": "ade", "path": "ade"}
+        built = []
+
+        def build(pin, cache):
+            built.append(pin["path"])
+            return cache / pin["path"]
+
+        with patch.object(prepare_execution, "build_worker", side_effect=build):
+            folders = prepare_execution.build_workers({"a": harness, "b": ade, "c": harness}, Path("/cache"))
+        self.assertEqual(sorted(built), ["ade", "harness"])
+        self.assertEqual(folders, {"a": Path("/cache/harness"), "b": Path("/cache/ade"), "c": Path("/cache/harness")})
+
+        with patch.object(prepare_execution, "build_worker", side_effect=prepare_execution.ResolutionError("broken")), \
+                self.assertRaisesRegex(prepare_execution.ResolutionError, "broken"):
+            prepare_execution.build_workers({"a": harness, "b": ade}, Path("/cache"))
 
     def test_a_build_another_execution_completed_first_stands_and_leftovers_go(self):
         pin = {"worker": "harness", "repository": "iii-hq/workers", "path": "harness", "commit": self.FULL}

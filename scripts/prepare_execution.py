@@ -35,6 +35,7 @@ reports go to. Everything else is resolved here, once for the whole execution:
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import hashlib
 import json
 import os
@@ -45,6 +46,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -520,6 +522,16 @@ def resolve_commits(stack: dict[str, Any], token: str | None, iii_version: str) 
     return commits
 
 
+# A pinned commit is compiled for this execution alone, so its release build
+# leaves out what only pays off in a binary that ships: link-time
+# optimization, and one codegen unit per crate. The optimization level is the
+# manifest's. It is the difference between two and six minutes for `harness`.
+FAST_RELEASE = {"CARGO_PROFILE_RELEASE_LTO": "off", "CARGO_PROFILE_RELEASE_CODEGEN_UNITS": "16"}
+# The first cargo of a repository installs the toolchain its
+# rust-toolchain.toml names, and rustup does not take two at once.
+TOOLCHAIN = threading.Lock()
+
+
 def build_worker(pin: dict[str, Any], cache: Path) -> Path:
     """The worker at a pinned commit, built with its own manifest once per
     (repository, commit, folder): a folder of the cache holding the binary
@@ -537,7 +549,7 @@ def build_worker(pin: dict[str, Any], cache: Path) -> Path:
     for stale in built.parent.glob(".build-*"):
         if time.time() - stale.stat().st_mtime > 3600:
             shutil.rmtree(stale, ignore_errors=True)
-    environment = {key: value for key, value in os.environ.items() if key != "GITHUB_TOKEN"}
+    environment = {key: value for key, value in os.environ.items() if key != "GITHUB_TOKEN"} | FAST_RELEASE
     with tempfile.TemporaryDirectory(prefix="harness-e2e-build-") as scratch:
         scratch = Path(scratch)
         source = scratch / "source"
@@ -556,6 +568,8 @@ def build_worker(pin: dict[str, Any], cache: Path) -> Path:
             raise ResolutionError(f"{pin['worker']} at {at} is not a Rust worker; only those are built from a commit")
         binary = str(manifest.get("bin") or pin["worker"])
         # From the worker's folder, so the repository's rust-toolchain.toml applies.
+        with TOOLCHAIN:
+            subprocess.run(["rustc", "--version"], cwd=folder, env=environment, check=True, stdout=sys.stderr)
         subprocess.run(
             ["cargo", "build", "--release", "--locked", "--bin", binary,
              "--manifest-path", str(folder / str(manifest.get("manifest") or "Cargo.toml")),
@@ -584,6 +598,16 @@ def build_worker(pin: dict[str, Any], cache: Path) -> Path:
             if not (built / "build.json").is_file():
                 raise
     return built
+
+
+def build_workers(commits: dict[str, dict[str, Any]], cache: Path) -> dict[str, Path]:
+    """Every pinned container's build, two at a time: a worker's last crates
+    compile one after the other and leave cores idle. A pin two containers
+    share is built once."""
+    pins = {(pin["repository"], pin["commit"], pin["path"]): pin for pin in commits.values()}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        built = dict(zip(pins, pool.map(lambda pin: build_worker(pin, cache), pins.values())))
+    return {name: built[pin["repository"], pin["commit"], pin["path"]] for name, pin in commits.items()}
 
 
 def declare_commits(containers: dict[str, Any], commits: dict[str, dict[str, Any]], folders: dict[str, Path]) -> None:
@@ -908,8 +932,7 @@ def command_commits(args: argparse.Namespace) -> None:
         return
     stack = load_yaml((directory / "stack.yaml").read_text())
     folders = {}
-    for name, pin in commits.items():
-        built = build_worker(pin, args.cache_dir.resolve())
+    for name, built in build_workers(commits, args.cache_dir.resolve()).items():
         folders[name] = (directory / "workers" / name).resolve()
         shutil.rmtree(folders[name], ignore_errors=True)
         shutil.copytree(built, folders[name])
