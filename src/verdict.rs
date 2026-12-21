@@ -27,7 +27,10 @@
 //! scores or more on each side. An arm that mixes models or stacks, sides
 //! that differ in more than the Harness, a results.json that does not parse
 //! or has no `scenarios` list (skipped) and a scenario without a
-//! `scenario_id` (skipped) are warnings.
+//! `scenario_id` (skipped) are warnings. A compared test whose counted A runs
+//! that report `mechanism_evidence.reached` show it true on fewer than half of
+//! them gives a warning that the mechanism does not bind. Runs without the
+//! field are left out of that share, and the verdict stands.
 //!
 //! Figures. Quality is the official run score: the suite figure is the mean
 //! over tests of each test's mean, Δ = (Σ mean_B − Σ mean_A) / K. Cost is
@@ -186,6 +189,8 @@ pub struct Run {
     /// Each worker's resolved version, `iii` the engine and `lock` the stack
     /// lock digest, from its results document; empty when not recorded.
     pub stack: BTreeMap<String, String>,
+    /// Whether the run reached its scenario's mechanism; None when the report does not say.
+    pub reached: Option<bool>,
 }
 
 /// What one criterion awarded in a run.
@@ -420,6 +425,7 @@ fn run_of(scenario: &str, behavior: Option<&str>, attempt: &str, run: &Value) ->
         peak_context_tokens: run["efficiency"]["peak_context_tokens"].as_f64(),
         cache_comparable: run["efficiency"]["cache_comparable"].as_bool(),
         criteria,
+        reached: run["mechanism_evidence"]["reached"].as_bool(),
         ..Run::default()
     }
 }
@@ -965,6 +971,7 @@ pub fn compare(a: &[Run], b: &[Run], rule: &Rule) -> Comparison {
         ));
     }
     warnings.extend(input_warnings(a, b, &shared));
+    warnings.extend(unbound_warnings(a, &shared));
     if quality.is_some() && cost.is_some() && costs.len() < scores.len() {
         let priced = costs.iter().map(|cell| cell.key).collect::<BTreeSet<_>>();
         let unpriced = scores
@@ -1168,6 +1175,39 @@ fn input_warnings(a: &[Run], b: &[Run], shared: &[Key]) -> Vec<String> {
         }
     }
     warnings
+}
+
+/// The least share of A's counted runs that report the fact which must have
+/// reached the mechanism; below it, the mechanism does not bind.
+const MIN_REACHED_SHARE: f64 = 0.5;
+
+/// Each compared scenario whose counted A runs that report
+/// `mechanism_evidence.reached` show it true on fewer than half of them.
+fn unbound_warnings(a: &[Run], shared: &[Key]) -> Vec<String> {
+    let shared = shared.iter().collect::<BTreeSet<_>>();
+    let mut by = BTreeMap::<&str, (usize, usize)>::new();
+    for run in a
+        .iter()
+        .filter(|run| run.counted && shared.contains(&(run.scenario.clone(), run.behavior.clone())))
+    {
+        if let Some(reached) = run.reached {
+            let (held, n) = by.entry(run.scenario.as_str()).or_default();
+            *held += usize::from(reached);
+            *n += 1;
+        }
+    }
+    by.into_iter()
+        .filter(|&(_, (held, n))| (held as f64) < MIN_REACHED_SHARE * n as f64)
+        .map(|(scenario, (held, n))| {
+            format!(
+                "A: {scenario} reached its mechanism in {held} of {n} counted {}, under {:.0}%: \
+                 the mechanism does not bind on the base arm, so the comparison does not \
+                 measure it.",
+                number(n, "run", "runs"),
+                MIN_REACHED_SHARE * 100.0
+            )
+        })
+        .collect()
 }
 
 /// The verdict table; no cost reads like an inconclusive one, and an
@@ -2939,6 +2979,68 @@ mod tests {
                 "The sides' stacks differ in more than the Harness (A / B): llm-router 1.4.36 / \
                  1.4.37."
             ]
+        );
+    }
+
+    #[test]
+    fn a_base_arm_that_rarely_reached_the_mechanism_is_warned_and_the_verdict_stands() {
+        let reached_arm = |side: &str, reached: [Option<bool>; 4]| {
+            reached
+                .iter()
+                .enumerate()
+                .map(|(i, r)| Run {
+                    reached: *r,
+                    ..run(
+                        &format!("{side}{i}"),
+                        "context_pressure",
+                        80.0 + i as f64,
+                        0.1,
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        let b = reached_arm("b", [None; 4]);
+        let binds = |w: &String| w.contains("does not bind");
+        let rare = compare(
+            &reached_arm("a", [Some(true), Some(false), Some(false), None]),
+            &b,
+            &Rule::default(),
+        );
+        assert!(
+            rare.warnings.contains(
+                &"A: context_pressure reached its mechanism in 1 of 3 counted runs, under 50%: \
+                  the mechanism does not bind on the base arm, so the comparison does not \
+                  measure it."
+                    .to_string()
+            ),
+            "{:?}",
+            rare.warnings
+        );
+        let half = compare(
+            &reached_arm("a", [Some(true), Some(true), Some(false), Some(false)]),
+            &b,
+            &Rule::default(),
+        );
+        assert!(!half.warnings.iter().any(binds));
+        let unknown = compare(&reached_arm("a", [None; 4]), &b, &Rule::default());
+        assert!(!unknown.warnings.iter().any(binds));
+        assert_eq!(
+            (rare.verdict, rare.qualifier),
+            (unknown.verdict, unknown.qualifier)
+        );
+        assert_eq!(
+            run_of(
+                "context_pressure",
+                None,
+                "a0",
+                &serde_json::json!({"mechanism_evidence": {"scenario": "context_pressure", "reached": false}})
+            )
+            .reached,
+            Some(false)
+        );
+        assert_eq!(
+            run_of("context_pressure", None, "a0", &serde_json::json!({})).reached,
+            None
         );
     }
 }

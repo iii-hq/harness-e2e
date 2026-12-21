@@ -1662,6 +1662,14 @@ that leaves every run of a test at one score takes that test out of the
 count, which can bring another test's adjusted p under α. Property tests
 check it with uneven runs per test and with a sweep of B's cost.
 
+When fewer than half of the base arm's (A's) counted runs of a compared test
+reached the test's mechanism (`mechanism_evidence.reached`: a compaction or a
+prompt past the usable window for `context_pressure`, a `harness::on-timer`
+observe call for `timer_wake`), the comparison warns that the mechanism does
+not bind. The verdict stands, but it does not measure that mechanism. Runs
+that do not report the fact are left out of the share. The Trends overview
+verdict does not read the fact, so it never shows this warning.
+
 When the runs cannot tell, it says how many runs per test each arm would
 need, the runs made kept, to settle what is undecided: quality at the margin
 (non-inferior or, below −5 points, inferior), and the cost (below +5%, or more
