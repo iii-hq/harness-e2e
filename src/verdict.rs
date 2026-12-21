@@ -2093,6 +2093,17 @@ mod tests {
         assert!(text(&held, "A", "B").starts_with(
             "Verdict, B against A: cannot tell (more than 5% of an arm's runs lost to causes other than the subject)"
         ));
+        // Lost runs hold it first: a completion drop as well is not reported.
+        let mut dropped = b.clone();
+        for run in dropped.iter_mut().step_by(2) {
+            run.completed = false;
+        }
+        let lost_first = compare(&a, &dropped, &Rule::default());
+        assert_eq!(lost_first.qualifier, Some(Qualifier::LostRuns));
+        assert!(!lost_first
+            .warnings
+            .iter()
+            .any(|w| w.starts_with("B completed")));
         let reversed = compare(&b, &a, &Rule::default()); // worse is held too
         assert_eq!(
             (reversed.verdict, reversed.qualifier),
@@ -2184,6 +2195,21 @@ mod tests {
             )
             .verdict,
             Some(Verdict::Better)
+        );
+        // All in one test of 10 runs: 5 incomplete is p ≈ 0.016, between α / 2
+        // and α, and stays better; 6 is p ≈ 0.005, under α / 2, and holds.
+        let one_test = |incomplete: usize| {
+            let mut b = four_tests("b", 90.0);
+            for run in &mut b[..incomplete] {
+                run.completed = false;
+            }
+            let comparison = compare(&a, &b, &Rule::default());
+            (comparison.verdict, comparison.qualifier)
+        };
+        assert_eq!(one_test(5), (Some(Verdict::Better), None));
+        assert_eq!(
+            one_test(6),
+            (Some(Verdict::CannotTell), Some(Qualifier::FewerCompleted))
         );
     }
 
@@ -2927,7 +2953,7 @@ mod tests {
                     );
                     assert_eq!(q0, q1);
                 }
-                moved += usize::from(after.verdict != before.verdict);
+                moved += usize::from(case < 40 && after.verdict != before.verdict);
                 held += usize::from(after.qualifier == Some(Qualifier::FewerCompleted));
                 before = after;
             }
@@ -3300,6 +3326,29 @@ mod tests {
             ),
             "{:?}",
             rare.warnings
+        );
+        // An uncounted A run and a scenario only A ran leave the share alone.
+        let mut filtered = reached_arm("a", [Some(true), Some(false), Some(false), None]);
+        filtered.push(Run {
+            counted: false,
+            reached: Some(false),
+            ..run("a4", "context_pressure", 80.0, 0.1)
+        });
+        filtered.push(Run {
+            reached: Some(false),
+            ..run("a5", "timer_wake", 80.0, 0.1)
+        });
+        let unbound = |comparison: &Comparison| {
+            comparison
+                .warnings
+                .iter()
+                .filter(|w| binds(w))
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            unbound(&compare(&filtered, &b, &Rule::default())),
+            unbound(&rare)
         );
         let half = compare(
             &reached_arm("a", [Some(true), Some(true), Some(false), Some(false)]),

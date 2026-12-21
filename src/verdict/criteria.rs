@@ -958,6 +958,7 @@ mod tests {
         assert!(text(&health, "A", "B").contains(&format!("Warning: {broken}")));
         // Full on one arm: no warning.
         assert!(warnings(&arm("a", 9, Some(0.0)), &arm("b", 9, Some(10.0))).is_empty());
+        assert!(warnings(&arm("a", 9, Some(10.0)), &arm("b", 9, Some(0.0))).is_empty());
         // Eight counted runs on B: insufficient data, no warning.
         assert!(warnings(&arm("a", 9, Some(0.0)), &arm("b", 8, Some(0.0))).is_empty());
         // Never evaluated (null) on either arm: not evaluated, not never full.

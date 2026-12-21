@@ -513,6 +513,22 @@ mod tests {
             reached(ID, &compacted, Some(&metrics(100_000, true))),
             Some(true)
         );
+        // A compaction is enough: no window needed, and none outgrown.
+        assert_eq!(reached(ID, &compacted, None), Some(true));
+        let relieved = t(vec![
+            assistant("t1", 1, 30_000),
+            compaction("t1", 2, "e_t1_1_assistant", "## Goal\n- read", 20_000),
+        ]);
+        assert_eq!(
+            reached(ID, &relieved, Some(&metrics(100_000, true))),
+            Some(true)
+        );
+        // A prompt that exactly fills the window reached it.
+        let full = t(vec![assistant("t1", 1, 100_000)]);
+        assert_eq!(
+            reached(ID, &full, Some(&metrics(100_000, false))),
+            Some(true)
+        );
         // Pressured and never compacted: reached, and the engagement gate breaks.
         let pressured = t(vec![
             assistant("t1", 1, 60_000),

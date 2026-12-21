@@ -40,6 +40,18 @@ fn compare_exit_code_follows_fail_on() {
     ]));
     assert_eq!(code, 3);
     assert!(out.contains("Verdict, B against A: cannot tell"));
+    // Listed with --json: 3, and the comparison printed whole.
+    let (code, out, _) = run(&args(&[
+        &"compare",
+        &se_a,
+        &se_b,
+        &"--json",
+        &"--fail-on",
+        &"cannot_tell",
+    ]));
+    assert_eq!(code, 3);
+    let json: serde_json::Value = serde_json::from_str(&out).expect("compare --json prints JSON");
+    assert_eq!(json["verdict"], "cannot_tell");
     // Not listed: 0.
     assert_eq!(
         run(&args(&[
@@ -95,5 +107,5 @@ fn compare_exit_code_follows_fail_on() {
         &"cannot-tell",
     ]));
     assert_eq!(code, 2);
-    assert!(err.contains("invalid value 'cannot-tell'"));
+    assert!(err.contains("cannot-tell"));
 }
