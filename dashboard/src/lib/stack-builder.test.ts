@@ -164,12 +164,13 @@ describe('stack builder', () => {
     expect(verdicts[1]?.lead).toBe('Would be ignored.')
     expect(verdicts[2]?.lead).toBe('Pins it for runs that pick a zai model.')
     expect(verdicts[3]?.lead).toBe('Pins the runner.')
-    // canvas and iii-directory, which the executor adds where a run needs
+    // canvas, ade and iii-directory, which the executor adds where a run needs
     // them, are pinned like the runner and the providers; a worker is
     // compared by package, not by the container's name.
     const exempt = status(
       [
         pkg('canvas'),
+        pkg('ade'),
         pkg('iii-directory'),
         { ...pkg('router'), worker: 'package://llm-router' },
         { ...pkg('fp'), name: 'queue' },
@@ -178,6 +179,7 @@ describe('stack builder', () => {
     )
     expect(exempt.verdicts.map((verdict) => verdict?.lead)).toEqual([
       'Pins canvas for visual tests.',
+      'Pins ade for Console page tests.',
       'Pins iii-directory for runs with an agent profile.',
       'Pins the template’s llm-router.',
       'Would be ignored.',

@@ -80,6 +80,7 @@ export function addedWhenItRuns(
     { name: 'harness-e2e', why: 'the runner, in every group' },
     { name: 'the model’s provider', why: 'for the model a run picks' },
     { name: 'canvas', why: 'for visual tests' },
+    { name: 'ade', why: 'for tests that drive a Console page' },
     { name: 'iii-directory', why: directory },
   ]
 }
@@ -90,6 +91,7 @@ function addedByExecutor(name: string) {
   return (
     name === 'harness-e2e' ||
     name === 'canvas' ||
+    name === 'ade' ||
     name === 'iii-directory' ||
     name.startsWith('provider-')
   )
@@ -190,6 +192,12 @@ export function judge(
         tone: 'info',
         lead: 'Pins canvas for visual tests.',
         text: 'The template doesn’t bring it; the executor adds canvas to the groups that build a visual worker, at this version.',
+      }
+    if (own === 'ade')
+      return {
+        tone: 'info',
+        lead: 'Pins ade for Console page tests.',
+        text: 'The template doesn’t bring it; the executor adds ade to the groups whose test drives a Console page, at this version.',
       }
     if (own === 'iii-directory')
       return {
@@ -421,9 +429,11 @@ export function pickerGroups({
                   ? 'added with its model'
                   : own === 'canvas'
                     ? 'added for visual tests'
-                    : own === 'iii-directory'
-                      ? 'added with an agent profile'
-                      : ''
+                    : own === 'ade'
+                      ? 'added for Console page tests'
+                      : own === 'iii-directory'
+                        ? 'added with an agent profile'
+                        : ''
     return {
       name,
       sub: worker,

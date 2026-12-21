@@ -1780,6 +1780,12 @@ optional `template`
 `agent_profile`, the profile an execution that names none runs as. Credentials never go in a
 stack: the executor stamps the namespace, the runner's data directory, the
 model's provider, what the suite needs and the private env file per group.
+What the suite needs is a worker only some tests use, added to their groups
+and to no other: Canvas where a visual Worker is built, and the Console
+(`ade`) where a test drives a page injected into it (`chess_engine_build`,
+`form_flow_build`, `state_machine_canvas_build`, `onboarding_tour`). The
+Harness is headless and brings neither. A stack or template that declares
+either one keeps its own.
 It also turns off the prompt guidance (`scrapling.inject_guidance`) of the
 `browser` the runner brings, the one `compose::add` writes with the runner's
 graph: browser 0.3 would otherwise append its scraping guidance to every

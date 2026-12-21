@@ -124,6 +124,18 @@ def worker_name(source: str) -> str:
     return str(source).removeprefix("package://").rsplit("/", 1)[-1]
 
 
+# Workers the executor adds for the tests that need them, and for no other:
+# Canvas where a visual worker is built, and the Console (`ade`) where a test
+# drives a page injected into it. The Harness is headless and brings neither.
+# shortcut: added at `latest`, so a stack that pins a Harness whose graph
+# resolves `ade` to another version is refused by Compose; declare `ade` in
+# that stack at the version its Harness brings.
+TEST_WORKERS = {
+    "canvas": {"form_flow_build", "state_machine_canvas_build"},
+    "ade": {"chess_engine_build", "form_flow_build", "state_machine_canvas_build", "onboarding_tour"},
+}
+
+
 def declared_base() -> dict[str, Any]:
     """The Compose project of the default stack."""
     stack = load_yaml(DEFAULT_STACK.read_text())
@@ -1003,18 +1015,22 @@ def project_scaffold(
         if group is None:
             raise ValueError(f"unknown campaign group: {group_id}")
         group_scenarios = set(group["scenarios"])
-    # Canvas only where a visual worker is built. The stack assembled for the
-    # whole suite carries it when any group needs it; a group that does not
-    # leaves it out again, with what only Canvas brought in.
-    if {"form_flow_build", "state_machine_canvas_build"} & group_scenarios:
-        if not declares("canvas"):
-            if "canvas" in containers:
-                raise ValueError("container canvas is already used by another worker")
-            containers["canvas"] = {"worker": "package://canvas", "version": DEFAULT_SELECTOR}
-    elif template is None and runtime.get("lock"):
+    # A worker only some tests need joins only where one of them runs. The
+    # stack assembled for the whole suite carries it when any group needs it; a
+    # group that does not leaves it out again, with what only it brought in.
+    needed = {package for package, tests in TEST_WORKERS.items() if tests & group_scenarios}
+    # A template may declare the worker under its alias (`console` for `ade`).
+    alias = {package: name for name, package in (template_packages or {}).items()}
+    for package in sorted(needed):
+        if not declares(package) and not declares(alias.get(package, package)):
+            if package in containers:
+                raise ValueError(f"container {package} is already used by another worker")
+            containers[package] = {"worker": f"package://{package}", "version": DEFAULT_SELECTOR}
+    if template is None and runtime.get("lock"):
         graphs = runtime["lock"].get("graphs") or {}
-        others = {node for root, nodes in graphs.items() if root != "canvas" for node in nodes}
-        for name in {"canvas", *graphs.get("canvas", [])} - others:
+        unneeded = set(TEST_WORKERS) - needed
+        others = {node for root, nodes in graphs.items() if root not in unneeded for node in nodes}
+        for name in {node for package in unneeded for node in (package, *graphs.get(package, []))} - others:
             containers.pop(name, None)
     provider = contract["suite"]["subject"]["provider"]
     if not re.fullmatch(r"[a-z][a-z0-9-]*", provider):
