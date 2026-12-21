@@ -72,6 +72,18 @@ fn pressure(transcript: &Value, metrics: Option<&SessionMetricsResponse>) -> Opt
     (usable > 0).then(|| (last + summarized) as f64 / usable as f64)
 }
 
+/// Whether the run compacted or its prompt outgrew the usable window;
+/// `None` when the window is unknown.
+pub(super) fn reached(
+    transcript: &Value,
+    metrics: Option<&SessionMetricsResponse>,
+) -> Option<bool> {
+    if !compactions(transcript).is_empty() {
+        return Some(true);
+    }
+    pressure(transcript, metrics).map(|p| p >= 1.0)
+}
+
 /// The longitudinal measurements the context report carries.
 pub fn measurements(transcript: &Value, metrics: &SessionMetricsResponse) -> Vec<Value> {
     let mut measured = vec![json!({
@@ -486,5 +498,35 @@ mod tests {
                 json!({"id": "context_pressure", "value": 1.1, "unit": "ratio"}),
             ]
         );
+    }
+
+    #[test]
+    fn a_run_reached_the_context_manager_when_it_compacted_or_outgrew_its_window() {
+        let reached = crate::mechanism_gates::reached;
+        let t = |entries: Vec<Value>| json!({"messages": entries});
+        let compacted = t(vec![
+            assistant("t1", 1, 90_000),
+            compaction("t1", 2, "e_t1_1_assistant", "## Goal\n- read", 70_000),
+        ]);
+        assert_eq!(
+            reached(ID, &compacted, Some(&metrics(100_000, true))),
+            Some(true)
+        );
+        // Pressured and never compacted: reached, and the engagement gate breaks.
+        let pressured = t(vec![
+            assistant("t1", 1, 60_000),
+            assistant("t1", 2, 120_000),
+        ]);
+        assert_eq!(
+            reached(ID, &pressured, Some(&metrics(100_000, false))),
+            Some(true)
+        );
+        let within = t(vec![assistant("t1", 1, 90_000)]);
+        assert_eq!(
+            reached(ID, &within, Some(&metrics(100_000, false))),
+            Some(false)
+        );
+        assert_eq!(reached(ID, &within, None), None);
+        assert_eq!(reached(ID, &within, Some(&metrics(0, false))), None);
     }
 }

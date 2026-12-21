@@ -5373,6 +5373,7 @@ mod tests {
                 ]),
             )]
             .into(),
+            reached: None,
         });
 
         observe_harness(&harness_subject(None), &mut report);

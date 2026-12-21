@@ -61,6 +61,9 @@ pub struct MechanismEvidence {
     /// A gate whose probe is absent is not judged: a replayed run has none.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub probes: BTreeMap<String, Value>,
+    /// Whether the run reached the scenario's mechanism: for context_pressure a compaction or a prompt past the usable window, for timer_wake a harness::on-timer observe call whatever its outcome. Absent for any other scenario, or when the window is unknown. No gate reads it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reached: Option<bool>,
 }
 
 /// One broken gate: its id and what was observed.
@@ -108,6 +111,20 @@ pub fn violations(report: &E2eRunReport) -> Vec<HarnessViolation> {
             detail: format!("{gate}: {detail}"),
         })
         .collect()
+}
+
+/// Whether the run reached its scenario's mechanism; `None` when the
+/// scenario has no such fact or the window is unknown.
+pub fn reached(
+    scenario: &str,
+    transcript: &Value,
+    metrics: Option<&SessionMetricsResponse>,
+) -> Option<bool> {
+    match scenario {
+        context_pressure::ID => context_pressure::reached(transcript, metrics),
+        timer_wake::ID => Some(timer_wake::reached(transcript)),
+        _ => None,
+    }
 }
 
 /// One `pre_generate` call the observer saw for the root session.
@@ -374,6 +391,7 @@ pub async fn capture(
     Some(MechanismEvidence {
         scenario: armed.scenario.clone(),
         probes,
+        reached: reached(&armed.scenario, attempt.transcript, Some(attempt.metrics)),
     })
 }
 

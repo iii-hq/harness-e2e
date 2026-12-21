@@ -311,7 +311,11 @@ for it), so while one of these attempts runs, every step on the stack makes one
 extra round trip to the runner. `persistent_state`'s observer also appends one
 line to the prompt, which its behavior digest covers, and its gate requires
 each step's messages to begin with the messages of the step before: the
-Harness never rewrites what it already sent.
+Harness never rewrites what it already sent. `mechanism_evidence.reached` says
+whether the run reached the mechanism at all: a compaction or a prompt past the
+usable window for `context_pressure`, a `harness::on-timer` observe call for
+`timer_wake`. No gate reads it, and `compare` warns when the base arm rarely
+did.
 
 Each criterion has a `description`, the question the subject is scored on, and
 a `label`, a 3–8 word statement the test card shows ("Stored record matches

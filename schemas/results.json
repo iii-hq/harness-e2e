@@ -1986,6 +1986,13 @@
           "type": "object",
           "additionalProperties": true
         },
+        "reached": {
+          "description": "Whether the run reached the scenario's mechanism: for context_pressure a compaction or a prompt past the usable window, for timer_wake a harness::on-timer observe call whatever its outcome. Absent for any other scenario, or when the window is unknown. No gate reads it.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "scenario": {
           "type": "string"
         }
