@@ -92,6 +92,11 @@ impl Scenario for TerminalClientReview {
         true
     }
 
+    // Revision 1: the grader reads the calls an fp::batch carried.
+    fn grader_revision(&self) -> u32 {
+        1
+    }
+
     fn case(&self, _seed: u64) -> Result<ScenarioCase> {
         ScenarioCase::new(
             ID,

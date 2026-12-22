@@ -126,6 +126,11 @@ impl Scenario for PersistentState {
         Some("An agent can update a record in iii state without losing or corrupting the fields it was not asked to change. If it fails, an agent can silently corrupt or drop user data it was only meant to update.")
     }
 
+    // Revision 1: the grader reads the calls an fp::batch carried, and counts the ones that failed inside it.
+    fn grader_revision(&self) -> u32 {
+        1
+    }
+
     fn case(&self, seed: u64) -> anyhow::Result<ScenarioCase> {
         ScenarioCase::new(
             ID,

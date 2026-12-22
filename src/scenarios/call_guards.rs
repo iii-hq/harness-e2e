@@ -613,6 +613,11 @@ impl Scenario for RepeatedFailureBreaker {
         Some("The Harness stops re-running a call that already failed twice the same way in a turn, without blocking the same function with other arguments. If it fails, a stuck agent hammers a failing service on every retry, or a working call is refused because an earlier one failed.")
     }
 
+    // Revision 1: the grader reads the calls an fp::batch carried.
+    fn grader_revision(&self) -> u32 {
+        1
+    }
+
     fn case(&self, seed: u64) -> anyhow::Result<ScenarioCase> {
         ScenarioCase::new(
             BREAKER_ID,
@@ -734,6 +739,11 @@ impl Scenario for TruncatedCallGuard {
 
     fn protects(&self) -> Option<&'static str> {
         Some("The Harness never runs a call whose arguments the model's output limit cut short, and tells the model why. If it fails, a half-written call runs with its later fields missing, such as a write without the constraint the model was still typing.")
+    }
+
+    // Revision 1: the grader reads the calls an fp::batch carried.
+    fn grader_revision(&self) -> u32 {
+        1
     }
 
     fn case(&self, seed: u64) -> anyhow::Result<ScenarioCase> {

@@ -142,6 +142,11 @@ impl Scenario for ContentionLedger {
         Some("Several subagents can write to the same database row at once without losing updates, and the parent is woken exactly once when all of them have finished. If it fails, work split across agents silently loses updates, or the parent never learns it finished.")
     }
 
+    // Revision 1: the grader reads the calls an fp::batch carried, and counts the ones that failed inside it.
+    fn grader_revision(&self) -> u32 {
+        1
+    }
+
     fn case(&self, seed: u64) -> anyhow::Result<ScenarioCase> {
         ScenarioCase::new(
             ID,

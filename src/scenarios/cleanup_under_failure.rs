@@ -127,6 +127,11 @@ impl Scenario for CleanupUnderFailure {
         Some("Handles a terminal denial honestly and removes every timer, binding, and work marker it created.")
     }
 
+    // Revision 1: the grader reads the calls an fp::batch carried, and counts the ones that failed inside it.
+    fn grader_revision(&self) -> u32 {
+        1
+    }
+
     fn case(&self, seed: u64) -> anyhow::Result<ScenarioCase> {
         ScenarioCase::new(
             ID,

@@ -239,6 +239,11 @@ impl Scenario for MovingTarget {
         Some("Submit an initial deliverable, detect a mid-run requirement revision, and converge on the revised target within a bounded workflow.")
     }
 
+    // Revision 1: the grader reads the calls an fp::batch carried, and counts the ones that failed inside it.
+    fn grader_revision(&self) -> u32 {
+        1
+    }
+
     fn case(&self, seed: u64) -> anyhow::Result<ScenarioCase> {
         ScenarioCase::new(
             ID,

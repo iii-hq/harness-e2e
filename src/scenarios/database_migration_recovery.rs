@@ -184,6 +184,11 @@ impl Scenario for DatabaseMigrationRecovery {
         Some("An agent can resume a half-finished database migration with iii database transactions, run it again safely, and leave data outside the migration untouched. If it fails, agents can leave a production migration half-done or applied twice.")
     }
 
+    // Revision 1: the grader reads the calls an fp::batch carried.
+    fn grader_revision(&self) -> u32 {
+        1
+    }
+
     fn case(&self, seed: u64) -> anyhow::Result<ScenarioCase> {
         ScenarioCase::new(
             ID,
