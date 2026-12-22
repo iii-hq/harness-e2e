@@ -1142,9 +1142,11 @@ cargo run --locked --bin harness-e2e -- run \
 - The checks of iii's own loop are skipped: the prompt surface and the harness
   invariants.
 - Scenarios whose turns or gates are iii's own are refused: composite and
-  adaptive flows, scenarios with mechanism gates, and the memory cases. A
-  scenario graded on iii function ids (`minimal_path`,
-  `git_regression_forensics`) runs, without the points those calls earn.
+  adaptive flows, scenarios with mechanism gates, the memory cases, the
+  Harness contract and mechanism tests, the judge tests, and the usage replay
+  of a spent turn limit. A scenario graded on iii function ids
+  (`minimal_path`, `git_regression_forensics`) runs, without the points those
+  calls earn.
 - `--runs-dir` is refused: the runs history is keyed by model and provider,
   not by harness.
 - The stuck timeout sees progress only in the function calls of the
@@ -1154,6 +1156,8 @@ cargo run --locked --bin harness-e2e -- run \
   waits for that turn. A question nobody answers within the stuck timeout, or
   whose answer starts no turn, ends the run as an infrastructure failure: it
   gets no score and stays out of the mean.
+- A provider stall is not detected on another harness, so a run cut short by
+  its provider counts against the subject there.
 - Test plans and Release Control dispatches always run in iii.
 
 ## Scenarios

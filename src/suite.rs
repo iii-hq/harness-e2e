@@ -267,7 +267,11 @@ pub async fn run_suite(mut config: SuiteRunConfig) -> Result<SuiteRunOutcome> {
         &control_plane,
     )
     .context("resolve system-under-test identity")?;
-    config.subject.agent = pinned_agent_profile(&config.scenarios, config.subject.agent.take())?;
+    config.subject.agent = subject_agent_profile(
+        &config.scenarios,
+        config.subject.agent.take(),
+        config.subject.harness.as_deref(),
+    )?;
     let agent = match config.subject.agent.as_deref() {
         Some(id) => Some(
             resolve_agent_profile(&context, id)
@@ -288,12 +292,6 @@ pub async fn run_suite(mut config: SuiteRunConfig) -> Result<SuiteRunOutcome> {
     let subject_model = match config.subject.harness.as_deref() {
         // Its model is the other harness's own, which the router need not know.
         Some(harness) => {
-            if let Some(agent) = config.subject.agent.as_deref() {
-                bail!(
-                    "agent profile {agent}, passed or pinned by a scenario, applies only to \
-                     the iii harness, not to {harness}"
-                );
-            }
             if let Some((scenario, why)) = config
                 .scenarios
                 .iter()
@@ -1086,6 +1084,50 @@ fn case_seeds_for_key(scenario: &ScenarioId, fixed: Option<u64>, rotating: &[u64
     case_seeds(*scenario, fixed, rotating)
 }
 
+/// Scenarios that grade iii's own Harness, loop, hooks or judge.
+const III_SUBJECT: &[&str] = &[
+    "harness_contract_probe",
+    "dispatch_pipeline",
+    "binding_contract_probe",
+    "turn_failure_surface",
+    "context_compaction",
+    "session_continuity",
+    "steer_and_stop",
+    "router_fault_contract",
+    "structured_output",
+    "subtree_deletion",
+    "spawn_depth_cap",
+    "prompt_layers",
+    "long_transcript_tail",
+    "context_engineering",
+    "result_bounds",
+    "project_days",
+    "restart_recovery",
+    "approval_roundtrip",
+    "repeated_failure_breaker",
+    "truncated_call_guard",
+    "validation_loop",
+    "validation_chain",
+    "validation_scope_enforcement",
+    "subagent_validation",
+    "subagent_validation_failure",
+    "mechanical_reaction",
+    "receiving_operation",
+    "fanout_ladder",
+    "depth_ladder",
+    "quorum_fan_in",
+    "wake_chain_soak",
+    "research_pipeline",
+    "cleanup_under_failure",
+    "ask_handshake",
+    "judge_quality_jevbench_easy",
+    "judge_quality_jevbench_original",
+    "judge_quality_jevbench_hard",
+    "judge_quality_typed_decisions",
+    // Its turn limit is iii's budget, which another harness is not given.
+    "usage_turn_limit_after_failed_runner",
+];
+
 /// Why the scenario cannot run in another harness than iii, when it cannot:
 /// what it sends or gates is iii's own, so the result would not be the other
 /// harness's.
@@ -1097,6 +1139,8 @@ fn iii_only(scenario: ScenarioId) -> Option<&'static str> {
         Some("gates a mechanism of iii's own loop")
     } else if crate::scenarios::memory::IDS.contains(&scenario.as_str()) {
         Some("teaches and recalls through iii's memory")
+    } else if III_SUBJECT.contains(&scenario.as_str()) {
+        Some("grades iii's own harness")
     } else {
         None
     }
@@ -1279,6 +1323,29 @@ impl ResolvedAgentProfile {
 /// iii-directory's `default`, the one a new conversation starts with in the
 /// product (kit `iii/base`). The Harness's own prompt is the profile `iii`.
 pub(crate) const DEFAULT_AGENT_PROFILE: &str = "default";
+
+/// The profile of the run's session. An agent profile is iii's own: on
+/// another harness none is defaulted, and one that is passed or fixed by a
+/// test is refused.
+fn subject_agent_profile(
+    scenarios: &[ScenarioId],
+    requested: Option<String>,
+    harness: Option<&str>,
+) -> Result<Option<String>> {
+    let Some(harness) = harness else {
+        return pinned_agent_profile(scenarios, requested);
+    };
+    let pinned = scenarios
+        .iter()
+        .find_map(|scenario| scenario.module().agent_profile());
+    match requested.as_deref().or(pinned) {
+        Some(agent) => bail!(
+            "agent profile {agent}, passed or pinned by a scenario, applies only to \
+             the iii harness, not to {harness}"
+        ),
+        None => Ok(None),
+    }
+}
 
 /// The profile the run's session takes: the one its tests fix, else the
 /// requested one, else [`DEFAULT_AGENT_PROFILE`]. A run whose tests fix
@@ -2481,7 +2548,7 @@ async fn run_with_technical_retries(
             },
         )
         .await;
-        mark_provider_stall(&mut report);
+        mark_provider_stall(subject, &mut report);
         if retry_attempts.len() < technical_retries as usize
             && scenario_id.execution_kind().replay_safe()
             && is_retryable_technical_failure(&report)
@@ -3742,7 +3809,11 @@ fn provider_stall_evidence(report: &E2eRunReport) -> Option<String> {
 /// the subject's: it leaves the mean as provider infrastructure, like a turn
 /// the provider failed outright. A run that still reached every point keeps
 /// its result: the recovery worked.
-fn mark_provider_stall(report: &mut E2eRunReport) {
+fn mark_provider_stall(subject: &SubjectConfig, report: &mut E2eRunReport) {
+    // Another harness stores no usage, so its absence says nothing about the stream.
+    if subject.foreign() {
+        return;
+    }
     let fell_short = report.score.is_some_and(|score| score < 100)
         || report.completion != crate::report::CompletionState::Completed;
     let subject_owned = report
@@ -4428,6 +4499,17 @@ mod tests {
         ] {
             assert!(refused(id), "{id}");
         }
+        for id in III_SUBJECT {
+            assert!(refused(id), "{id}");
+        }
+        for id in [
+            "harness_contract_probe",
+            "long_transcript_tail",
+            "judge_quality_typed_decisions",
+            "usage_turn_limit_after_failed_runner",
+        ] {
+            assert!(refused(id), "{id}");
+        }
         // One turn, and a scripted dialogue, whose turns all go through the send.
         for id in ["plain_answer", "pending_board"] {
             assert!(!refused(id), "{id}");
@@ -4537,6 +4619,36 @@ mod tests {
                 .unwrap()
                 .as_deref(),
             Some("default")
+        );
+    }
+
+    #[test]
+    fn a_run_on_another_harness_takes_no_agent_profile() {
+        let plain = [ScenarioId::PlainAnswer];
+        // The default profile is iii's: naming none on another harness runs with none.
+        assert_eq!(
+            subject_agent_profile(&plain, None, Some("codex")).unwrap(),
+            None
+        );
+        let refused = |scenarios: &[ScenarioId], requested: Option<&str>| {
+            subject_agent_profile(scenarios, requested.map(Into::into), Some("codex"))
+                .unwrap_err()
+                .to_string()
+        };
+        let passed = refused(&plain, Some("tech-lead"));
+        assert!(passed.contains("agent profile tech-lead"), "{passed}");
+        assert!(passed.contains("not to codex"), "{passed}");
+        let pinned = refused(&[ScenarioId::OnboardingTour], None);
+        assert!(
+            pinned.contains("agent profile ade-worker-builder"),
+            "{pinned}"
+        );
+        // In iii nothing changes.
+        assert_eq!(
+            subject_agent_profile(&plain, None, None)
+                .unwrap()
+                .as_deref(),
+            Some(DEFAULT_AGENT_PROFILE)
         );
     }
 
@@ -5666,7 +5778,7 @@ mod tests {
                 "content": [{ "type": "text", "text": "I'll check the brief" }] } },
         ] }));
         for report in [&mut resumed, &mut cut] {
-            mark_provider_stall(report);
+            mark_provider_stall(&harness_subject(None), report);
             assert_eq!(report.status, RunStatus::InfrastructureError);
             assert_eq!(
                 report.cause,
@@ -5678,7 +5790,7 @@ mod tests {
         // Full marks despite the stall: the recovery worked, the run counts.
         let mut recovered = full_marks_run(serde_json::json!({ "messages": [] }));
         recovered.transient_recovery = resumed.transient_recovery.clone();
-        mark_provider_stall(&mut recovered);
+        mark_provider_stall(&harness_subject(None), &mut recovered);
         assert_eq!(recovered.status, RunStatus::Passed);
         assert!(recovered.failures.is_empty());
 
@@ -5687,9 +5799,21 @@ mod tests {
             { "message": { "role": "assistant", "stop_reason": "end",
                 "usage": { "input": 10, "output": 2 } } },
         ] }));
-        mark_provider_stall(&mut metered);
+        mark_provider_stall(&harness_subject(None), &mut metered);
         assert!(metered.failures.is_empty());
         assert_eq!(metered.cause, Some(crate::report::RunCause::Evaluated));
+
+        // Another harness stores no usage: the same transcript stays the subject's.
+        let mut foreign = short(serde_json::json!({ "messages": [
+            { "message": { "role": "assistant", "stop_reason": "end" } },
+        ] }));
+        let codex = SubjectConfig {
+            harness: Some("acp-codex".into()),
+            ..harness_subject(None)
+        };
+        mark_provider_stall(&codex, &mut foreign);
+        assert!(foreign.failures.is_empty());
+        assert_eq!(foreign.cause, Some(crate::report::RunCause::Evaluated));
     }
 
     #[test]

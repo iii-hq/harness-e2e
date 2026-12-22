@@ -380,6 +380,8 @@ pub(crate) async fn wait_until_complete<O: TreeObserver>(
     // (a folder-trust card, say). The answer opens the turn that goes on, so
     // this one is never the end, answered or not.
     let mut asked: Option<String> = None;
+    // Whether the last status showed a turn other than the one that asked.
+    let mut followed = false;
     let mut open_asks = 0;
     let mut machine = ObserveMachine::new(root_session_id, expected_turn_id, expected_outcome);
     let mut cancellation = cancellation.cloned();
@@ -401,7 +403,7 @@ pub(crate) async fn wait_until_complete<O: TreeObserver>(
                 "; the root status still expects a wake".to_string()
             } else if open_asks > 0 {
                 format!("; {ASKED_PERSON} {open_asks} question(s) that nobody answered")
-            } else if asked.is_some() {
+            } else if asked.is_some() && !followed {
                 format!("; {ASKED_PERSON} a question, and no turn followed its answer")
             } else {
                 String::new()
@@ -499,6 +501,9 @@ pub(crate) async fn wait_until_complete<O: TreeObserver>(
                 ensure_not_cancelled(cancellation.as_ref())?;
                 expects_wake = status.expects_wake;
                 // An older turn that completed is not the awaited turn's outcome.
+                // shortcut: a foreign turn whose end is never delivered, with the
+                // turn an answer opened already in the first status seen, reads as
+                // older and the wait stalls; goes when a turn names its send.
                 let older_completed = status.status == TurnStatus::Completed
                     && machine
                         .expected_turn_id
@@ -527,6 +532,7 @@ pub(crate) async fn wait_until_complete<O: TreeObserver>(
                     if ended && open_asks > 0 {
                         asked = status.turn_id.clone();
                     }
+                    followed = asked.is_some() && status.turn_id != asked;
                     current_turn_observed =
                         ended && open_asks == 0 && (asked.is_none() || status.turn_id != asked);
                 }
@@ -560,7 +566,14 @@ pub(crate) async fn wait_until_complete<O: TreeObserver>(
         }
         // `current_turn_observed` holds only once the awaited turn ended as expected.
         if (metrics.complete || foreign) && current_turn_observed {
-            return Ok(settled(metrics, foreign));
+            if !foreign {
+                return Ok(metrics);
+            }
+            // The turn can end between the sample above and the status that
+            // shows it, so it is sampled again; the sample above stands if
+            // that fails.
+            let after = observer.pull_metrics(root_session_id).await;
+            return Ok(settled(after.unwrap_or(metrics), true));
         }
         if totals_changed(&mut previous_metrics, &metrics) {
             last_progress = tokio::time::Instant::now();
@@ -589,6 +602,9 @@ mod tests {
         /// Cancels the execution while the metrics are sampled, between the
         /// loop's own cancellation check and the root status.
         cancel_on_sample: Mutex<Option<watch::Sender<bool>>>,
+        /// What the metrics become once the root status is read: other
+        /// totals, or an error.
+        metrics_at_status: Mutex<Option<Result<SessionMetricsResponse, String>>>,
     }
 
     impl Injected {
@@ -602,6 +618,7 @@ mod tests {
                 stopped: AtomicBool::new(false),
                 metrics_error: Mutex::new(None),
                 cancel_on_sample: Mutex::new(None),
+                metrics_at_status: Mutex::new(None),
             }
         }
 
@@ -635,6 +652,11 @@ mod tests {
         }
 
         async fn pull_root_status(&self, _root_session_id: &str) -> Result<Option<StatusReport>> {
+            match self.metrics_at_status.lock().unwrap().take() {
+                Some(Ok(metrics)) => self.set_metrics(metrics),
+                Some(Err(error)) => *self.metrics_error.lock().unwrap() = Some(error),
+                None => {}
+            }
             Ok(Some(self.status.lock().unwrap().clone()))
         }
 
@@ -1115,6 +1137,39 @@ mod tests {
         let settled = result.unwrap();
         assert!(settled.complete);
         assert_eq!(settled.totals.function_calls, 7);
+    }
+
+    #[tokio::test]
+    async fn a_turn_that_followed_an_answer_and_stalled_is_the_subject_s_stall() {
+        let (status, ended) = asked("turn-1", 1);
+        let observer = Injected::new(metrics(false, 1, 0), status);
+        let drive = async {
+            observer.push(ended);
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            observer.set_status(root_status("turn-2", TurnStatus::Running, false, None));
+        };
+        let (result, _) = tokio::join!(wait_foreign(&observer), drive);
+        let error = result.unwrap_err().to_string();
+        assert!(error.contains("no observable progress"), "{error}");
+        assert!(!error.contains(ASKED_PERSON), "{error}");
+    }
+
+    #[tokio::test]
+    async fn a_foreign_turn_seen_ending_is_sampled_again() {
+        let observer = Injected::new(metrics(false, 1, 0), status(TurnStatus::Completed, false));
+        *observer.metrics_at_status.lock().unwrap() = Some(Ok(metrics(false, 1, 7)));
+        let settled = wait_foreign(&observer).await.unwrap();
+        assert!(settled.complete);
+        assert_eq!(settled.totals.function_calls, 7);
+    }
+
+    #[tokio::test]
+    async fn a_foreign_turn_seen_ending_keeps_its_first_sample_when_the_second_fails() {
+        let observer = Injected::new(metrics(false, 1, 3), status(TurnStatus::Completed, false));
+        *observer.metrics_at_status.lock().unwrap() = Some(Err("transport timeout".into()));
+        let settled = wait_foreign(&observer).await.unwrap();
+        assert!(settled.complete);
+        assert_eq!(settled.totals.function_calls, 3);
     }
 
     /// A scenario that drives the root turn into a failure on purpose reads
