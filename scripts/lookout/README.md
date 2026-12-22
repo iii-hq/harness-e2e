@@ -237,6 +237,23 @@ It first grades `reference.tar` of the private store, once per execution, and st
 does not start. `<id>/cap.json` keeps the execution's caps and counts every trial that got a folder, a
 refused one too. A trial that is refused, or whose send failed, ends the round. Every level but `C1` needs `lk_score.py`.
 
+## The calibration
+
+`C1` is the metrics domain alone: its 7 functions, its hidden cases and its share of the public ones, in
+60 minutes. It answers one question before the other five domains are written: does one large domain
+separate two arms? It takes one sign-in turn per arm and then one block of the two iii arms:
+
+```bash
+$PY -I scripts/lookout/lk_run.py --execution <id> --arm claude-iii --block 1 --level C1 --model <M> --effort <E> --signin
+$PY -I scripts/lookout/lk_run.py --execution <id> --arm codex-iii --block 1 --level C1 --model <M> --effort <E> --signin
+$PY -I scripts/lookout/lk_block.py --execution <id> --block 1 --level C1 --arms claude-iii,codex-iii \
+  --order-seed <int> --max-trials 2 --max-trial-hours 2 --limit-min 60 \
+  --model claude=<M> --model codex=<M> --effort <E>
+```
+
+Write down, before the run, what each outcome will mean. The report is written by hand from each trial's
+`grade/`, `break.json` and `parity.json`, and stays with the execution's folder, outside the repository.
+
 ## What the iii note reaches
 
 A vendor agent learns iii from the `iii` skill that `iii-directory` serves. `lk_reach.py` reads that
