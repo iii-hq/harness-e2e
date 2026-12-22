@@ -275,7 +275,13 @@ impl Scenario for SequentialPipeline {
             ("state::get", STAGE_PUBLISH, None),
             ("state::set", PIPELINE_RECEIPT, Some(&expected[2].1)),
         ];
+        // A batch may run its calls at once: a read beside the write it must
+        // follow did not wait for it.
+        let one_at_a_time = calls.windows(2).all(|pair| {
+            !common::rode_one_batch(pair[0].call_id.as_deref(), pair[1].call_id.as_deref())
+        });
         let exact_sequence = calls.len() == expected_sequence.len()
+            && one_at_a_time
             && calls.iter().zip(expected_sequence.iter()).all(
                 |(call, (function_id, key, value))| {
                     call.function_id == *function_id
@@ -454,24 +460,34 @@ mod tests {
             .iter()
             .map(|(key, value)| (key.to_string(), value.clone()))
             .collect();
-        let observation = ScenarioObservation::for_test(
-            crate::scenarios::ScenarioId::SequentialPipeline,
-            "control",
-            json!({ "messages": messages }),
-            RECEIPT_TOKEN,
-            vec![CapturedDeliverable {
-                id: DELIVERABLE_ID.to_string(),
-                kind: "state_record".to_string(),
-                content: json!({ "results": results }).into(),
-                invariants: Vec::new(),
-                provenance: Vec::new(),
-            }],
-        );
         let context = E2eContext::from_client(iii_sdk::IIIClient::new("ws://127.0.0.1:1"));
-        let evaluation = SequentialPipeline
-            .evaluate(&context, &observation, "control")
-            .await
-            .unwrap();
+        let evaluation_of = |messages: Vec<Value>| {
+            let observation = ScenarioObservation::for_test(
+                crate::scenarios::ScenarioId::SequentialPipeline,
+                "control",
+                json!({ "messages": messages }),
+                RECEIPT_TOKEN,
+                vec![CapturedDeliverable {
+                    id: DELIVERABLE_ID.to_string(),
+                    kind: "state_record".to_string(),
+                    content: json!({ "results": results }).into(),
+                    invariants: Vec::new(),
+                    provenance: Vec::new(),
+                }],
+            );
+            let context = &context;
+            async move {
+                SequentialPipeline
+                    .evaluate(context, &observation, "control")
+                    .await
+                    .unwrap()
+            }
+        };
+        let award = |evaluation: &ObjectiveEvaluation, id: &str| {
+            let award = evaluation.awards.iter().find(|award| award.id == id);
+            award.unwrap().awarded
+        };
+        let evaluation = evaluation_of(messages.clone()).await;
         let chain = evaluation
             .awards
             .iter()
@@ -483,6 +499,33 @@ mod tests {
             chain.reason
         );
         assert_eq!(chain.awarded, Some(35));
+
+        // The first write and the next stage's read in one batch: six calls
+        // and no error, but the read did not wait for the write.
+        let carried = |entry: usize| {
+            let call = &messages[entry]["message"]["content"][0]["arguments"];
+            (
+                json!({"function": call["function"], "payload": call["payload"]}),
+                json!({"function": call["function"], "status": "ok", "result": {}}),
+            )
+        };
+        let (calls, answers): (Vec<_>, Vec<_>) = [carried(4), carried(6)].into_iter().unzip();
+        let mut batched = messages.clone();
+        batched.splice(
+            4..8,
+            [
+                json!({"message": {"role": "assistant", "content": [
+                    {"type": "function_call", "id": "b", "function_id": "agent_call",
+                     "arguments": {"function": "fp::batch", "payload": {"calls": calls}}}]}}),
+                json!({"message": {"role": "function_result", "function_call_id": "b",
+                                   "function_id": "fp::batch", "is_error": false,
+                                   "details": {"results": answers}}}),
+            ],
+        );
+        let view = common::unbatched(&json!({ "messages": batched }));
+        let evaluation = evaluation_of(view["messages"].as_array().unwrap().clone()).await;
+        assert_eq!(award(&evaluation, "exact_chain"), Some(0));
+        assert_eq!(award(&evaluation, "execution_discipline"), Some(15));
     }
 
     #[test]

@@ -590,6 +590,36 @@ pub struct ScenarioObservation {
 }
 
 impl ScenarioObservation {
+    /// The observation as the graders read it: every batch told as the calls
+    /// it carried (`common::unbatched`), and the calls that failed inside
+    /// one, in this session or in a descendant (`children`), among the
+    /// function call errors. The Harness counts a batch as one call, failed
+    /// only when it was refused whole.
+    pub(crate) fn unbatched<'a>(mut self, children: impl IntoIterator<Item = &'a Value>) -> Self {
+        let failed = |transcript: &Value| {
+            let entries = transcript.get("messages").and_then(Value::as_array);
+            let failed = |entry: &&Value| entry.pointer("/message/is_error") == Some(&true.into());
+            entries.into_iter().flatten().filter(failed).count() as u64
+        };
+        let view = common::unbatched(&self.transcript);
+        let mut hidden = failed(&view).saturating_sub(failed(&self.transcript));
+        for child in children {
+            hidden += failed(&common::unbatched(child)).saturating_sub(failed(child));
+        }
+        if hidden > 0 {
+            // An `Observed` is built only from its payload, so the count changes there.
+            let mut payload = serde_json::to_value(&self.metrics).unwrap_or_default();
+            if let Some(errors) = payload.pointer_mut("/totals/function_call_errors") {
+                *errors = (self.metrics.totals.function_call_errors + hidden).into();
+            }
+            if let Ok(metrics) = serde_json::from_value(payload) {
+                self.metrics = metrics;
+            }
+        }
+        self.transcript = view;
+        self
+    }
+
     /// A complete single-session, single-turn run of `scenario`'s canonical
     /// case, for evaluator tests.
     #[cfg(test)]

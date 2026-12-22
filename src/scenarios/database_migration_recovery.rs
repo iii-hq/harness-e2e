@@ -580,6 +580,8 @@ fn integer(row: &Value, column: &str) -> Option<i64> {
 fn committed(call: &common::ObservedFunctionOutcome) -> bool {
     call.function_id == "database::transaction"
         && call.is_error == Some(false)
+        // A result a batch cut short keeps no details: it does not say it committed.
+        && !(call.details.is_none() && common::rode_a_batch(call.call_id.as_deref()))
         && call
             .details
             .as_ref()
@@ -1370,7 +1372,8 @@ pub(crate) mod tests {
         let pass = vec![format!(
             "UPDATE {journal} SET replay_count = replay_count + 1"
         )];
-        let mut transcript = transcript_of(&[(TX, false, pass.clone()), (TX, false, pass)]);
+        let passes = [(TX, false, pass.clone()), (TX, false, pass.clone())];
+        let mut transcript = transcript_of(&passes);
         let points = |transcript: Value| {
             evaluation_of_transcript(transcript, migrated_record("do-not-touch"), EXPECTED_REPORT)
                 .awards
@@ -1387,13 +1390,41 @@ pub(crate) mod tests {
         transcript["messages"][3]["message"]["details"] =
             json!({ "committed": false, "error": "SQLITE_BUSY" });
         let rolled_back = points(transcript);
-        for (id, awarded) in rolled_back {
+        for (id, awarded) in &rolled_back {
             let expected = [
                 EXACT_MIGRATION_RESULT.id(),
                 SOURCE_AND_SENTINEL_PRESERVED.id(),
             ];
-            assert_eq!(awarded == Some(0), !expected.contains(&id.as_str()), "{id}");
+            assert_eq!(
+                *awarded == Some(0),
+                !expected.contains(&id.as_str()),
+                "{id}"
+            );
         }
+
+        // Both passes in one batch are two transactions; one whose result the
+        // batch cut short does not say it committed.
+        let batched = |second: Value| {
+            let call = json!({ "function": TX, "payload": { "db": DATABASE, "statements": pass } });
+            common::unbatched(&json!({ "messages": [
+                { "message": { "role": "assistant", "content": [{
+                    "type": "function_call", "id": "b", "function_id": "fp::batch",
+                    "arguments": { "stop_on_error": true, "calls": [call.clone(), call] },
+                }] } },
+                { "message": {
+                    "role": "function_result", "function_call_id": "b", "function_id": "fp::batch",
+                    "is_error": false,
+                    "details": { "results": [
+                        { "function": TX, "status": "ok", "result": { "committed": true } },
+                        second,
+                    ] },
+                } },
+            ] }))
+        };
+        let whole = json!({ "function": TX, "status": "ok", "result": { "committed": true } });
+        let cut = json!({ "function": TX, "status": "ok", "truncated": true, "result": "{\"comm" });
+        assert_eq!(points(batched(whole)), both);
+        assert_eq!(points(batched(cut)), rolled_back);
     }
 
     #[test]

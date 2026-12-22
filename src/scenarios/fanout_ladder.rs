@@ -503,7 +503,7 @@ async fn worker_audit(
     let mut leaf_discipline = true;
     let mut single_writes = true;
     for session_id in worker_sessions {
-        let transcript = context.transcript(session_id).await?;
+        let transcript = common::unbatched(&context.transcript(session_id).await?);
         let session_calls = common::function_calls(&transcript);
         let writes: Vec<_> = session_calls
             .iter()

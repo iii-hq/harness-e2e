@@ -438,7 +438,7 @@ async fn relay_audit(
     let mut spawn_counts_ok = lane_chained;
     let mut lane_discipline = lane_chained;
     for (level, session_id) in (1..=depth).zip(chain.iter()) {
-        let transcript = context.transcript(session_id).await?;
+        let transcript = common::unbatched(&context.transcript(session_id).await?);
         let session_calls = common::function_calls(&transcript);
         // Discovery through `engine::functions::*` is expected setup and is
         // exempt from the indiscipline count.

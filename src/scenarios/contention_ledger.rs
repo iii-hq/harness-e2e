@@ -725,7 +725,8 @@ async fn writer_transcripts(
     let mut writers = Vec::new();
     for (writer, session_id) in (0..WRITERS).zip(names.writer_sessions.iter()) {
         if writer_in_tree(observation, names, session_id) {
-            writers.push((writer, context.transcript(session_id).await?));
+            let transcript = context.transcript(session_id).await?;
+            writers.push((writer, common::unbatched(&transcript)));
         }
     }
     Ok(writers)
@@ -763,7 +764,7 @@ fn writer_audit(
         if increments(&calls, names) >= usize::from(INCREMENTS_PER_WRITER) {
             incrementing_children += 1;
         }
-        if writer_calls_contended(&calls, names, *writer) {
+        if writer_calls_contended(&calls, names, *writer) && !done_key_raced(transcript, names) {
             contended_children += 1;
         }
     }
@@ -864,6 +865,28 @@ fn writer_calls_contended(
         && audit_row_count == usize::from(INCREMENTS_PER_WRITER)
         && pairs == expected_pairs
         && done_after_increments
+}
+
+/// Whether the writer sent a done key in one batch with an increment or an
+/// audit row: a batch may run its calls at once, so the key is not known to
+/// come after them.
+fn done_key_raced(transcript: &Value, names: &Names) -> bool {
+    let calls = common::function_invocations(transcript);
+    let counted = |write: &&common::ObservedFunctionInvocation| {
+        writes_primary(&write.call)
+            && common::sql_statements(&write.call.arguments)
+                .into_iter()
+                .any(|sql| is_increment(sql, &names.ledger) || inserts_into(sql, &names.audit))
+    };
+    let done = calls.iter().filter(|done| {
+        done.call.function_id == "state::set"
+            && done.call.arguments.get("scope").and_then(Value::as_str)
+                == Some(names.scope.as_str())
+    });
+    done.flat_map(|done| calls.iter().filter(counted).map(move |write| (done, write)))
+        .any(|(done, write)| {
+            common::rode_one_batch(done.call_id.as_deref(), write.call_id.as_deref())
+        })
 }
 
 /// The root may create tables and seed the accumulator row, but it must never
@@ -1684,6 +1707,57 @@ pub(crate) mod tests {
         let mut short = contended_writer_calls(&names, 1);
         short.remove(0);
         assert!(!writer_calls_contended(&short, &names, 1));
+    }
+
+    /// A done key in one batch with the writes is not known to follow them.
+    #[test]
+    fn a_done_key_batched_with_the_writes_did_not_wait_for_them() {
+        let names = Names::new("audit-run");
+        let mut writes = contended_writer_calls(&names, 1);
+        let done = writes.pop().unwrap();
+        let batch = |calls: &[common::ObservedFunctionCall]| {
+            let (carried, answers): (Vec<_>, Vec<_>) = calls
+                .iter()
+                .map(|call| {
+                    (
+                        json!({ "function": call.function_id, "payload": call.arguments }),
+                        json!({ "function": call.function_id, "status": "ok", "result": {} }),
+                    )
+                })
+                .unzip();
+            vec![
+                json!({ "message": { "role": "assistant", "content": [{
+                    "type": "function_call", "id": "b", "function_id": "fp::batch",
+                    "arguments": { "calls": carried },
+                }] } }),
+                json!({ "message": {
+                    "role": "function_result", "function_call_id": "b", "function_id": "fp::batch",
+                    "is_error": false, "details": { "results": answers },
+                } }),
+            ]
+        };
+        // The writes in one batch, then the done key on its own.
+        let mut after = batch(&writes);
+        after.push(json!({ "message": { "role": "assistant", "content": [{
+            "type": "function_call", "id": "d",
+            "function_id": done.function_id, "arguments": done.arguments,
+        }] } }));
+        let after = common::unbatched(&json!({ "messages": after }));
+        assert!(writer_calls_contended(
+            &common::function_calls(&after),
+            &names,
+            1
+        ));
+        assert!(!done_key_raced(&after, &names));
+        // The done key in the batch of the writes.
+        writes.push(done);
+        let beside = common::unbatched(&json!({ "messages": batch(&writes) }));
+        assert!(writer_calls_contended(
+            &common::function_calls(&beside),
+            &names,
+            1
+        ));
+        assert!(done_key_raced(&beside, &names));
     }
 
     #[test]

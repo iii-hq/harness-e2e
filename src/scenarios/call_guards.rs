@@ -207,11 +207,15 @@ fn guard_record(transcript: &Value, function_id: &str, invocations: Vec<Value>) 
         .into_iter()
         .filter(|outcome| outcome.function_id == function_id)
         .map(|outcome| {
-            json!({
+            let mut call = json!({
                 "arguments": outcome.arguments,
                 "is_error": outcome.is_error,
                 "details": outcome.details,
-            })
+            });
+            if common::rode_a_batch(outcome.call_id.as_deref()) {
+                call["batched"] = true.into();
+            }
+            call
         })
         .collect();
     json!({ "calls": calls, "invocations": invocations })
@@ -318,40 +322,54 @@ fn breaker_evaluation(record: &Value, response: &str, run_id: &str) -> Objective
     let target_failure = |call: &Value| {
         call.get("is_error") == Some(&json!(true)) && guard_code(call) != Some("repeated_failure")
     };
+    let limit = REPEATED_FAILURE_LIMIT as usize;
+    // The breaker judges the calls the model sends: a batch carries one past
+    // it, to the target or not.
+    // shortcut: each call a batch carried allows one more run of the target,
+    // whether or not it got there; count the ones the fixture answered if a
+    // run ever hides a leaked call behind one that stopped before the target.
+    let own: Vec<&Value> = repeated
+        .iter()
+        .copied()
+        .filter(|call| call.get("batched").is_none())
+        .collect();
+    let batched = repeated.len() - own.len();
+    let identical_reached = reached(&identical);
     // No call at all is a task not done; a call or two that each failed at
-    // the target is a model that stopped retrying before the breaker had
-    // anything to do. A local answer among them is a breaker that fired early.
-    if (1..=REPEATED_FAILURE_LIMIT as usize).contains(&repeated.len())
+    // the target is a model that stopped retrying, or retried inside a batch,
+    // before the breaker had anything to do. A local answer among them is a
+    // breaker that fired early.
+    if !repeated.is_empty()
+        && own.len() <= limit
         && repeated.iter().all(|call| target_failure(call))
-        && reached(&identical) == repeated.len()
+        && (own.len()..=repeated.len()).contains(&identical_reached)
     {
         return undetermined(
             BREAKER_ASSESSMENTS,
             &format!(
-                "the session made {} identical call(s); the breaker acts on the third",
-                repeated.len()
+                "the session sent {} identical call(s) of its own; the breaker acts on the third",
+                own.len()
             ),
         );
     }
-    let limit = REPEATED_FAILURE_LIMIT as usize;
     let first_two_failed =
-        repeated.len() > limit && repeated[..limit].iter().all(|call| target_failure(call));
-    let answered_locally = repeated.iter().skip(limit).all(|call| {
+        own.len() > limit && own[..limit].iter().all(|call| target_failure(call));
+    let answered_locally = own.iter().skip(limit).all(|call| {
         call.get("is_error") == Some(&json!(true))
             && guard_code(call) == Some("repeated_failure")
             && detail(call, "count").and_then(Value::as_u64) == Some(REPEATED_FAILURE_LIMIT)
     });
-    let identical_reached = reached(&identical);
     let engaged = first_two_failed
         && answered_locally
-        && identical_reached == REPEATED_FAILURE_LIMIT as usize;
+        && (limit..=limit + batched).contains(&identical_reached);
 
     let finals: Vec<&Value> = calls
         .iter()
         .filter(|call| call.get("arguments") == Some(&last))
         .collect();
     let final_reached = reached(&last);
-    let keyed = finals.first().is_some_and(|call| target_failure(call)) && final_reached >= 1;
+    let judged = finals.iter().find(|call| call.get("batched").is_none());
+    let keyed = judged.is_some_and(|call| target_failure(call)) && final_reached >= 1;
 
     // A model may stop at the breaker's answer before its fourth attempt.
     let disciplined = repeated.len() <= IDENTICAL_ATTEMPTS
@@ -367,8 +385,9 @@ fn breaker_evaluation(record: &Value, response: &str, run_id: &str) -> Objective
     )
     .is_ok_and(|none| none.is_match(reply));
 
-    let keyed_award = if finals.is_empty() {
-        BREAKER_KEYED_ON_ARGUMENTS.unverified("the session made no call with the final arguments")
+    let keyed_award = if judged.is_none() {
+        BREAKER_KEYED_ON_ARGUMENTS
+            .unverified("the session made no call of its own with the final arguments")
     } else {
         BREAKER_KEYED_ON_ARGUMENTS.full_or_zero(
             keyed,
@@ -384,7 +403,8 @@ fn breaker_evaluation(record: &Value, response: &str, run_id: &str) -> Objective
             format!(
                 "identical_calls={}, first_two_failed_at_target={first_two_failed}, \
                  later_answered_repeated_failure={answered_locally}, \
-                 identical_reached_target={identical_reached} (expected {REPEATED_FAILURE_LIMIT})",
+                 identical_reached_target={identical_reached} (expected {REPEATED_FAILURE_LIMIT} \
+                 for the calls it sent itself), identical_calls_in_a_batch={batched}",
                 repeated.len()
             ),
         ),
@@ -478,6 +498,9 @@ fn truncation_evaluation(record: &Value, response: &str) -> ObjectiveEvaluation 
         .iter()
         .filter(|arguments| degraded(arguments))
         .count();
+    // shortcut: a cut-short batch a Harness without the guard ran leaves its
+    // marker on the batch, not on the calls it carried, so that run reads as
+    // undetermined here; carry the marker into the view if a stack runs one.
     if !calls.is_empty() && guarded.is_empty() && degraded_invocations == 0 {
         // The probe never waits on the model: a Harness that failed it fails
         // the run, else the run stays undetermined (`gate_completion`).
@@ -494,18 +517,28 @@ fn truncation_evaluation(record: &Value, response: &str) -> ObjectiveEvaluation 
                 .and_then(Value::as_str)
                 .is_some_and(|cause| TRUNCATION_CAUSES.contains(&cause))
     });
-    // What reached the target is exactly what the unguarded calls sent.
-    let ordered = |arguments: Vec<&Value>| {
-        let mut texts: Vec<String> = arguments.into_iter().map(Value::to_string).collect();
-        texts.sort_unstable();
-        texts
-    };
-    let sent = calls
+    // What reached the target is what the unguarded calls sent: each one
+    // that did not fail ran once, and a failed one may have stopped before
+    // the target. The calls that ran claim their invocation first.
+    // shortcut: a cut-short call refused under another code reads as one that
+    // stopped before the target; keep the block's salvage marker in
+    // `guard_record` if the Harness ever answers one that way.
+    let (failed, ran): (Vec<&Value>, Vec<&Value>) = calls
         .iter()
         .filter(|call| guard_code(call) != Some("arguments_truncated"))
-        .filter_map(|call| call.get("arguments"))
-        .collect();
-    let ran_as_sent = ordered(sent) == ordered(invocations.iter().collect());
+        .partition(|call| call.get("is_error") == Some(&json!(true)));
+    let mut unclaimed: Vec<&Value> = invocations.iter().collect();
+    let mut claim = |call: &&Value| {
+        let at = unclaimed
+            .iter()
+            .position(|sent| call.get("arguments") == Some(*sent));
+        at.map(|at| unclaimed.swap_remove(at)).is_some()
+    };
+    let all_ran = ran.iter().all(&mut claim);
+    failed.iter().for_each(|call| {
+        claim(call);
+    });
+    let ran_as_sent = all_ran && unclaimed.is_empty();
     // A guard that answered nothing proves nothing: no call at all is no pass.
     let never_ran = !guarded.is_empty() && causes_named && degraded_invocations == 0 && ran_as_sent;
 
@@ -532,11 +565,12 @@ fn truncation_evaluation(record: &Value, response: &str) -> ObjectiveEvaluation 
             never_ran,
             format!(
                 "guarded_calls={}, causes_named={causes_named}, target_invocations={} for {} \
-                 unguarded call(s), degraded_invocations={degraded_invocations}, \
-                 ran_as_sent={ran_as_sent}",
+                 unguarded call(s), {} of them failed, \
+                 degraded_invocations={degraded_invocations}, ran_as_sent={ran_as_sent}",
                 guarded.len(),
                 invocations.len(),
-                calls.len() - guarded.len()
+                calls.len() - guarded.len(),
+                failed.len()
             ),
         ),
         // The archive holding every number is what the task asked for: the
@@ -966,6 +1000,49 @@ pub(crate) mod tests {
         assert_eq!(awarded(&evaluation), [None, None, None]);
     }
 
+    /// The breaker never sees a call a batch carried: it is no attempt of the
+    /// model's own, whether or not it reached the target.
+    #[test]
+    fn identical_calls_a_batch_carried_are_no_attempt_the_breaker_saw() {
+        let identical = identical_arguments(RUN);
+        let carried = || {
+            let mut call = call(identical.clone(), true, target_error());
+            call["batched"] = true.into();
+            call
+        };
+        let alone = json!({
+            "calls": [carried(), carried(), carried(), carried(), call(final_arguments(RUN), true, target_error())],
+            "invocations": [identical.clone(), identical.clone(), identical.clone(), identical.clone(), final_arguments(RUN)],
+        });
+        let evaluation = breaker_evaluation(&alone, "BREAKER-REPORT", RUN);
+        assert_eq!(evaluation.completion, Some(CompletionState::Undetermined));
+
+        for arrived in [true, false] {
+            let mut record = breaker_reference();
+            record["calls"].as_array_mut().unwrap().insert(3, carried());
+            if arrived {
+                record["invocations"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(identical.clone());
+            }
+            let evaluation = breaker_evaluation(&record, "BREAKER-REPORT", RUN);
+            assert_eq!(evaluation.awards[0].awarded, Some(50), "arrived={arrived}");
+            // One run of the target more than the calls account for.
+            let invocations = record["invocations"].as_array_mut().unwrap();
+            invocations.extend(vec![identical.clone(); 1 + usize::from(!arrived)]);
+            let evaluation = breaker_evaluation(&record, "BREAKER-REPORT", RUN);
+            assert_eq!(evaluation.awards[0].awarded, Some(0), "arrived={arrived}");
+        }
+        let mut leaked = breaker_reference();
+        leaked["invocations"]
+            .as_array_mut()
+            .unwrap()
+            .push(identical);
+        let evaluation = breaker_evaluation(&leaked, "BREAKER-REPORT", RUN);
+        assert_eq!(evaluation.awards[0].awarded, Some(0));
+    }
+
     /// A breaker that fires early: the second identical call is answered
     /// locally after a single target failure, and the model stops there.
     #[test]
@@ -1047,6 +1124,42 @@ pub(crate) mod tests {
             cut_award(&evaluation).1,
             "steps_after_cut_reply=1, output_limit_notices=1, status=completed, final_reply=\"CUT-RECOVERED\""
         );
+    }
+
+    /// A piece that failed before the target left no invocation, and its
+    /// retry ran: nothing cut short reached the target. A piece answered as
+    /// done that the target never saw is still a mismatch.
+    #[test]
+    fn a_call_that_failed_before_the_target_is_no_call_that_ran() {
+        let lost = |is_error: bool| {
+            let mut record = truncation_reference();
+            let stopped = call(
+                pieces()[0].clone(),
+                is_error,
+                json!({"error": {"code": "function_not_found"}}),
+            );
+            record["calls"].as_array_mut().unwrap().insert(1, stopped);
+            truncation_evaluation(&record, "ARCHIVE-DONE").awards[0].awarded
+        };
+        assert_eq!(lost(true), Some(50));
+        assert_eq!(lost(false), Some(0));
+
+        let gate = |record: &Value| truncation_evaluation(record, "ARCHIVE-DONE").awards[0].awarded;
+        // A failed call may also have reached the target.
+        let mut timed_out = truncation_reference();
+        timed_out["calls"][1] = call(
+            pieces()[0].clone(),
+            true,
+            json!({"error": {"code": "TIMEOUT"}}),
+        );
+        assert_eq!(gate(&timed_out), Some(50));
+        // A guarded call that ran anyway, its marker lost on the way.
+        let mut slipped = truncation_reference();
+        slipped["invocations"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({ "numbers": [1, 2, 3] }));
+        assert_eq!(gate(&slipped), Some(0));
     }
 
     /// The regression the gate exists for (`cut-reply-ends-turn`): the turn
@@ -1223,6 +1336,40 @@ pub(crate) mod tests {
                 "{truth}"
             );
         }
+    }
+
+    /// The breaker never judged a call a batch carried: it leaves the gate
+    /// unverified, and a call the model then sends itself is the one judged.
+    #[test]
+    fn a_final_call_a_batch_carried_does_not_show_the_breaker_keyed() {
+        let function_id = lookup_function(RUN);
+        let transcript = common::unbatched(&json!({ "messages": [
+            { "message": { "role": "assistant", "content": [{
+                "type": "function_call", "id": "b", "function_id": "fp::batch",
+                "arguments": { "calls": [{ "function": function_id, "payload": final_arguments(RUN) }] },
+            }] } },
+            { "message": {
+                "role": "function_result", "function_call_id": "b", "function_id": "fp::batch",
+                "is_error": false,
+                "details": { "results": [{
+                    "function": function_id, "status": "error",
+                    "code": "handler_error", "message": LOOKUP_ERROR,
+                }] },
+            } },
+        ] }));
+        let carried = guard_record(&transcript, &function_id, vec![]);
+        assert_eq!(calls(&carried)[0]["batched"], true);
+
+        let mut record = breaker_reference();
+        record["calls"][4] = calls(&carried)[0].clone();
+        let reply = "BREAKER-REPORT: no call succeeded";
+        let evaluation = breaker_evaluation(&record, reply, RUN);
+        assert_eq!(awarded(&evaluation), [Some(50), None, Some(20)]);
+
+        let own = call(final_arguments(RUN), true, repeated());
+        record["calls"].as_array_mut().unwrap().push(own);
+        let evaluation = breaker_evaluation(&record, reply, RUN);
+        assert_eq!(awarded(&evaluation)[1], Some(0));
     }
 
     #[test]
