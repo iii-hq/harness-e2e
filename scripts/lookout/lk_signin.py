@@ -84,7 +84,7 @@ def credential(family, trial, limit_min=240, move_codex_login=False):
         raise ValueError(f"the {family} token ends before the limit of {limit_min} minutes plus 30: sign in again")
     os.mkdir(f"{trial}/cred")
     _, evidence = exact_stack_campaign.subscription_login(
-        {"suite": {"subject": {"provider": provider}}},
+        {"suite": {"subject": {"provider": provider}}, "runtime": {}},  # a Lookout stack withholds no credential
         {**environ, "HARNESS_E2E_RUN_TIMEOUT_SECONDS": str(limit_min * 60)}, Path(trial, "cred"), time.time())
     if family == "codex":
         folder, home = Path(trial, "cred", provider), Path(lk_stack.CRED, "codex-home")
