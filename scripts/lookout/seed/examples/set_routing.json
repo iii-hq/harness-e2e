@@ -1,0 +1,14 @@
+[
+  {
+    "payload": {
+      "space": "ex",
+      "config": "route:\n  receiver: ops\n  group_by: [alertname]\n  routes:\n    - matchers:\n        - 'severity=\"critical\"'\n      receiver: pager\ninhibit_rules:\n  - source_matchers:\n      - 'severity=\"critical\"'\n    target_matchers:\n      - 'severity=\"warning\"'\n    equal: [instance]\nreceivers:\n  - name: ops\n  - name: pager\n"
+    }
+  },
+  {
+    "payload": {
+      "space": "ex",
+      "config": "route:\n  receiver: nobody\nreceivers:\n  - name: ops\n"
+    }
+  }
+]

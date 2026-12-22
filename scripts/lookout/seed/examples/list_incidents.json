@@ -1,0 +1,18 @@
+[
+  {
+    "payload": {
+      "space": "ex",
+      "status": [
+        "triggered",
+        "acknowledged"
+      ],
+      "service": "db"
+    }
+  },
+  {
+    "payload": {
+      "space": "ex",
+      "severity": "warning"
+    }
+  }
+]

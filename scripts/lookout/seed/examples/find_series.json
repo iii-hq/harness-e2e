@@ -1,0 +1,19 @@
+[
+  {
+    "payload": {
+      "space": "ex",
+      "match": [
+        "up",
+        "{code=~\"5..\"}"
+      ]
+    }
+  },
+  {
+    "payload": {
+      "space": "ex",
+      "match": [
+        "{code=~\".*\"}"
+      ]
+    }
+  }
+]
