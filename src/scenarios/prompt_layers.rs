@@ -15,8 +15,8 @@
 //!   session's `<available_skills>` lists the first and not the second.
 //! - A stored `default` prompt holding `STK-<hex>` becomes the default
 //!   identity, removing it falls back to the embedded prompt (the directory
-//!   refuses a blank body), and the live root keeps the prompt it was
-//!   frozen with.
+//!   refuses a blank body), and a live session with no profile (the enrich
+//!   one) keeps the prompt it was frozen with.
 //! - A side session sent `system_prompt` with the `enrich` strategy runs on
 //!   identity + "\n\n" + custom, keeps it on a send that names no prompt,
 //!   and drops it on a send that names only the strategy.
@@ -307,8 +307,9 @@ impl Scenario for PromptLayers {
             format!("registry-changed notices: {notices:?}"),
         );
         skills_correction(transcript, run_id);
-        stored_default_checks(context, run_id).await;
+        // First, so the stored default written next finds its session live.
         enrich_checks(context, observation, run_id).await;
+        stored_default_checks(context, run_id).await;
         fs_root_checks(context, run_id).await;
         Ok(vec![mechanism::deliverable(DELIVERABLE_ID, run_id)])
     }
@@ -606,13 +607,19 @@ async fn stored_default_checks(context: &E2eContext, run_id: &str) {
             applied["name"]
         ),
     );
-    let frozen = preview_part(context, &mechanism::session_id(run_id), "built_in").await;
+    // The enrich session, not the root: a root on an agent profile never
+    // reads the stored default, so its built-in could not show the marker.
+    // With no such session the preview is the stored default, by its name.
+    let live = preview(context, json!({ "session_id": side(run_id, "enrich") })).await;
+    let live = built_in(&live);
+    let frozen = live["body"].as_str().unwrap_or_default();
     record(
         run_id,
         "live_prompt_frozen",
         !frozen.is_empty() && !frozen.contains(&marker),
         format!(
-            "root built-in: {} chars, carries the stored marker={}",
+            "live session built-in {}: {} chars, carries the stored marker={}",
+            live["name"],
             frozen.len(),
             frozen.contains(&marker)
         ),

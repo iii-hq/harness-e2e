@@ -118,7 +118,8 @@ struct RunArgs {
     provider: String,
 
     /// Run the subject session as this directory agent profile
-    /// (`directory::agents::*`) instead of the Harness built-in identity.
+    /// (`directory::agents::*`). Without it the session runs as the profile
+    /// its tests fix, else `default`; `iii` is the Harness built-in identity.
     #[arg(long, env = "HARNESS_E2E_AGENT")]
     agent: Option<String>,
 

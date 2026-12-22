@@ -61,8 +61,9 @@ export const PROVIDERS = [
 
 /** What the executor adds to a group, whatever the stack declares
  *  (exact_stack_campaign.py project_scaffold). Without a template it never
- *  adds iii-directory: a run with an agent profile needs the stack to
- *  declare it or bring it with a declared worker, or it refuses to start. */
+ *  adds iii-directory: every run resolves its agent profile there (`default`
+ *  when it names none), so the stack has to declare it or bring it with a
+ *  declared worker, or the run refuses to start. */
 export function addedWhenItRuns(
   template: string | null,
   declared: Declared[],
@@ -75,7 +76,7 @@ export function addedWhenItRuns(
       ? 'declared here, for runs with an agent profile'
       : host
         ? `comes with ${host}, for runs with an agent profile`
-        : 'not added: runs with an agent profile need it declared here or brought by a declared worker'
+        : 'not added: every run needs it for its agent profile, declared here or brought by a declared worker'
   return [
     { name: 'harness-e2e', why: 'the runner, in every group' },
     { name: 'the model’s provider', why: 'for the model a run picks' },
