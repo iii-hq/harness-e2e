@@ -1,0 +1,3 @@
+name: lookout-view
+scripts:
+  start: .venv/bin/python worker.py

@@ -92,6 +92,12 @@ class LookoutGradeStart(unittest.TestCase):
             (private / f"cases/hidden/{area}.json").write_text(json.dumps(
                 [{"id": f"{area}-{n:04}", "lib": False, "steps": [{"function": f, "payload": {}} for f in names]}
                  for n, names in enumerate(cases)]))
+        public = private / "public.json"
+        public.write_text(json.dumps([{"id": "p001", "steps": []}, {"id": "p002", "steps": []}]))
+        (private / "cases/public-index.json").write_text(json.dumps({"p001": "amber", "p002": "amber"}))
+        patch = mock.patch.object(GRADE, "PUBLIC", public)
+        patch.start()
+        self.addCleanup(patch.stop)
         self.contract = GRADE.lk_private.level("L4")["functions"]
         self.answer([functions(self.contract)])
 
@@ -186,13 +192,20 @@ class LookoutGradeStart(unittest.TestCase):
         self.assertIsNone(started)
         self.assertEqual((got["stage"], got["breaches"]), ("compose", ["no worker declared"]))
         self.assertEqual(got["areas"], dict.fromkeys(GRADE.lk_private.level("L4")["areas"], 0))
-        self.assertEqual(len(got["cases"]), 34)
+        self.assertEqual((len(got["cases"]), got["public_areas"]), (36, {"amber": 0}))
         self.assertEqual(set(got["cases"].values()), {0})
         # A bare work.tar has no stack files.
         self.assertEqual(self.grade(self.snapshot() + "/work.tar", level="L1")[0]["areas"], {"ember": 0})
         os.remove(f"{GRADE.lk_private.PRIVATE}/cases/hidden/ember.json")
         with self.assertRaisesRegex(FileNotFoundError, "cases/hidden/ember.json"):
             self.grade(self.snapshot(), level="L1")
+
+    def test_the_public_rate_of_an_area_is_recorded_at_l4_only(self):
+        self.run_cases.side_effect = lambda port, cases: {case["id"]: float(case["id"] == "p001") for case in cases}
+        snapshot = self.snapshot({"containers": {"api": {"worker": "path://api"}}})
+        got, _ = self.grade(snapshot)
+        self.assertEqual((got["public_areas"], got["areas"]["amber"]), ({"amber": 0.5}, 0))
+        self.assertEqual(self.grade(snapshot, level="L3")[0]["public_areas"], {})
 
     def test_containers_added_to_the_stack_file_are_graded_with_their_source(self):
         self.answer([functions(self.contract)], containers=[
@@ -384,7 +397,7 @@ class LookoutGradeStart(unittest.TestCase):
         (port, cases), _ = self.run_cases.call_args
         self.assertIn(port, STACK.PORTS)
         self.assertEqual({case["id"] for case in cases}, set(got["cases"]))  # no case is held back
-        self.assertEqual(len(got["cases"]), 34)
+        self.assertEqual(len(got["cases"]), 36)
         domains = GRADE.lk_private.rubric()["domains"]
         for name in ("amber", "ember"):
             share = sum(f not in missing for f in domains[name]["functions"]) / len(domains[name]["functions"])

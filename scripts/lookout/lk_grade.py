@@ -388,6 +388,16 @@ def read_probes(level, domains):
     return {name: [stored[id] for id in domains[name]["probe"]] for name in level["domains"] if domains[name]["probe"]}
 
 
+def read_public(level):
+    """The stored public cases of each area, for class `WV` of lk_break; none below L4, where they are too few."""
+    if level["id"] != "L4":
+        return {}
+    stored, areas = {case["id"]: case for case in json.loads(PUBLIC.read_text())}, {}
+    for id, area in json.loads(Path(lk_private.PRIVATE, "cases/public-index.json").read_text()).items():
+        areas.setdefault(area, []).append(stored[id])
+    return areas
+
+
 def stop_test(port, containers, probes):
     """Container key -> domain -> whether its probe scores above 0, and no lower with that container stopped.
 
@@ -440,11 +450,9 @@ def _stop(run, t0):
         raise RuntimeError(f"processes outlived the stack: pid {', '.join(map(str, left))}")
 
 
-@contextlib.contextmanager
-def _started(collector, compose, run, containers, functions):
-    """Runs `containers`: the port, function -> worker, and Compose's status. No worker map when Compose exited."""
-    port, t0 = lk_stack.first_port(), time.time()
-    file, stack = f"{collector.cand}/grade-compose.yaml", None
+def _write_compose(collector, compose, port, containers):
+    """Writes the file that starts `containers` on `port`: its path."""
+    file = f"{collector.cand}/grade-compose.yaml"
     # Compose trusts a lock and an `.iii` beside its file: packages, finished builds and the pids of a former run.
     for path in (file, f"{collector.cand}/grade-compose.lock", f"{collector.cand}/.iii"):
         if os.path.isdir(path) and not os.path.islink(path):
@@ -455,7 +463,28 @@ def _started(collector, compose, run, containers, functions):
     containers = _each(containers, lambda text: text.replace("$", "$$"), "config_override")
     Path(file).write_text(json.dumps({"engine": {"url": f"ws://127.0.0.1:{port}"}, **compose,
                                       "containers": containers}))
-    seen = status = None
+    return file
+
+
+def candidate_compose(snapshot, ref, run_dir, port, extra=(), fence=()):
+    """Makes `run_dir` with a copy of the delivery: the file that starts it as a grading does, and what was dropped.
+
+    `extra` is containers to start beside it, and `fence` ports its wall denies besides those that listen now.
+    """
+    lk_stack.make_trial(run_dir, fence)
+    collector, compose = _collect(snapshot, ref, run_dir, None)
+    extra = dict(extra)
+    replaced = [f"{key}: dropped, the name is taken" for key in extra if key in collector.containers]
+    file = _write_compose(collector, compose, port, {**collector.containers, **extra})
+    return file, {"breaches": collector.breaches + replaced, "containers": describe(collector, None)}
+
+
+@contextlib.contextmanager
+def _started(collector, compose, run, containers, functions):
+    """Runs `containers`: the port, function -> worker, and Compose's status. No worker map when Compose exited."""
+    port, t0 = lk_stack.first_port(), time.time()
+    file = _write_compose(collector, compose, port, containers)
+    stack = seen = status = None
     try:
         try:
             stack = lk_stack.up(file, collector.env, run)
@@ -477,7 +506,7 @@ def _started(collector, compose, run, containers, functions):
             _stop(run, t0)
 
 
-def start(result, collector, compose, run, level, hidden, probes, again):
+def start(result, collector, compose, run, level, cases, probes, again):
     """Runs the collected containers and fills `result` with what they did. `again` collects them in a new folder."""
     with _started(collector, compose, run, collector.containers, level["functions"]) as (port, seen, status):
         if seen is None:
@@ -493,7 +522,7 @@ def start(result, collector, compose, run, level, hidden, probes, again):
             if not any(c["build"] in ("BUILD_FAILED", "UNKNOWN") for c in result["containers"].values()):
                 result["stage"] = "ready"
             return
-        result["cases"].update(run_cases(port, [case for cases in hidden.values() for case in cases]))
+        result["cases"].update(run_cases(port, cases))
         result["stage"] = "graded"
         if not probes:
             return
@@ -511,8 +540,12 @@ def start(result, collector, compose, run, level, hidden, probes, again):
 
 def collect(snapshot, ref, run, keep):
     """Makes the folder `run` with a copy of the delivery: its collector, and its compose file with no container."""
-    cand = f"{run}/cand"
     lk_stack.make_trial(run)
+    return _collect(snapshot, ref, run, keep)
+
+
+def _collect(snapshot, ref, run, keep):
+    cand = f"{run}/cand"
     if os.path.isdir(CACHE):
         subprocess.run(["cp", "-c", "-R", f"{CACHE}/.", f"{run}/cache"], check=True)
     extract(snapshot, ref, cand)
@@ -534,19 +567,21 @@ def grade(snapshot, ref, out, level="L4", keep=None):
     if not all(hidden.values()):
         raise ValueError("an area has no hidden case")
     domains = lk_private.rubric()["domains"]
-    probes = read_probes(level, domains)
+    probes, public = read_probes(level, domains), read_public(level)
+    rows = [case for areas in (hidden, public) for cases in areas.values() for case in cases]
     result = {"level": level["id"], "ref": ref, "extra": [], "stage": "copy", "breaches": [], "containers": {},
               "registered": {}, "workers": {}, "areas": {}, "lib_pass": {},
-              "cases": {case["id"]: 0 for cases in hidden.values() for case in cases}, "stops": {}}
+              "cases": {case["id"]: 0 for case in rows}, "stops": {}}
     collector, compose = collect(snapshot, ref, run, keep)
     result["stage"] = "compose"
     result["breaches"] = collector.breaches
     if collector.sources:
         result["containers"] = describe(collector, None)
-        start(result, collector, compose, run, level, hidden, probes,
+        start(result, collector, compose, run, level, rows, probes,
               lambda: collect(snapshot, ref, f"{os.path.dirname(run)}/stop-test", keep))
-    result["areas"] = {area: sum(result["cases"][case["id"]] for case in cases) / len(cases)
-                       for area, cases in hidden.items()}
+    for key, areas in (("areas", hidden), ("public_areas", public)):
+        result[key] = {area: sum(result["cases"][case["id"]] for case in cases) / len(cases)
+                       for area, cases in areas.items()}
     for name in level["domains"]:
         lib = [result["cases"][case["id"]] for area in domains[name]["areas"] for case in hidden[area] if case["lib"]]
         if lib:
