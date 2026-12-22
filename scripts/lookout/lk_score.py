@@ -15,7 +15,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import lk_private  # noqa: E402
 
-LIVE, LIBRARY = 0.3, 0.8
+LIVE, LIBRARY, PASS = 0.3, 0.8, 0.7
+CONTAINERS = 12
 LINE_MAX = 1000  # `tomllib` takes a time quadratic in the parts of a dotted key, which is on one line
 
 
@@ -79,9 +80,46 @@ def _uv_lock(text):
     return [_python_name(row.get("name")) for row in _items(_toml(text).get("package"), list) if isinstance(row, dict)]
 
 
-# shortcut: Go and Python files alone; node and rust rows need theirs (Task 9).
+def _json(text):
+    try:
+        # An integer stays text: Python 3.9 converts a long one in a time quadratic in its digits.
+        return _items(json.loads(text, parse_int=str), dict)
+    except (ValueError, RecursionError):
+        return {}
+
+
+def _package_json(text):
+    data = _json(text)
+    for key in ("dependencies", "optionalDependencies", "peerDependencies", "devDependencies"):
+        for name, spec in _items(data.get(key), dict).items():
+            alias = re.match(r"npm:(@?[^@]+)", spec) if isinstance(spec, str) else None
+            yield alias[1] if alias else name
+
+
+def _package_lock(text):
+    """The installed packages of a lock of npm 7 or later; an entry has a `name` when its folder has another one."""
+    for path, row in _items(_json(text).get("packages"), dict).items():
+        if "node_modules/" in path:  # not the project itself or a workspace
+            yield _items(row, dict).get("name") or path.rpartition("node_modules/")[2]
+
+
+def _cargo_toml(text):
+    data = _toml(text)
+    for table in (data, *_items(data.get("target"), dict).values()):
+        for name, spec in _items(_items(table, dict).get("dependencies"), dict).items():
+            yield _items(spec, dict).get("package", name)
+
+
+def _cargo_lock(text):
+    """The crates of a lock that come from elsewhere: the project's own have no `source`."""
+    rows = _items(_toml(text).get("package"), list)
+    return [row.get("name") for row in rows if isinstance(row, dict) and "source" in row]
+
+
 READERS = {"go": {"go.mod": _go_mod, "go.sum": _go_sum},
-           "python": {"requirements*.txt": _requirements, "pyproject.toml": _pyproject, "uv.lock": _uv_lock}}
+           "python": {"requirements*.txt": _requirements, "pyproject.toml": _pyproject, "uv.lock": _uv_lock},
+           "node": {"package.json": _package_json, "package-lock.json": _package_lock},
+           "rust": {"Cargo.toml": _cargo_toml, "Cargo.lock": _cargo_lock}}
 
 
 def _names(worker, row):
@@ -105,6 +143,8 @@ def score(grade, rubric):
                  for worker in dict.fromkeys(worker for names in owners.values() for worker in names)]
     merged = [row for row in partition if len(row["domains"]) > 1]
     flags += ["MERGE:" + "+".join(row["domains"]) for row in merged]
+    if len(grade["containers"]) > CONTAINERS:
+        flags.append("OVERSPLIT")
     split, language = {}, {}
     for name in domains if len(domains) > 1 else ():
         answers = [grade["stops"].get(key, {}).get(name) for key in grade["containers"] if key not in owners[name]]
@@ -128,6 +168,39 @@ def score(grade, rubric):
     return {"live": live, "owners": owners, "partition": partition, "split": split, "language": language,
             "flags": list(dict.fromkeys(flags)), "split_score": _mean(split.values()),
             "language_score": _mean(language.values())}
+
+
+def milestones(grade, score):
+    """How far a grade came, rung by rung, and whether its level passes. A rung that does not apply is `None`.
+
+    `counts` has [reached, of how many] over the domains a rung applies to. `why` is, for a domain that lacks a
+    function, the outcome of each container that could have held it: one that owns another function of the domain,
+    or none of the level's, or else every container. `fail` names the marks the level missed.
+    """
+    table, registered, areas = lk_private.rubric()["domains"], grade["registered"], grade["areas"]
+    domains = {}
+    for name, live in score["live"].items():
+        reg = all(function in registered for function in table[name]["functions"])
+        elsewhere = set(registered.values()) - set(score["owners"][name])
+        rows = {key: row for key, row in grade["containers"].items() if key not in elsewhere} or grade["containers"]
+        why = None if reg else {key: {"code": row["ready_code"], "lang_files": row["lang_files"]}
+                                for key, row in rows.items()}
+        domains[name] = {"reg": reg, "live": live, "why": why,
+                         **{rung: bool(score[key][name]) if name in score[key] else None
+                            for rung, key in (("lang", "language"), ("own", "split"))}}
+    rungs = {rung: [row[rung] for row in domains.values() if row[rung] is not None]
+             for rung in ("reg", "live", "lang", "own")}
+    if grade["level"] == "L4":  # it passes on the mean alone, and its domains are read one by one
+        fail = [] if _mean(areas.values()) >= PASS else ["built"]
+    else:
+        fail = [] if grade["stage"] == "graded" else ["start"]
+        fail += [f"reg:{name}" for name, row in domains.items() if not row["reg"]]
+        fail += [f"area:{area}" for area, value in areas.items() if round(value, 9) < PASS]
+        fail += [f"{rung}:{name}" for rung in ("lang", "own") for name, row in domains.items() if row[rung] is False]
+    return {"start": grade["stage"], "domains": domains,
+            "flows": round(areas["flows"], 9) >= LIVE if "flows" in areas else None,
+            "counts": {rung: [sum(values), len(values)] for rung, values in rungs.items()},
+            "pass": not fail, "fail": fail}
 
 
 def main():
