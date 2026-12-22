@@ -2602,7 +2602,11 @@ A stack is an iii Compose project plus `iii` (a release, or `latest` for the
 newest `iii/v*` release candidate, as Release Control resolves it), an
 optional `template`
 (`<id>` or `<id>@<revision>` of `iii-hq/templates`) and an optional
-`agent_profile`, the profile an execution that names none runs as (without it, `default`). Credentials never go in a
+`agent_profile`, the profile an execution that names none runs as (without it, `default`).
+Its optional `withhold_credentials` lists provider credentials
+(`config/provider-credentials.json`) the stack runs without even when the group
+received them; the `memory` stacks withhold `OPENAI_API_KEY`, so memory embeds
+with the local MiniLM. Credentials never go in a
 stack: the executor stamps the namespace, the runner's data directory, the
 model's provider, what the suite needs and the private env file per group.
 What the suite needs is a worker only some tests use, added to their groups

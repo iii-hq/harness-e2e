@@ -439,6 +439,16 @@ class DispatchTests(unittest.TestCase):
         named = prepare_execution.read_dispatch({**inputs, "profile": "tech-lead"})
         self.assertEqual(named["execution"]["profile"], "tech-lead")
 
+    def test_the_memory_stacks_run_without_the_openai_key(self):
+        for name in ("memory", "memory-consolidated", "memory-off", "memory-strict"):
+            _, stack = prepare_execution.load_stack(name)
+            self.assertEqual(prepare_execution.stack_withheld(stack), ["OPENAI_API_KEY"], name)
+            self.assertNotIn("withhold_credentials", prepare_execution.compose_of(stack))
+        self.assertEqual(prepare_execution.stack_withheld(prepare_execution.load_stack("default")[1]), [])
+        for wrong, said in (("OPENAI_API_KEY", "must be a list"), (["OPENAI_KEY"], "names OPENAI_KEY")):
+            with self.assertRaisesRegex(prepare_execution.ResolutionError, said):
+                prepare_execution.stack_withheld({"withhold_credentials": wrong})
+
     def test_a_suite_and_a_stack_may_be_stated_whole(self):
         dispatch = prepare_execution.read_dispatch({
             "suite": '{"id": "smoke", "scenarios": ["minimal_path"]}',
@@ -724,6 +734,12 @@ class StackResolutionTests(unittest.TestCase):
             compose=compose, oidc_audience="release-control-harness-e2e",
         )
         self.assertEqual(with_agent["suite"]["agent_profile"], "console-ui")
+        withheld = prepare_execution.build_contract(
+            PROFILE_SNAPSHOT["campaigns"][0], execution_key=contract["execution_id"],
+            snapshot=PROFILE_SNAPSHOT, execution=execution, cli=cli, compose=compose,
+            oidc_audience="release-control-harness-e2e", withheld=["OPENAI_API_KEY"],
+        )
+        self.assertEqual(withheld["runtime"]["withheld_credentials"], ["OPENAI_API_KEY"])
         self.assertNotEqual(with_agent["idempotency_key"], contract["idempotency_key"])
         # Absent: each scenario keeps the canonical seed it was materialized
         # with, so the same slot stays the same slot across executions.

@@ -12,6 +12,10 @@
 
 iii: latest
 
+# With this key router::embed embeds through OpenAI and never reaches MiniLM,
+# which the cases are calibrated for.
+withhold_credentials: [OPENAI_API_KEY]
+
 containers:
   # The application under test. Its package graph is the stack being measured.
   harness:

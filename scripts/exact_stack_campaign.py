@@ -44,7 +44,7 @@ DATABASE_PRIMARY_URL = "sqlite:./data/iii.db"
 #: The stack an execution runs on when it names none.
 DEFAULT_STACK = Path(__file__).resolve().parents[1] / "stacks" / "default.yaml"
 #: Stack keys the executor reads; the rest of a stack is the Compose project.
-EXECUTOR_KEYS = ("iii", "template", "kits", "agent_profile")
+EXECUTOR_KEYS = ("iii", "template", "kits", "agent_profile", "withhold_credentials")
 #: The key each provider reads, and the other credentials workers read.
 CREDENTIAL_CATALOG = Path(__file__).resolve().parents[1] / "config" / "provider-credentials.json"
 #: A credential is an environment variable.
@@ -193,6 +193,16 @@ def catalog_credentials(environ: Any) -> dict[str, str]:
     which holds a run for approval and hands the step every other secret."""
     _, known = credential_catalog()
     return {name: environ[name] for name in sorted(known) if usable_credential(name, environ.get(name))}
+
+
+def withheld_credentials(contract: dict[str, Any]) -> set[str]:
+    """The credentials the stack asks to run without (`withhold_credentials`),
+    whatever the group received: a worker that finds a key may use it."""
+    names = contract["runtime"].get("withheld_credentials", [])
+    if (not isinstance(names, list) or not all(isinstance(name, str) and CREDENTIAL_NAME.fullmatch(name) for name in names)
+            or len(names) != len(set(names))):
+        raise ValueError("runtime.withheld_credentials must be a unique array of credential names")
+    return set(names)
 
 
 def write_private(path: Path, values: dict[str, str]) -> None:
@@ -606,6 +616,8 @@ def validate_contract(contract: dict[str, Any]) -> dict[str, Any]:
                 require_keys(item, {"path", "sha256"}, f"runtime.kits.assets[{index}]")
                 require_text(item["path"], f"runtime.kits.assets[{index}].path")
                 require_digest(item["sha256"], f"runtime.kits.assets[{index}].sha256")
+
+    withheld_credentials(contract)
 
     security = require_keys(contract.get("security"), {"oidc_audience"}, "security")
     audience = require_text(security.get("oidc_audience"), "security.oidc_audience")
@@ -1827,7 +1839,7 @@ def main() -> int:
     package.add_argument("--credentials", type=Path,
                          help="an env file of the credentials the phase received, redacted out of the tree")
     stack_env = commands.add_parser(
-        "credentials-env", help="the vault's staging file: every credential the group received")
+        "credentials-env", help="the vault's staging file: every credential the group received and the stack does not withhold")
     stack_env.add_argument("--contract", type=Path, required=True)
     stack_env.add_argument("--output", type=Path, required=True)
     scope = commands.add_parser("scope-credentials",
@@ -2070,13 +2082,15 @@ def main() -> int:
                 args.evidence.write_text(json.dumps(evidence, indent=2, sort_keys=True) + "\n")
                 print(assignment)
         elif args.command == "credentials-env":
-            values = launcher_credentials(os.environ)
+            withheld = withheld_credentials(contract)
+            values = {name: value for name, value in launcher_credentials(os.environ).items() if name not in withheld}
             write_private(args.output, values)
             # Said out loud; the group still runs.
             provider = contract["suite"]["subject"]["provider"]
             key = credential_catalog()[0].get(provider)
             if key and key not in values:
-                print(f"[WARN] {key} is not set; provider-{provider} starts without a credential", file=sys.stderr)
+                why = "is withheld by the stack" if key in withheld else "is not set"
+                print(f"[WARN] {key} {why}; provider-{provider} starts without a credential", file=sys.stderr)
         elif args.command == "compose-evidence":
             manifest = compose_evidence(
                 contract,

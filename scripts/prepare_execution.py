@@ -68,6 +68,8 @@ from report_execution import round_offset  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 STACKS = ROOT / "stacks"
+#: The key each provider reads, and the other credentials workers read.
+CREDENTIAL_CATALOG = ROOT / "config" / "provider-credentials.json"
 GITHUB_API_URL = os.environ.get("GITHUB_API_URL", "https://api.github.com")
 REGISTRY_URL = "https://api.workers.iii.dev"
 III_REPOSITORY = "iii-hq/iii"
@@ -80,7 +82,7 @@ CLI_ASSET = f"iii-{CLI_TARGET}.tar.gz"
 #: installer puts them beside iii, the worker for glibc and the init static.
 CLI_COMPANIONS = (f"iii-worker-{CLI_TARGET}.tar.gz", "iii-init-x86_64-unknown-linux-musl.tar.gz")
 #: Stack keys the executor reads; the rest of a stack is the Compose project.
-EXECUTOR_KEYS = ("iii", "template", "kits", "agent_profile")
+EXECUTOR_KEYS = ("iii", "template", "kits", "agent_profile", "withhold_credentials")
 #: The runner executing the scenarios inside the declared stack.
 RUNNER = "harness-e2e"
 #: A release candidate tag of iii-hq/iii, as Release Control's release grammar reads one.
@@ -165,6 +167,19 @@ def load_stack(value: str) -> tuple[str, dict[str, Any]]:
 def compose_of(stack: dict[str, Any]) -> dict[str, Any]:
     """The Compose project a stack declares, without the executor's keys."""
     return {key: value for key, value in stack.items() if key not in EXECUTOR_KEYS}
+
+
+def stack_withheld(stack: dict[str, Any]) -> list[str]:
+    """The credentials a stack runs without. Only names the catalog lists: a
+    misspelt one would hand the key over without a word."""
+    names = stack.get("withhold_credentials") or []
+    catalog = json.loads(CREDENTIAL_CATALOG.read_text())
+    known = {*catalog["providers"].values(), *catalog["others"], *catalog.get("subscriptions", {}).values()}
+    if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
+        raise ResolutionError("withhold_credentials must be a list of credential names")
+    if unknown := sorted(set(names) - known):
+        raise ResolutionError(f"withhold_credentials names {', '.join(unknown)}, not in config/provider-credentials.json")
+    return sorted(set(names))
 
 
 def read_slots(value: str) -> list[dict[str, Any]] | None:
@@ -800,6 +815,7 @@ def build_contract(
     lock: dict[str, Any] | None = None,
     commits: dict[str, dict[str, Any]] | None = None,
     kits: list[str] | None = None,
+    withheld: list[str] | None = None,
 ) -> dict[str, Any]:
     provider, _, model = execution["model"].partition("/")
     suite = {
@@ -838,6 +854,8 @@ def build_contract(
         }
     if kits:
         runtime["kits"] = {"requested": kits}
+    if withheld:
+        runtime["withheld_credentials"] = withheld
     return seal(
         {
             "schema": CONTRACT_SCHEMA,
@@ -1021,6 +1039,7 @@ def command_contracts(args: argparse.Namespace) -> None:
             template=template,
             commits=execution.get("commits"),
             kits=stack_kits(stack),
+            withheld=stack_withheld(stack),
         )
         write_json(directory / "contracts" / f"{campaign['campaign_id']}.json", contract)
         for group in contract["suite"]["groups"]:
