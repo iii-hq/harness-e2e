@@ -70,6 +70,9 @@ def refuse_unoffered(answer, model_id, effort):
     """`answer` is that of `harness::harnesses::models` for the arm's harness."""
     row = next((row for row in answer["models"] if row["id"] == model_id), {})
     offered = [each["effort"] for each in row.get("reasoning_efforts") or ()]
+    if not offered and row.get("supports_thinking") is True:
+        # provider-claude-code lists no efforts: it maps the level itself and lowers xhigh where the model lacks it.
+        offered = ["low", "medium", "high", *(["xhigh"] if row.get("supports_xhigh") is True else [])]
     if effort not in offered:
         raise RuntimeError(f"{answer['harness']} does not offer {effort} for {model_id}, only {offered}")
 

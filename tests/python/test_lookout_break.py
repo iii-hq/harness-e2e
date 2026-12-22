@@ -169,6 +169,20 @@ class LookoutBreak(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, f"claude-code does not offer {effort} for {model}"):
                 BREAK.refuse_unoffered(answer, model, effort)
 
+    def test_a_row_without_an_effort_list_offers_what_its_thinking_flags_say(self):
+        # provider-claude-code lists no efforts: it maps the level itself and lowers xhigh where the model lacks it.
+        answer = {"harness": "iii", "providers": [], "models": [
+            {"id": "adaptive", "supports_thinking": True, "supports_xhigh": None, "reasoning_efforts": None},
+            {"id": "deep", "supports_thinking": True, "supports_xhigh": True},
+            {"id": "unknown", "supports_thinking": None, "supports_xhigh": True},
+            {"id": "listed", "supports_thinking": True, "supports_xhigh": True,
+             "reasoning_efforts": [{"effort": "low"}]}]}
+        for model, effort in (("adaptive", "low"), ("adaptive", "medium"), ("adaptive", "high"), ("deep", "xhigh")):
+            BREAK.refuse_unoffered(answer, model, effort)
+        for model, effort in (("adaptive", "xhigh"), ("adaptive", "max"), ("unknown", "high"), ("listed", "high")):
+            with self.assertRaisesRegex(RuntimeError, f"iii does not offer {effort} for {model}"):
+                BREAK.refuse_unoffered(answer, model, effort)
+
     def test_a_usage_limit_is_void_not_a_failure(self):
         failure = {"code": "llm.usage_limit", "retryable": False}
         for arm in ("claude-iii", "claude-cli"):
