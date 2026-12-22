@@ -81,6 +81,7 @@ export function addedWhenItRuns(
     { name: 'harness-e2e', why: 'the runner, in every group' },
     { name: 'the model’s provider', why: 'for the model a run picks' },
     { name: 'canvas', why: 'for visual tests' },
+    { name: 'ade', why: 'for tests that drive a Console page' },
     { name: 'iii-directory', why: directory },
   ]
 }
@@ -91,18 +92,23 @@ function addedByExecutor(name: string) {
   return (
     name === 'harness-e2e' ||
     name === 'canvas' ||
+    name === 'ade' ||
     name === 'iii-directory' ||
     name.startsWith('provider-')
   )
 }
 
-/** The packages a template declares; what a stack pins is compared by
- *  package, as the executor's template_packages does, never by container
- *  name. */
+/** Old package names a template may still use, as run_exact_stack_group.sh
+ *  passes them (`--template-package`). */
+const RENAMED: Record<string, string> = { console: 'ade', shell: 'ide' }
+
+/** The packages a template declares, a renamed one by both names; what a
+ *  stack pins is compared by package, as the executor's template_packages
+ *  does, never by container name. */
 function templatePackages(tpl: StackTemplate | null) {
   return (tpl?.workers ?? []).flatMap((worker) => {
     const name = packageName(worker.worker)
-    return name ? [name] : []
+    return name ? [name, RENAMED[name] ?? name] : []
   })
 }
 
@@ -190,7 +196,13 @@ export function judge(
       return {
         tone: 'info',
         lead: 'Pins canvas for visual tests.',
-        text: 'The template doesn’t bring it; the executor adds canvas to the groups that build a visual worker, at this version.',
+        text: 'The template doesn’t bring it; declared here, canvas joins every group at this version, not only the groups that build a visual worker.',
+      }
+    if (own === 'ade')
+      return {
+        tone: 'info',
+        lead: 'Pins ade for Console page tests.',
+        text: 'The template doesn’t bring it; declared here, ade joins every group at this version, not only the groups whose test drives a Console page.',
       }
     if (own === 'iii-directory')
       return {
@@ -422,9 +434,11 @@ export function pickerGroups({
                   ? 'added with its model'
                   : own === 'canvas'
                     ? 'added for visual tests'
-                    : own === 'iii-directory'
-                      ? 'added with an agent profile'
-                      : ''
+                    : own === 'ade'
+                      ? 'added for Console page tests'
+                      : own === 'iii-directory'
+                        ? 'added with an agent profile'
+                        : ''
     return {
       name,
       sub: worker,
@@ -469,7 +483,11 @@ export function pickerGroups({
     .sort()
   const groups: PickGroup[] = []
   if (tpl) {
-    const inT = tplWorkers.filter((worker) => match(worker.name))
+    const inT = tplWorkers.filter(
+      (worker) =>
+        match(worker.name) ||
+        match(RENAMED[packageName(worker.worker) ?? ''] ?? ''),
+    )
     const shown = q || showAll ? inT : inT.slice(0, 4)
     const items = shown.map((worker) => item(worker.name, worker.worker))
     if (shown.length < inT.length)

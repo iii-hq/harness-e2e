@@ -164,24 +164,30 @@ describe('stack builder', () => {
     expect(verdicts[1]?.lead).toBe('Would be ignored.')
     expect(verdicts[2]?.lead).toBe('Pins it for runs that pick a zai model.')
     expect(verdicts[3]?.lead).toBe('Pins the runner.')
-    // canvas and iii-directory, which the executor adds where a run needs
+    // canvas, ade and iii-directory, which the executor adds where a run needs
     // them, are pinned like the runner and the providers; a worker is
     // compared by package, not by the container's name.
     const exempt = status(
       [
         pkg('canvas'),
+        pkg('ade'),
         pkg('iii-directory'),
         { ...pkg('router'), worker: 'package://llm-router' },
         { ...pkg('fp'), name: 'queue' },
       ],
-      template('bare', ['console', 'state', 'llm-router']),
+      template('bare', ['state', 'llm-router']),
     )
     expect(exempt.verdicts.map((verdict) => verdict?.lead)).toEqual([
       'Pins canvas for visual tests.',
+      'Pins ade for Console page tests.',
       'Pins iii-directory for runs with an agent profile.',
       'Pins the template’s llm-router.',
       'Would be ignored.',
     ])
+    // A template may still call the Console by its old name.
+    expect(
+      status([pkg('ade')], template('bare', ['console'])).verdicts[0]?.lead,
+    ).toBe('Pins the template’s ade.')
     expect([text, blocked, alert]).toEqual([
       'Can’t create it yet: fp would be ignored by the harness template.',
       true,
@@ -388,6 +394,19 @@ describe('stack builder', () => {
       tag: 'added for visual tests',
       off: false,
     })
+    // A template's old package name is found by the current one.
+    expect(
+      pickerGroups({
+        query: 'ade',
+        template: 'old',
+        tpl: template('old', ['console', 'state']),
+        declared: [],
+        lookups: {},
+        stacks: [],
+        templates: [],
+        showAll: false,
+      })[0].items.map((item) => item.name),
+    ).toEqual(['console'])
     expect(groups[2].items.map((item) => item.name)).not.toContain(
       'provider-anthropic',
     )

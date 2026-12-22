@@ -54,7 +54,15 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from exact_stack_campaign import compose_added, load_yaml, merged, quiet_browser, worker_name  # noqa: E402
+from exact_stack_campaign import (  # noqa: E402
+    TEST_WORKERS,
+    compose_added,
+    load_yaml,
+    merged,
+    package_identity,
+    quiet_browser,
+    worker_name,
+)
 from report_execution import round_offset  # noqa: E402
 
 
@@ -806,7 +814,11 @@ def build_contract(
     }
     if execution.get("profile"):
         suite["agent_profile"] = execution["profile"]
-    runtime: dict[str, Any] = {"cli": cli, "compose": compose}
+    # One stack serves every campaign, and slots may leave each one other tests:
+    # whichever contract it is assembled from names them all.
+    scenarios = sorted({scenario for item in snapshot.get("campaigns") or [] for group in item.get("groups") or []
+                        for scenario in group.get("scenarios") or []})
+    runtime: dict[str, Any] = {"cli": cli, "compose": compose, "scenarios": scenarios}
     if template:
         runtime["template"] = template
     if lock:
@@ -1084,6 +1096,11 @@ def command_lock(args: argparse.Namespace) -> None:
     for path in paths:
         contract = json.loads(path.read_text())
         contract.pop("idempotency_key", None)
+        # The assembled stack no longer tells what the stack declared from the
+        # test workers the executor added, which only their groups keep.
+        declared = {package_identity(contract)(container)
+                    for container in ((contract["runtime"].get("compose") or {}).get("containers") or {}).values()}
+        contract["runtime"].setdefault("test_workers", sorted(set(TEST_WORKERS) - declared))
         contract["runtime"].update(compose=compose, lock=lock)
         if kits:
             contract["runtime"]["kits"] = kits

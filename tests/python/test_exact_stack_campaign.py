@@ -701,8 +701,10 @@ class ReleaseControlCampaignTest(unittest.TestCase):
         # Assembled and locked: a group that builds no visual worker leaves
         # Canvas out again, with what only Canvas brought in, and its lock
         # names exactly what it declares.
-        lock = lock_of({"harness": "1.9.3", "state": "0.22.8", "canvas": "0.4.0", "canvas-store": "0.1.0"})
-        lock["graphs"] = {"harness": ["harness", "state"], "canvas": ["canvas", "canvas-store", "state"]}
+        lock = lock_of({"harness": "1.9.3", "state": "0.22.8", "canvas": "0.4.0", "canvas-store": "0.1.0",
+                        "ade": "1.16.3"})
+        lock["graphs"] = {"harness": ["harness", "state"], "canvas": ["canvas", "canvas-store", "state"],
+                          "ade": ["ade", "state"]}
         contract["runtime"].update(lock=lock, compose={"containers": {
             name: {"worker": f"package://{name}", "version": "latest"} for name in lock["containers"]
         }})
@@ -710,7 +712,7 @@ class ReleaseControlCampaignTest(unittest.TestCase):
             root = Path(directory)
             (root / "contract.json").write_text(json.dumps(contract))
             for group_id, expected in (("daily-core", ["harness", "state"]),
-                                       ("case-form-flow-build", ["harness", "state", "canvas", "canvas-store"])):
+                                       ("case-form-flow-build", ["harness", "state", "canvas", "canvas-store", "ade"])):
                 output = root / group_id / "worker-compose.yaml"
                 output.parent.mkdir()
                 result = subprocess.run(
@@ -725,13 +727,86 @@ class ReleaseControlCampaignTest(unittest.TestCase):
                 with self.subTest(group=group_id):
                     self.assertEqual(sorted(set(declared) - {"harness-e2e", "provider-deepseek"}), sorted(expected))
                     self.assertEqual(sorted(written["containers"]), sorted(expected))
-                    self.assertEqual(sorted(written["graphs"]), sorted({"harness", "canvas"} & set(expected)))
+                    self.assertEqual(sorted(written["graphs"]), sorted({"harness", "canvas", "ade"} & set(expected)))
 
         template = {"containers": {"harness": {"worker": "package://harness"}}}
         pinned = MODULE.project_scaffold(
             contract, "project-one", Path("/data"), None, {}, template, group_id="case-form-flow-build",
         )
         self.assertEqual(pinned["containers"]["canvas"]["version"], "0.4.0")
+
+    def test_console_page_groups_include_ade_only_for_their_shards(self):
+        """The Harness is headless: the Console joins only the groups whose
+        test drives a page injected into it."""
+        contract = campaign_contract()
+        build = {"execution_kind": "harness_turn", "runs": 1, "technical_retries": 0}
+        contract["suite"]["groups"].extend([
+            {"id": "case-chess-engine-build", "scenarios": ["chess_engine_build"], **build},
+            {"id": "case-form-flow-build", "scenarios": ["form_flow_build"], **build},
+        ])
+
+        def workers(group_id=None):
+            return set(MODULE.project_scaffold(
+                contract, "project-one", Path("/data"), None, {}, group_id=group_id,
+            )["containers"])
+
+        self.assertLessEqual({"ade", "canvas"}, workers())
+        self.assertFalse({"ade", "canvas"} & workers("daily-core"))
+        self.assertEqual({"ade", "canvas"} & workers("case-chess-engine-build"), {"ade"})
+        self.assertEqual({"ade", "canvas"} & workers("case-form-flow-build"), {"ade", "canvas"})
+
+        # A template that declares the Console under its alias already has it.
+        template = {"containers": {"harness": {"worker": "package://harness"},
+                                   "console": {"worker": "package://console"}}}
+        project = MODULE.project_scaffold(
+            contract, "project-one", Path("/data"), None, {}, template,
+            template_packages={"console": "ade"}, group_id="case-chess-engine-build",
+        )["containers"]
+        self.assertNotIn("ade", project)
+        self.assertEqual(project["console"]["worker"], "package://ade")
+
+        # Assembled and locked: each group keeps what its test needs and drops
+        # what only the other worker brought in.
+        lock = lock_of({"harness": "1.23.6", "state": "0.24.0", "canvas": "0.4.0", "canvas-store": "0.1.0",
+                        "ade": "1.16.3", "ide": "0.13.17"})
+        lock["graphs"] = {"harness": ["harness", "state"], "canvas": ["canvas", "canvas-store", "state"],
+                          "ade": ["ade", "ide", "state"]}
+        contract["runtime"].update(lock=lock, compose={"containers": {
+            name: {"worker": f"package://{name}", "version": "latest"} for name in lock["containers"]
+        }})
+        brought = {"ade", "ide", "canvas", "canvas-store"}
+        self.assertFalse(brought & workers("daily-core"))
+        self.assertEqual(brought & workers("case-chess-engine-build"), {"ade", "ide"})
+        self.assertEqual(brought & workers("case-form-flow-build"), brought)
+
+        # One the stack declares stays in every group; only what preparation
+        # added is left out.
+        contract["runtime"]["test_workers"] = ["canvas"]
+        self.assertEqual(brought & workers("daily-core"), {"ade", "ide"})
+        contract["runtime"]["test_workers"] = ["ade", "canvas"]
+        self.assertFalse(brought & workers("daily-core"))
+
+        # On a template, what preparation added joins its tests' groups alone,
+        # and a declared one runs in the template's container, whatever its name.
+        def templated(group_id, *names):
+            return MODULE.project_scaffold(
+                contract, "project-one", Path("/data"), None, {},
+                {"containers": {name: {"worker": f"package://{name}"} for name in ("harness", *names)}},
+                template_packages={"console": "ade"}, group_id=group_id,
+            )["containers"]
+
+        self.assertNotIn("ade", templated("daily-core"))
+        self.assertEqual(templated("case-chess-engine-build")["ade"]["version"], "1.16.3")
+        contract["runtime"]["test_workers"] = ["canvas"]
+        self.assertIn("ade", templated("daily-core"))
+        aliased = templated("daily-core", "console")
+        self.assertNotIn("ade", aliased)
+        self.assertEqual(aliased["console"]["worker"], "package://ade")
+        contract["runtime"]["test_workers"] = ["ade", "canvas"]
+
+        # A Harness that still brings the Console keeps it in every group.
+        lock["graphs"]["harness"] = ["harness", "state", "ade", "ide"]
+        self.assertEqual(brought & workers("daily-core"), {"ade", "ide"})
 
     def test_an_agent_profile_on_the_default_stack_leaves_provider_and_directory_to_the_graph(self):
         """Harness depends on the Directory and on several providers, pinned in

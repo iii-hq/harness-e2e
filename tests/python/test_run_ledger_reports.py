@@ -717,7 +717,7 @@ class StackResolutionTests(unittest.TestCase):
         self.assertEqual(contract["schema"], prepare_execution.CONTRACT_SCHEMA)
         self.assertEqual(contract["suite"]["id"], "regression-r01")
         self.assertEqual(contract["suite"]["subject"], PLAN["subject"])
-        self.assertEqual(contract["runtime"], {"cli": cli, "compose": compose})
+        self.assertEqual(contract["runtime"], {"cli": cli, "compose": compose, "scenarios": ["minimal_path"]})
         with_agent = prepare_execution.build_contract(
             PROFILE_SNAPSHOT["campaigns"][0], execution_key=contract["execution_id"],
             snapshot=PROFILE_SNAPSHOT, execution={**execution, "profile": "console-ui"}, cli=cli,
