@@ -97,13 +97,17 @@ function addedByExecutor(name: string) {
   )
 }
 
-/** The packages a template declares; what a stack pins is compared by
- *  package, as the executor's template_packages does, never by container
- *  name. */
+/** Old package names a template may still use, as run_exact_stack_group.sh
+ *  passes them (`--template-package`). */
+const RENAMED: Record<string, string> = { console: 'ade', shell: 'ide' }
+
+/** The packages a template declares, a renamed one by both names; what a
+ *  stack pins is compared by package, as the executor's template_packages
+ *  does, never by container name. */
 function templatePackages(tpl: StackTemplate | null) {
   return (tpl?.workers ?? []).flatMap((worker) => {
     const name = packageName(worker.worker)
-    return name ? [name] : []
+    return name ? [name, RENAMED[name] ?? name] : []
   })
 }
 

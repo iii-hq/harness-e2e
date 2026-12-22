@@ -1012,7 +1012,7 @@ def project_scaffold(
 
     if not declares(RUNNER):
         containers.setdefault(RUNNER, {"worker": f"package://{RUNNER}", "version": DEFAULT_SELECTOR})
-    group_scenarios = scenarios
+    group_scenarios = scenarios | set(runtime.get("scenarios", ()))
     if group_id is not None:
         group = next((group for group in contract["suite"]["groups"] if group["id"] == group_id), None)
         if group is None:

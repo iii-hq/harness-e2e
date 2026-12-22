@@ -175,7 +175,7 @@ describe('stack builder', () => {
         { ...pkg('router'), worker: 'package://llm-router' },
         { ...pkg('fp'), name: 'queue' },
       ],
-      template('bare', ['console', 'state', 'llm-router']),
+      template('bare', ['state', 'llm-router']),
     )
     expect(exempt.verdicts.map((verdict) => verdict?.lead)).toEqual([
       'Pins canvas for visual tests.',
@@ -184,6 +184,10 @@ describe('stack builder', () => {
       'Pins the template’s llm-router.',
       'Would be ignored.',
     ])
+    // A template may still call the Console by its old name.
+    expect(
+      status([pkg('ade')], template('bare', ['console'])).verdicts[0]?.lead,
+    ).toBe('Pins the template’s ade.')
     expect([text, blocked, alert]).toEqual([
       'Can’t create it yet: fp would be ignored by the harness template.',
       true,

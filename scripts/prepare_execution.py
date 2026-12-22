@@ -790,7 +790,11 @@ def build_contract(
     }
     if execution.get("profile"):
         suite["agent_profile"] = execution["profile"]
-    runtime: dict[str, Any] = {"cli": cli, "compose": compose}
+    # One stack serves every campaign, and slots may leave each one other tests:
+    # whichever contract it is assembled from names them all.
+    scenarios = sorted({scenario for item in snapshot.get("campaigns") or [] for group in item.get("groups") or []
+                        for scenario in group.get("scenarios") or []})
+    runtime: dict[str, Any] = {"cli": cli, "compose": compose, "scenarios": scenarios}
     if template:
         runtime["template"] = template
     if lock:
