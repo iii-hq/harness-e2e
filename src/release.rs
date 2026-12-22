@@ -13,8 +13,9 @@
 //!   calibrated verdict's test-level reading) blocks too.
 //! - P2, quality and cost: reported as trade-offs, never blocking.
 //!
-//! Runs that do not tell (too few, or a verdict that cannot tell) never turn
-//! into a silent approval: the recommendation is then `cannot_tell`.
+//! Runs that do not tell (too few, a verdict that cannot tell, or more than
+//! 5% of an arm's runs lost to causes other than the subject) never turn into
+//! a silent approval: the recommendation is then `cannot_tell`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -788,6 +789,16 @@ pub fn assess(
                 reasons.push("quality fell beyond the margin".into());
                 Recommendation::Hold
             }
+            // Runs the subject did not lose may not be lost at random: no ship on them.
+            Some(Q::Improved | Q::NonInferior)
+                if summary.qualifier == Some(verdict::Qualifier::LostRuns) =>
+            {
+                reasons.push(
+                    "the runs cannot tell: more than 5% of an arm's runs were lost to causes other than the subject"
+                        .into(),
+                );
+                Recommendation::CannotTell
+            }
             Some(Q::Improved | Q::NonInferior) => {
                 reasons.push("no guarantee broken, no capability regressed, and quality is no worse than the margin".into());
                 if summary.verdict == Some(verdict::Verdict::Worse) {
@@ -1114,5 +1125,42 @@ mod tests {
         assert_eq!(report.recommendation, Recommendation::Hold);
         let same = assess(&previous, &previous, comparison, ("1", "1"));
         assert_eq!(same.recommendation, Recommendation::CannotTell);
+    }
+
+    #[test]
+    fn lost_runs_never_ship_and_a_fall_still_holds() {
+        let docs = vec![document(
+            (0..20)
+                .map(|n| run(&format!("a{n}"), true, json!([]), &[]))
+                .collect(),
+            "1",
+        )];
+        let mut c = verdict::compare(&[], &[], &verdict::Rule::default());
+        c.quality = Some(verdict::Quality {
+            state: verdict::QualityState::Improved,
+            a: 60.0,
+            b: 90.0,
+            delta: 30.0,
+            tests: 1,
+            p_improved: 0.0001,
+            p_non_inferior: 0.0001,
+            p_inferior: 1.0,
+            p_fell: 1.0,
+        });
+        c.verdict = Some(verdict::Verdict::CannotTell);
+        assert_eq!(
+            assess(&docs, &docs, c.clone(), ("1", "2")).recommendation,
+            Recommendation::Ship
+        );
+        c.qualifier = Some(verdict::Qualifier::LostRuns);
+        let report = assess(&docs, &docs, c.clone(), ("1", "2"));
+        assert_eq!(report.recommendation, Recommendation::CannotTell);
+        assert!(report.reasons.iter().any(|r| r
+            == "the runs cannot tell: more than 5% of an arm's runs were lost to causes other than the subject"));
+        c.quality.as_mut().unwrap().state = verdict::QualityState::Inferior;
+        assert_eq!(
+            assess(&docs, &docs, c, ("1", "2")).recommendation,
+            Recommendation::Hold
+        );
     }
 }

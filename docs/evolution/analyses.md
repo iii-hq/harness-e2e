@@ -85,7 +85,7 @@ Na branch: sim.
     "at": "2026-11-29T06:00:00Z",           // quando B terminou
     "runs_a": 231, "runs_b": 231,
     "verdict": "better" | "no_difference" | "worse" | "cannot_tell" | null,
-    "qualifier": "test_inferior" | "quality_fell" | "trade_off" | null,
+    "qualifier": "lost_runs" | "test_inferior" | "fewer_completed" | "quality_fell" | "trade_off" | null,
     "quality_delta": -0.4,                  // pontos, B − A
     "cost_change": 0.03,                    // relativa, B / A − 1
     "alarm": "false_improvement" | "false_regression" | "trade_off" | null,
