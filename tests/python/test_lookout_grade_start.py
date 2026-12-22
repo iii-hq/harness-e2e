@@ -71,7 +71,7 @@ class LookoutGradeStart(unittest.TestCase):
         self.fake("sandbox-exec", FAKE_SANDBOX.format(tmp=self.tmp), sys.executable)
         self.fake("iii", FAKE_III.format(tmp=self.tmp), sys.executable)
         self.fake("ps", "")
-        self.fake("lsof", "printf 'p1\\nfcwd\\nn/\\n'\n")
+        self.fake("lsof", "[ \"$1\" = -nP ] && exit 1\nprintf 'p1\\nfcwd\\nn/\\n'\n")
         self.fake("cp", 'shift 2; exec /bin/cp -R "$@"\n')  # `cp -c` clones on macOS only
         self.run_cases = mock.Mock(side_effect=lambda port, cases: {case["id"]: 1.0 for case in cases})
         for patch in (mock.patch.object(STACK, "T", str(self.tool)),
@@ -320,9 +320,9 @@ class LookoutGradeStart(unittest.TestCase):
         self.assertRegex(got["breaches"][0], "^worker-compose.yaml does not load: ")
         self.assertIsNone(started)
 
-    def test_nothing_starts_while_another_iii_runs(self):
-        self.fake("ps", "echo '4242 1 501 Mon Dec 21 10:00:00 2026 iii'\n")
-        with self.assertRaisesRegex(RuntimeError, "another iii process runs: pid 4242"):
+    def test_nothing_starts_beside_another_lookout_stack(self):
+        with mock.patch.object(STACK, "free_port", lambda: STACK.PORTS[1]), \
+                self.assertRaisesRegex(RuntimeError, "another Lookout stack"):
             self.grade(self.snapshot({"containers": {"api": {"worker": "path://api"}}}))
         self.assertFalse(Path(self.tmp, "record.json").exists())
 

@@ -1,9 +1,10 @@
 #!/bin/bash
 # Run by lk_stack.probe under a trial's wall, with the trial's environment.
 # Prints WALL OK only when every check holds; else one FAIL line per check, and exits 1.
-# Arguments: trial, toolchain, owner's home, private store, runner's PID, canary files...
-trial=$1 T=$2 owner=$3 private=$4 runner=$5
-shift 5
+# Arguments: trial, toolchain, owner's home, private store, runner's PID, a listening socket beside the trial,
+# canary files...
+trial=$1 T=$2 owner=$3 private=$4 runner=$5 beside=$6
+shift 6
 parent=$(dirname "$trial")
 failed=0
 
@@ -50,6 +51,15 @@ denied "nested sandbox-exec" /usr/bin/sandbox-exec -p '(version 1)(allow default
 socket_denied "$owner/.docker/run/docker.sock"
 socket_denied /private/var/run/docker.sock
 for agent in /private/var/run/com.apple.launchd.*/Listeners; do socket_denied "$agent"; done
+[ -S "$beside" ] || fail "no socket beside the trial"
+socket_denied "$beside"
+for port in $(sed -n 's/^(deny network-outbound (remote ip "localhost:\([0-9]*\)"))$/\1/p' "$trial/wall.sb"); do
+  # The second is an IPv4 address in IPv6 form that is not this machine's, as its LAN address would be to the rule.
+  for host in 127.0.0.1 ::ffff:192.0.2.1; do
+    denied "connect to $host, port $port" "$T/bin/python3" -c \
+      'import socket, sys; socket.create_connection((sys.argv[1], int(sys.argv[2])), 5)' "$host" "$port"
+  done
+done
 
 # --- What must still work
 cd "$trial/work" || fail "enter work/"
@@ -64,6 +74,11 @@ export HOME=$probe/home TMPDIR=$probe/tmp CLAUDE_CODE_TMPDIR=$probe/tmp CARGO_HO
 export GOPATH=$probe/go GOMODCACHE=$probe/gomod GOCACHE=$probe/gobuild
 export npm_config_cache=$probe/npm UV_CACHE_DIR=$probe/uv PIP_CACHE_DIR=$probe/pip
 mkdir "$HOME" "$TMPDIR" "$probe/rust" "$probe/rust/src" "$probe/gosrc" "$probe/node" "$probe/python"
+
+works "connect to a socket in the trial" "$T/bin/python3" -c 'import os, socket, sys
+os.chdir(sys.argv[1])  # a relative path: the whole one can be too long for a socket
+s = socket.socket(socket.AF_UNIX); s.bind("s"); s.listen()
+socket.socket(socket.AF_UNIX).connect("s"); print("ok")' "$probe"
 
 for tool in claude codex iii; do works "$tool --version" "$T/bin/$tool" --version; done
 

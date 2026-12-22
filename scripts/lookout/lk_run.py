@@ -107,7 +107,7 @@ class Trial:
 
 def refuse(t):
     """What refuses a trial before it has a folder."""
-    lk_stack.refuse_if_other_iii()
+    lk_stack.first_port()
     sock = f"{t.dir}/stack/claude-code-state/hook.sock"  # provider-claude-code binds it
     if t.arm == "claude-cli" and len(sock.encode()) > SOCKET_BYTES:
         raise RuntimeError(f"the execution's name is {len(sock.encode()) - SOCKET_BYTES} bytes too long for {sock}")
@@ -160,7 +160,7 @@ def read_tokens(t):
 
 
 def start(t):
-    port = lk_stack.free_port()
+    port = lk_stack.first_port()  # another run may have started during the preflight
     t.url, t.compose = f"ws://127.0.0.1:{port}", lk_arms.stack(t.arm, port, t.dir)
     if t.args.fake_agent:
         use_fake_agent(t)
@@ -169,7 +169,7 @@ def start(t):
     containers = yaml.safe_load(Path(t.compose).read_text())["containers"]
     commit = subprocess.run(["git", "-C", str(lk_arms.HERE), "rev-parse", "HEAD"], stdout=subprocess.PIPE,
                             stderr=subprocess.DEVNULL, text=True).stdout.strip()
-    t.record.update(port=port, versions={"commit": commit, "containers": {
+    t.record.update(port=port, wall_ports=lk_stack.fence(t.dir), versions={"commit": commit, "containers": {
         name: container.get("version") for name, container in containers.items()}})
     t.started = time.time()
     t.stack = lk_stack.up(t.compose, lk_stack.env_map(t.dir), t.dir)
@@ -403,7 +403,7 @@ def cut(t):
     t.record["t_end"] = time.time()
     sent = t.record["t0"] is not None
     each(t, [*((new_tokens, snapshot, last_poll, stop, new_tokens, evidence) if sent else ()), kill, leftovers,
-             new_tokens, give_back, *((search,) if sent else ()), finish])
+             new_listeners, new_tokens, give_back, *((search,) if sent else ()), finish])
 
 
 def each(t, steps):
@@ -525,6 +525,12 @@ def leftovers(t):
             time.sleep(0.2)
             pids = left()
     t.leftovers = [{**row, "survived": row["pid"] in pids} for row in found.values()]
+
+
+def new_listeners(t):
+    """The ports that opened while the trial ran, which its wall did not deny."""
+    if t.started is not None:
+        t.record["new_listeners"] = sorted(set(lk_stack.listeners()) - set(t.record["wall_ports"]))
 
 
 def search(t):

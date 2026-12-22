@@ -71,11 +71,16 @@ esac
 # `procs` holds one `<pid> <name> <executable>` a line; a process is listed while it lives.
 FAKE_PS = """[ "$1" = -p ] && {{ sed -n "s/^$2 [^ ]* //p" '{tmp}/procs'; exit; }}
 while read -r pid name exe; do
-  kill -0 "$pid" 2>/dev/null && echo "$pid 1 {uid} Thu Dec 31 10:00:00 2099 $name"
+  kill -0 "$pid" 2>/dev/null && echo "$pid {uid} Thu Dec 31 10:00:00 2099"
 done < '{tmp}/procs'
 exit 0
 """
-FAKE_LSOF = """printf 'p1\\nfcwd\\nn/\\n'
+# `ports` holds what listens, as lsof names it.
+FAKE_LSOF = """if [ "$1" = -nP ]; then
+  [ -s '{tmp}/ports' ] || exit 1
+  echo 'COMMAND PID NAME'; sed 's/.*/x 1 TCP & (LISTEN)/' '{tmp}/ports'; exit
+fi
+printf 'p1\\nfcwd\\nn/\\n'
 while read -r pid name exe; do printf 'p%s\\nfcwd\\nn/\\nftxt\\nn%s\\n' "$pid" "$exe"; done < '{tmp}/procs'
 """
 
@@ -234,7 +239,8 @@ class LookoutRun(unittest.TestCase):
     def fakes(self):
         Path(self.tmp, "engine.py").write_text(FAKE_ENGINE)
         Path(self.tmp, "probe").write_text("WALL OK\n")
-        Path(self.tmp, "procs").write_text("")
+        for name in ("procs", "ports"):
+            Path(self.tmp, name).write_text("")
         for name, body in (("sandbox-exec", FAKE_SANDBOX), ("ps", FAKE_PS), ("lsof", FAKE_LSOF),
                            ("cp", 'shift 2; exec /bin/cp -R "$@"\n')):  # `cp -c` clones on macOS only
             path = self.tool / "bin" / name
@@ -340,12 +346,17 @@ class LookoutRun(unittest.TestCase):
 
     # Before the send
 
-    def test_send_is_refused_while_another_iii_runs(self):
-        self.process("iii")
-        with self.assertRaisesRegex(RuntimeError, "another iii"):
+    def test_a_trial_is_refused_beside_another_lookout_stack(self):
+        first, second = STACK.PORTS[:2]
+        with mock.patch.object(STACK, "free_port", lambda: second), \
+                self.assertRaisesRegex(RuntimeError, "another Lookout stack"):
             self.run_trial("claude-iii")
-        self.assertEqual(self.iii.calls, [])
         self.assertFalse((self.root / "x").exists())
+        # The other one started during the preflight.
+        with mock.patch.object(STACK, "free_port", side_effect=[first, second]):
+            _, record = self.run_trial("claude-iii")
+        self.assertEqual((record["void"], self.iii.calls), ("preflight", []))
+        self.assertRegex(record["errors"][0], "another Lookout stack")
 
     def test_send_is_refused_when_the_wall_probe_fails(self):
         Path(self.tmp, "probe").write_text("FAIL reads the canary\n")
@@ -394,7 +405,7 @@ class LookoutRun(unittest.TestCase):
         self.assertEqual(three.limit_min, 90)
         with contextlib.redirect_stdout(io.StringIO()):
             RUN.preflight(three)
-        self.addCleanup(RUN.kill, three)
+        RUN.kill(three)
         made = RUN.lk_seed.make(Path(self.tmp, "again"), "L3")
         self.assertEqual(three.record["tree_sha256"], made["tree_sha256"])
         self.assertEqual(trial().limit_min, 240)
@@ -891,6 +902,37 @@ class LookoutRun(unittest.TestCase):
         self.assertEqual((row["pid"], row["survived"]), (pids[1], True))
         self.assertEqual(self.void_reason(folder), "leftover")
 
+    def test_the_ports_the_wall_denies_and_those_that_opened_later_are_recorded(self):
+        ports = Path(self.tmp, "ports")
+        ports.write_text("127.0.0.1:49134\n*:5000\n")
+        later, own = "*:5000\n[::1]:8080\n127.0.0.1:3111\n", "127.0.0.1:47999\n"  # a port of the trial's stack
+        self.iii.on["harness::send"] = lambda: ports.write_text(later + own)
+        probe, down = STACK.probe, STACK.down
+
+        def probe_then_open(trial):  # after the wall was made
+            ok = probe(trial)
+            ports.write_text("127.0.0.1:49134\n" + later)
+            return ok
+
+        def down_then_close(**stack):
+            down(**stack)
+            ports.write_text(later)
+
+        with mock.patch.multiple(STACK, probe=probe_then_open, down=down_then_close):
+            folder, record = self.run_trial("claude-iii")
+        self.assertEqual((record["wall_ports"], record["new_listeners"]), ([5000, 49134], [3111, 8080]))
+        self.assertEqual((record["errors"], record["void"]), ([], None))
+        # A list that cannot be read at the cut costs nothing else.
+        self.iii.on["harness::send"] = lambda: ports.write_text("*:http\n")
+        folder, record = self.run_trial("claude-iii", block=2)
+        self.assertNotIn("new_listeners", record)
+        self.assertRegex(record["errors"][0], "^new_listeners: lsof did not list")
+        self.assertTrue((folder / "snapshot/tree_sha256").exists())
+        # At the first wall it refuses the trial.
+        self.iii.calls.clear()
+        _, record = self.run_trial("claude-iii", block=3)
+        self.assertEqual((record["void"], len(record["errors"]), self.iii.calls), ("preflight", 1, []))
+
     def void_reason(self, folder):
         return RUN.lk_break.write_parity(RUN.lk_break.Trial(folder))[0]["void_reason"]
 
@@ -989,11 +1031,11 @@ class LookoutRun(unittest.TestCase):
         self.assertTrue(json.loads((folder / "signin-turn.json").read_text())["trust_card"])
 
     def test_a_claude_cli_execution_whose_socket_path_is_too_long_is_refused(self):
-        self.signed_in("y" * 80)
-        with mock.patch.object(RUN, "SOCKET_BYTES", 103), self.assertRaisesRegex(RuntimeError, "too long"):
-            self.run_trial("claude-cli", execution="y" * 80)
-        self.assertFalse((self.root / ("y" * 80) / "claude-cli-b1").exists())
-        self.assertEqual(self.run_trial("claude-cli", execution="y" * 80)[1]["end"], "quiet")
+        self.signed_in("y" * 8)
+        with mock.patch.object(RUN, "SOCKET_BYTES", 60), self.assertRaisesRegex(RuntimeError, "too long"):
+            self.run_trial("claude-cli", execution="y" * 8)
+        self.assertFalse((self.root / ("y" * 8) / "claude-cli-b1").exists())
+        self.assertEqual(self.run_trial("claude-cli", execution="y" * 8)[1]["end"], "quiet")
 
     def test_a_claude_cli_trial_is_refused_without_a_passed_signin_turn(self):
         with self.assertRaisesRegex(RuntimeError, "sign-in turn"):

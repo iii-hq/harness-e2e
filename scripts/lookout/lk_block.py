@@ -153,7 +153,6 @@ def main(argv=None):
             for arm in arm_order(args.arms, args.order_seed, args.block)]
     execution = Path(os.path.realpath(lk_stack.ROOT), args.execution)
     cap = caps(execution, args)
-    lk_stack.refuse_if_other_iii()
     execution.mkdir(parents=True, exist_ok=True)
     warm(execution, args.level)
     ran, stopped = play(execution, cap, args, runs)

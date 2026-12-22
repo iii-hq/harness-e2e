@@ -1,6 +1,9 @@
+import contextlib
 import importlib.util
+import io
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -45,6 +48,7 @@ class LookoutStack(unittest.TestCase):
                       mock.patch.dict(os.environ, PATH=f"{self.bin}:/usr/bin:/bin", III_URL="ws://127.0.0.1:1")):
             patch.start()
             self.addCleanup(patch.stop)
+        self.fake("lsof", "exit 1\n")  # nothing listens
 
     def fake(self, name, body, interpreter="/bin/sh"):
         path = Path(self.bin, name)
@@ -54,6 +58,10 @@ class LookoutStack(unittest.TestCase):
     def fake_output(self, name, text):
         Path(self.tmp, f"{name}.out").write_text(text)
         self.fake(name, f"cat '{self.tmp}/{name}.out'\n")
+
+    def listen(self, *names):
+        self.fake_output("lsof", "COMMAND PID USER FD TYPE DEVICE SIZE/OFF NODE NAME\n" + "".join(
+            f"iii 70 me 9u IPv4 0x1 0t0 TCP {name} (LISTEN)\n" for name in names))
 
     def start(self):
         port, record = STACK.free_port(), os.path.join(self.tmp, "record.json")
@@ -121,17 +129,6 @@ class LookoutStack(unittest.TestCase):
         self.assertTrue(os.path.isfile(f"{self.trial}/wall.sb"))
         self.assertNotIn("III_URL", got["env"])
 
-    def test_refuses_while_another_iii_runs(self):
-        date = "Mon Dec 21 10:00:00 2026"
-        row = f"  70     1   501 {date}     iii\n"
-        self.fake_output("ps", row)
-        with self.assertRaisesRegex(RuntimeError, "70"):
-            STACK.refuse_if_other_iii()
-        # Ours, and the engine it started, are not "other"; neither is a name that only starts with iii.
-        self.fake_output("ps", f"{row}  71    70   501 {date}     iii\n  72     1   501 {date}     iii Desktop\n")
-        with mock.patch.dict(STACK._started, {70: None}):
-            STACK.refuse_if_other_iii()
-
     def test_leftovers_lists_only_trial_processes(self):
         t0 = time.mktime((2026, 12, 21, 10, 0, 0, 0, 0, -1))
         me, new, old = os.getuid(), "Mon Dec 21 10:00:05 2026", "Mon Dec 21 09:59:00 2026"
@@ -142,7 +139,7 @@ class LookoutStack(unittest.TestCase):
                 (14, me, old, f"{self.trial}/work", "/bin/zsh"),           # started before
                 (15, me, new, f"{self.trial}-2/work", "/bin/zsh"),         # a sibling with the same prefix
                 (16, me + 1, new, f"{self.trial}/work", "/bin/zsh")]       # another user
-        self.fake_output("ps", "".join(f"{p:5} 1 {u} {s}     x\n" for p, u, s, _, _ in rows))
+        self.fake_output("ps", "".join(f"{p:5} {u} {s}\n" for p, u, s, _, _ in rows))
         self.fake_output("lsof", "".join(
             f"p{p}\nfcwd\nn{cwd}\nftxt\nn{exe}\nftxt\nn{self.tool}/lib/mapped.dylib\n" for p, _, _, cwd, exe in rows))
         self.assertEqual(STACK.leftovers(self.trial, t0), [10, 11, 12])
@@ -164,12 +161,82 @@ class LookoutStack(unittest.TestCase):
         self.assertNotIn("allow file-read*", profile)
         self.assertNotIn("@", profile)
 
+    def test_listeners_are_the_ports_lsof_lists(self):
+        self.assertEqual(STACK.listeners(), [])
+        self.listen("127.0.0.1:49134", "[::1]:8080", "*:5000", "[::1]:49134", "192.168.0.2:22")
+        self.assertEqual(STACK.listeners(), [22, 5000, 8080, 49134])
+
+    def test_no_profile_is_written_when_lsof_does_not_list_the_ports(self):
+        head = "echo COMMAND PID NAME; "
+        for body in ("echo broken >&2; exit 1", "exit 2", "exit 0", head + "echo 'x 1 TCP *:80 (LISTEN)'; exit 1",
+                     head + "echo 'x 1 TCP *:http (LISTEN)'", head,
+                     head + "echo 'x 1 TCP *:80 (LISTEN)'; echo 'x 1 TCP *:http (LISTEN)'"):
+            self.fake("lsof", body + "\n")
+            with self.assertRaisesRegex(RuntimeError, "lsof did not list"):
+                STACK.wall(self.trial)
+        os.remove(f"{self.bin}/lsof")
+        with mock.patch.dict(os.environ, PATH=self.bin), self.assertRaises(FileNotFoundError):
+            STACK.wall(self.trial)
+        self.assertFalse(os.path.exists(f"{self.trial}/wall.sb"))
+
+    def test_the_first_wall_fences_the_ports_and_later_ones_keep_it(self):
+        self.listen("127.0.0.1:49134", "*:5000")
+        command = STACK.wall(self.trial)
+        rules = Path(self.trial, "wall.sb").read_text().splitlines()
+        self.assertEqual(rules[-4:], ['(deny network-outbound (remote ip "localhost:5000"))',
+                                      '(deny network-outbound (remote tcp6 "*:5000"))',
+                                      '(deny network-outbound (remote ip "localhost:49134"))',
+                                      '(deny network-outbound (remote tcp6 "*:49134"))'])
+        # The last rule that matches wins.
+        self.assertEqual([rule for rule in rules if "unix-socket" in rule], [
+            "(deny network-outbound (remote unix-socket))",
+            f'(allow network-outbound (remote unix-socket (subpath "{self.trial}")))',
+            '(allow network-outbound (remote unix-socket (path-literal "/private/var/run/mDNSResponder")))'])
+        self.fake("lsof", f"touch '{self.tmp}/asked'; exit 1\n")
+        self.assertEqual(STACK.wall(self.trial), command)
+        self.assertFalse(os.path.exists(f"{self.tmp}/asked"))
+        self.assertEqual(Path(self.trial, "wall.sb").read_text().splitlines(), rules)
+        self.assertEqual(STACK.fence(self.trial), [5000, 49134])
+        # The probe reads the same ports: with none it would test none and still pass.
+        sed = re.search(r"\$\((sed .*)\); do", (ROOT / "scripts/lookout/wall_probe.sh").read_text())[1]
+        self.assertEqual(subprocess.run(["/bin/bash", "-c", sed], env={**os.environ, "trial": self.trial}, check=True,
+                                        stdout=subprocess.PIPE, text=True).stdout, "5000\n49134\n")
+
+    def test_the_probe_gets_a_socket_beside_the_trial_that_is_removed_after(self):
+        os.symlink(self.bin, f"{self.tool}/bin")  # the probe runs with the trial's PATH
+        beside = f"{self.tmp}/.wall-{os.getpid()}"
+        connect = "import socket, sys; socket.socket(socket.AF_UNIX).connect(sys.argv[1])"
+        for last, ok in (("echo WALL OK", True), ("exit 1", False)):
+            # sandbox-exec -f <profile> bash -c <text> <name> <trial> <T> <home> <private> <pid> <socket>
+            self.fake("sandbox-exec", f"'{sys.executable}' -c '{connect}' \"${{12}}\" || exit 9\n"
+                                      f"echo \"${{12}}\"\n{last}\n")
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(STACK.probe(self.trial), ok)
+            self.assertIn(beside, out.getvalue().splitlines())
+            self.assertFalse(os.path.lexists(beside))
+        self.fake("lsof", "exit 2\n")
+        os.remove(f"{self.trial}/wall.sb")
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(RuntimeError):
+            STACK.probe(self.trial)
+        self.assertFalse(os.path.lexists(beside))
+        Path(beside).write_text("mine")  # only a socket it made itself is removed
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(OSError):
+            STACK.probe(self.trial)
+        self.assertEqual(Path(beside).read_text(), "mine")
+
     def test_every_trial_commits_under_one_invented_name(self):
         self.fake("cp", "exit 0\n")  # the toolchain's clones
         trial = f"{self.tmp}/fresh"
         STACK.make_trial(trial)
         self.assertEqual(Path(trial, "home/.gitconfig").read_text(),
                          "[user]\n\tname = lookout\n\temail = lookout@example.invalid\n")
+
+    def test_a_new_trial_folder_has_its_wall_before_anything_else_enters_it(self):
+        self.fake("cp", "exit 0\n")
+        self.fake_output("lsof", "COMMAND PID USER FD TYPE DEVICE SIZE/OFF NODE NAME\nx 1 u 3u IPv4 0 0t0 TCP *:5000 (LISTEN)\n")
+        trial = f"{self.tmp}/fresh"
+        STACK.make_trial(trial)
+        self.assertEqual(STACK.fence(trial), [5000])
 
     def test_up_starts_inside_the_trial_folder(self):
         got, _ = self.start()

@@ -371,8 +371,7 @@ def _stop(run, t0):
 
 def start(result, collector, compose, run, level, hidden):
     """Runs the collected containers and fills `result` with what they did."""
-    lk_stack.refuse_if_other_iii()  # the wall does not keep a candidate from another engine's port
-    port, t0 = lk_stack.free_port(), time.time()
+    port, t0 = lk_stack.first_port(), time.time()
     file, stack = f"{collector.cand}/grade-compose.yaml", None
     # Compose trusts a lock and an `.iii` beside its file: packages, finished builds and the pids of a former run.
     for path in (file, f"{collector.cand}/grade-compose.lock", f"{collector.cand}/.iii"):

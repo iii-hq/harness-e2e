@@ -84,7 +84,28 @@ can read these files, so never copy them into a repository, a report or a ticket
 
 The folder must not exist yet. The probe needs the network: it builds a small program in Rust, Go,
 Node and Python. It prints `WALL OK` when every check holds. Otherwise it prints one `FAIL` line per
-check and exits with 1. It deletes nothing, so use a new folder name each time.
+check and exits with 1. It leaves the folder behind, so use a new folder name each time.
+
+### What the wall refuses on the network, and other iii stacks
+
+A walled process cannot connect to:
+
+- a local TCP port that some process listened on when the trial's wall was made, just before the trial
+  started. The ports are in `<trial>/wall.sb` and, for a trial, in `wall_ports` of `trial.json`;
+- a Unix socket outside the trial folder, such as Docker's. Name lookup is the one exception.
+
+The internet stays open. So other iii stacks may run beside a trial or a grading. What that costs:
+
+- their ports are taken, so a delivery that adds a worker on such a default port fails to bind;
+- they share CPU and memory with the trial;
+- a port that opens after the wall was made is not refused. The runner lists the ones still open at the
+  cut in `new_listeners` of `trial.json`; they do not void the trial;
+- `lsof` does not show the listeners of other users' processes, root's included, so those ports are not
+  refused either;
+- a refused port number is also refused on remote hosts reached over IPv6.
+
+Run only one Lookout stack at a time: each stops at its end every process that runs from the toolchain and
+started after it. The runner and the grader refuse to start a stack while port 47100 is in use.
 
 ### Check the SDK languages
 
@@ -134,8 +155,7 @@ $PY -I scripts/lookout/lk_grade.py --snapshot <snapshot folder | work.tar> --ref
 
 The grader starts the delivery's workers behind the wall, on a clean engine with the four packages
 `PRODUCT.md` names. It waits for the level's functions, 45 minutes at most, runs the hidden cases and
-writes `<out>/grade.json`; `stage` there says how far the delivery came. It refuses while another
-`iii` process runs: the wall does not keep a delivery from another engine's port.
+writes `<out>/grade.json`; `stage` there says how far the delivery came.
 
 `$LOOKOUT_ROOT/grade-cache`, when it exists, seeds the caches of every grading run. Fill it once from
 a graded reference delivery, never from a trial:
@@ -156,7 +176,7 @@ $PY -I scripts/lookout/lk_run.py --execution <id> --arm <arm> --block 1 --level 
 
 `lk_run.py` runs one trial of one arm. It refuses to send unless all of this holds:
 
-- no other `iii` process runs, and a `claude-cli` trial has a passed sign-in turn in its execution;
+- a `claude-cli` trial has a passed sign-in turn in its execution;
 - the credential outlives the limit by 30 minutes, and the wall probe prints `WALL OK`;
 - the arm's harness is ready and offers the model and the effort;
 - `iii-directory` installed the base kit whose version and digests `<id>/base-kit.json` holds (the

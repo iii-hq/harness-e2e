@@ -32,13 +32,8 @@ def names(text):
 
 @contextlib.contextmanager
 def engine(trial, containers):
-    """The port of a stack of these containers behind the trial's wall, stopped at the end.
-
-    No agent runs in such a stack, so it may start beside the owner's own engines; a trial may not.
-    """
-    port, t0 = lk_stack.free_port(), time.time()
-    if port != lk_stack.PORTS[0]:  # its toolchain processes would count as this stack's leftovers and be stopped
-        raise RuntimeError(f"another Lookout stack runs: port {lk_stack.PORTS[0]} is in use")
+    """The port of a stack of these containers behind the trial's wall, stopped at the end."""
+    port, t0 = lk_stack.first_port(), time.time()
     # Beside the trial's HOME, as a trial's stack: the secrets worker refuses a key file inside its project.
     compose = Path(trial, "stack/worker-compose.yaml")
     compose.parent.mkdir(exist_ok=True)

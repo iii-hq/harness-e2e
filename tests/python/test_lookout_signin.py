@@ -40,7 +40,7 @@ class LookoutSignin(unittest.TestCase):
         self.cred, self.tool, self.trial = (Path(self.tmp, n) for n in ("store", "toolchain", "trial"))
         for folder in (self.cred / "codex-home", self.tool / "bin", self.trial / "work"):
             os.makedirs(folder)
-        for key, value in (("CRED", str(self.cred)), ("T", str(self.tool))):
+        for key, value in (("CRED", str(self.cred)), ("T", str(self.tool)), ("listeners", lambda: [])):
             patch = mock.patch.object(SIGNIN.lk_stack, key, value)
             patch.start()
             self.addCleanup(patch.stop)

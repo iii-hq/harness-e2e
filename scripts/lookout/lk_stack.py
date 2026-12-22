@@ -8,6 +8,7 @@ import argparse
 import json
 import os
 import pwd
+import re
 import shutil
 import socket
 import subprocess
@@ -46,6 +47,14 @@ def free_port(exclude=()):
     raise RuntimeError("no free port in 47100-47199")
 
 
+def first_port():
+    """The port of the one Lookout stack that may run: each stops the later processes of the shared toolchain."""
+    port = free_port()
+    if port != PORTS[0]:
+        raise RuntimeError(f"another Lookout stack runs: port {PORTS[0]} is in use")
+    return port
+
+
 def _answers(port):
     with socket.socket() as s:
         return s.connect_ex(("127.0.0.1", port)) == 0
@@ -57,26 +66,12 @@ def _check_port(port):
 
 
 def _ps():
-    """(pid, ppid, uid, start as epoch seconds, executable name) of every process."""
-    out = subprocess.run(["ps", "-axo", "pid=,ppid=,uid=,lstart=,ucomm="], env={**os.environ, "LC_ALL": "C"},
+    """(pid, uid, start as epoch seconds) of every process."""
+    out = subprocess.run(["ps", "-axo", "pid=,uid=,lstart="], env={**os.environ, "LC_ALL": "C"},
                          stdout=subprocess.PIPE, text=True, errors="replace", check=True).stdout
     for line in out.splitlines():
-        pid, ppid, uid, *start, name = line.split(None, 8)
-        yield int(pid), int(ppid), int(uid), time.mktime(time.strptime(" ".join(start))), name.strip()
-
-
-def refuse_if_other_iii():
-    rows = list(_ps())
-    parent = {pid: ppid for pid, ppid, *_ in rows}
-
-    def ours(pid):
-        while pid in parent and pid not in _started:
-            pid = parent[pid] if parent[pid] != pid else None
-        return pid in _started
-
-    others = [pid for pid, *_, name in rows if name == "iii" and not ours(pid)]
-    if others:
-        raise RuntimeError(f"another iii process runs: pid {', '.join(map(str, others))}")
+        pid, uid, *start = line.split()
+        yield int(pid), int(uid), time.mktime(time.strptime(" ".join(start)))
 
 
 def env_map(trial):
@@ -112,16 +107,40 @@ def make_trial(trial):
     Path(env["HOME"], ".gitconfig").write_text("[user]\n\tname = lookout\n\temail = lookout@example.invalid\n")
     for name in ("rustup", "cargo"):
         subprocess.run(["cp", "-c", "-R", f"{T}/{name}", f"{trial}/{name}"], check=True)
+    wall(trial)  # before anything else enters the folder: a later call trusts the profile it finds
+
+
+def listeners():
+    """The local TCP ports some process listens on; lsof does not show those of other users, root's included."""
+    p = subprocess.run(["lsof", "-nP", "-iTCP", "-sTCP:LISTEN"], capture_output=True, text=True, errors="replace")
+    if p.returncode == 1 and not p.stdout and not p.stderr:  # nothing listens
+        return []
+    ports = [re.search(r":(\d+) \(LISTEN\)$", line) for line in p.stdout.splitlines()[1:]]
+    if p.returncode or not ports or None in ports:
+        raise RuntimeError(f"lsof did not list the listening ports: exit {p.returncode}, {p.stderr.strip()}")
+    return sorted({int(port[1]) for port in ports})
 
 
 def wall(trial):
+    """The command that runs a program behind the trial's wall, whose profile the first call makes."""
+    profile = f"{trial}/wall.sb"
+    command = ["sandbox-exec", "-f", profile]
+    if os.path.exists(profile):  # a second reading would fence the trial's own ports
+        return command
     text = (HERE / "wall.sb.tmpl").read_text()
     # Seatbelt matches resolved paths.
     for key, path in (("@TRIAL@", trial), ("@T@", T), ("@HOME@", OWNER_HOME)):
         text = text.replace(key, os.path.realpath(path))
-    profile = f"{trial}/wall.sb"
-    Path(profile).write_text(text.replace("@UID@", str(os.getuid())))
-    return ["sandbox-exec", "-f", profile]
+    # "localhost" misses ::ffff:<LAN address>, and `ip6` in place of `tcp6` lets IPv4 through again.
+    fence = "".join(f'(deny network-outbound (remote ip "localhost:{port}"))\n'
+                    f'(deny network-outbound (remote tcp6 "*:{port}"))\n' for port in listeners())
+    Path(profile).write_text(text.replace("@UID@", str(os.getuid())) + fence)
+    return command
+
+
+def fence(trial):
+    """The ports the trial's profile denies."""
+    return [int(port) for port in re.findall(r'\(remote ip "localhost:(\d+)"\)', Path(trial, "wall.sb").read_text())]
 
 
 def up(compose_file, env, trial):
@@ -210,7 +229,7 @@ def leftovers(trial, t0):
         return any((files.get((pid, kind), "") + "/").startswith(root + "/") for root in roots)
 
     # `ps` gives whole seconds.
-    return [pid for pid, _, uid, start, _ in _ps() if uid == os.getuid() and start >= int(t0)
+    return [pid for pid, uid, start in _ps() if uid == os.getuid() and start >= int(t0)
             and (under(pid, "txt", trial, tool) or under(pid, "cwd", trial))]
 
 
@@ -219,11 +238,18 @@ def probe(trial):
     if not PLAN:
         print("LOOKOUT_PLAN is not set: the canary in the plan's folder is not tested", flush=True)
     os.makedirs(f"{os.path.dirname(trial)}/.wall-sibling", exist_ok=True)
-    # The script's text goes as an argument: under the wall bash cannot read this repository.
-    p = subprocess.run([*wall(trial), "/bin/bash", "-c", (HERE / "wall_probe.sh").read_text(), "wall_probe.sh",
-                        trial, T, OWNER_HOME, PRIVATE, str(os.getpid()), *CANARIES],
-                       env=env_map(trial), cwd=trial, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                       text=True, timeout=900)
+    beside = f"{os.path.dirname(trial)}/.wall-{os.getpid()}"
+    with socket.socket(socket.AF_UNIX) as s:
+        s.bind(beside)
+        try:
+            s.listen()
+            # The script's text goes as an argument: under the wall bash cannot read this repository.
+            p = subprocess.run([*wall(trial), "/bin/bash", "-c", (HERE / "wall_probe.sh").read_text(),
+                                "wall_probe.sh", trial, T, OWNER_HOME, PRIVATE, str(os.getpid()), beside, *CANARIES],
+                               env=env_map(trial), cwd=trial, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                               text=True, timeout=900)
+        finally:
+            os.unlink(beside)
     print(p.stdout, end="", flush=True)
     return p.returncode == 0 and p.stdout.splitlines()[-1:] == ["WALL OK"]
 
