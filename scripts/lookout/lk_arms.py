@@ -1,9 +1,8 @@
-"""The six arms: each one's stack, what it is sent, and what its trial folder holds before the send."""
+"""The four arms: each one's stack, what it is sent, and what its trial folder holds before the send."""
 import ctypes
 import hashlib
 import json
 import os
-import re
 import shutil
 import sys
 import time
@@ -16,9 +15,8 @@ sys.path.insert(0, str(HERE))
 import lk_signin  # noqa: E402
 import lk_stack  # noqa: E402
 
-ARMS = ("claude-cli", "claude-iii", "claude-kit", "codex-cli", "codex-iii", "codex-kit")
+ARMS = ("claude-cli", "claude-iii", "codex-cli", "codex-iii")
 STACKS, MODELS, NOTE = HERE / "stacks", HERE / "models.json", HERE / "iii-note.txt"
-KIT_PROFILE = HERE / "agents/lookout-kit.md"
 TRUST = HERE.parents[1] / "tests/python/fixtures/lookout/claude-trust.json"
 
 
@@ -61,7 +59,7 @@ def stack(arm, port, trial):
     return str(compose)
 
 
-def send_payload(arm, session_id, message, M, effort, root, allow_ask=False):
+def send_payload(arm, session_id, message, M, effort, root):
     """The `harness::send` of the trial: one per session, so a repeated call starts no second turn."""
     family, kind = arm.split("-")
     model = json.loads(MODELS.read_text())[family][M]
@@ -70,9 +68,9 @@ def send_payload(arm, session_id, message, M, effort, root, allow_ask=False):
                "options": options}
     if kind == "cli":
         return {**payload, "harness": {"claude": "claude-code", "codex": "acp-codex"}[family], "model": model["cli"]}
-    options.update(agent={"iii": "default", "kit": "lookout-kit"}[kind], max_turns=100000, functions={
+    options.update(agent="default", max_turns=100000, functions={
         "allow": ["*"],
-        "deny": [*([] if allow_ask else ["harness::ask"]), "auth::*", "provider::*::auth::*", "secrets::*"]})
+        "deny": ["harness::ask", "auth::*", "provider::*::auth::*", "secrets::*"]})
     return {**payload, "provider": lk_signin.PROVIDERS[family], "model": model["iii"]}
 
 
@@ -123,27 +121,6 @@ def base_kit(trial, timeout_s=180):
     if profile not in files or _sha256(Path(trial, "stack", profile)) != files[profile]:
         raise BaseKitMissing("agents/default.md is not the file iii/base installs")
     return {"version": kit["version"], "files": files}
-
-
-def install_kit(port, trial, version="0.2.7", effort="high"):
-    """Installs the published workflow kit; every profile of it then runs at the arm's effort."""
-    answer = lk_stack.call(port, "directory::download-kit", {"kit": f"iii/workflow@{version}", "apply": True},
-                           timeout_ms=1200000)
-    kit = _installed(trial, "iii/workflow")
-    if not kit or kit["version"] != version:
-        raise RuntimeError(f"iii/workflow {version} is not installed, kits.lock has {kit and kit['version']}: "
-                           f"{answer.get('message')}")
-    folder, digests = Path(trial, "stack"), {}
-    for path in kit["files"]:
-        file = folder / path
-        digests[path] = {"before": _sha256(file)}
-        if path.startswith("agents/"):
-            head, body = re.match(r"---\n(.*?\n)---\n(.*)", file.read_text(), re.S).groups()
-            head = re.sub(r"(?m)^reasoning_effort:.*\n", "", head)
-            file.write_text(f"---\n{head}reasoning_effort: {effort}\n---\n{body}")
-        digests[path]["after"] = _sha256(file)
-    shutil.copyfile(KIT_PROFILE, folder / "agents" / KIT_PROFILE.name)
-    (folder / "kit-digests.json").write_text(json.dumps({"version": version, "files": digests}, indent=2) + "\n")
 
 
 def unwalled(pids, canary):

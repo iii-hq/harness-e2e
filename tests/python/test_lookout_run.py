@@ -37,7 +37,7 @@ def load(name):
 BLOCK = load("lk_block")
 RUN = BLOCK.lk_run
 STACK, ARMS = RUN.lk_stack, RUN.lk_arms
-SIX = ("claude-cli", "claude-iii", "claude-kit", "codex-cli", "codex-iii", "codex-kit")
+FOUR = ("claude-cli", "claude-iii", "codex-cli", "codex-iii")
 MODEL = {"claude": "claude-opus-5-5", "codex": "gpt-6.2-sol"}
 TOKEN = "invented-claude-token"
 # Compose itself installs the base kit here, then answers on the engine's port until `iii kill` leaves its file.
@@ -130,7 +130,7 @@ class Iii:
 
     def answer(self, name, payload):
         minute = (self.clock.now - self.sent_at) / 60 if self.sent_at else None
-        say = {"status": "running", "open_asks": 0, "complete": False, "tokens": 0, "children": {}, "runs": {},
+        say = {"status": "running", "open_asks": 0, "complete": False, "tokens": 0, "children": {},
                "functions": [], "cards": [], "failure": None, "text": "Working."}
         say.update(self.script(minute) if self.sent_at else {})
         sid = payload.get("session_id")
@@ -174,26 +174,17 @@ class Iii:
             return {"entries": [{"question_id": each, "state": "open"} for each in say["cards"]]}
         if name == "engine::functions::list":
             return {"functions": [{"function_id": each, "namespace": "default"} for each in say["functions"]]}
-        if name == "workflow::list":
-            return {"runs": [{"run_id": run, "status": status} for run, status in say["runs"].items()]}
-        if name == "workflow::status":
-            return {"run_id": payload["run_id"], "status": say["runs"][payload["run_id"]]}
         if name == "compose::status":
             return {"containers": [{"container": "harness", "last_error": say["text"]}]}
-        if name == "directory::download-kit":
-            write_kit(Path(self.folder(), "stack"), "iii/workflow", "0.2.7", "agents/workflow.md")
-            return {"message": "Installed."}
         return {}
 
 
-def write_kit(folder, name, version, profile, text="---\nname: P\n---\nText\n"):
-    """Installs a kit of one profile as iii-directory does."""
+def write_kit(folder, version, text="---\nname: P\n---\nText\n"):
+    """Installs iii/base with its one profile as iii-directory does."""
     (folder / "agents").mkdir(parents=True, exist_ok=True)
-    (folder / profile).write_text(text)
-    lock = folder / "kits.lock"
-    kits = yaml.safe_load(lock.read_text())["kits"] if lock.exists() else {}
-    kits[name] = {"version": version, "files": {profile: {"sha256": sha(text.encode())}}}
-    lock.write_text(yaml.safe_dump({"kits": kits}))
+    (folder / "agents/default.md").write_text(text)
+    (folder / "kits.lock").write_text(yaml.safe_dump({"kits": {"iii/base": {
+        "version": version, "files": {"agents/default.md": {"sha256": sha(text.encode())}}}}}))
 
 
 def finished(at):
@@ -221,7 +212,7 @@ class LookoutRun(unittest.TestCase):
             "access_token": f"head.{claims}.sign", "refresh_token": "invented-refresh", "account_id": "acct"}}))
         trust = Path(self.tmp, "claude-trust.json")
         trust.write_text(json.dumps({"projects": {"<FOLDER>": {"trusted": True}}}))
-        write_kit(Path(self.tmp, "kit"), "iii/base", "0.1.1", "agents/default.md")
+        write_kit(Path(self.tmp, "kit"), "0.1.1")
         self.clock, self.outside = Clock(), []
         self.iii = Iii(self.tmp, self.clock)
         real = types.SimpleNamespace(**{**vars(time), "sleep": lambda seconds: time.sleep(0.01)})
@@ -305,7 +296,7 @@ class LookoutRun(unittest.TestCase):
             f.write(f"{pid} {name} {self.tool}/bin/{name}\n")
         return pid
 
-    def block(self, *more, level="C1", execution="x", block=1, trials=12, hours=13.5, seed=7):
+    def block(self, *more, level="C1", execution="x", block=1, trials=8, hours=9, seed=7):
         argv = ["--execution", execution, "--block", str(block), "--level", level, "--order-seed", str(seed),
                 "--max-trials", str(trials), "--max-trial-hours", str(hours), "--effort", "high",
                 *(arg for family, model in MODEL.items() for arg in ("--model", f"{family}={model}")), *more]
@@ -442,7 +433,7 @@ class LookoutRun(unittest.TestCase):
     def test_the_send_waits_for_the_base_kit_and_records_it(self):
         self.signed_in()
         kit = {"version": "0.1.1", "files": {"agents/default.md": sha(b"---\nname: P\n---\nText\n")}}
-        for arm in SIX:
+        for arm in FOUR:
             self.iii.calls.clear()
             seen = []
             with mock.patch.object(ARMS, "base_kit", side_effect=lambda trial: seen.append(len(self.iii.calls)) or kit):
@@ -450,15 +441,11 @@ class LookoutRun(unittest.TestCase):
             self.assertEqual((record["versions"]["base_kit"], record["errors"], self.code), (kit, [], 0), arm)
             names = self.iii.names()
             self.assertLess(seen[0], names.index("harness::send") + 1)
-            installs = [n for n, name in enumerate(names) if name == "directory::download-kit"]
-            self.assertEqual(len(installs), arm.endswith("-kit"))
+            self.assertNotIn("directory::download-kit", names)
             self.assertEqual(self.iii.payloads("harness::chat-settings::set"), [
                 {"patch": {"claude_code": {"skip_permissions": True}}}] if arm == "claude-cli" else [])
-            for install in installs:
-                self.assertTrue(seen[0] <= install < names.index("harness::send"))
         self.assertEqual(json.loads((self.root / "x/base-kit.json").read_text()), kit)
         self.assertEqual(record["versions"]["containers"]["harness"], "1.24.0")
-        self.assertEqual(record["versions"]["kit"]["version"], "0.2.7")  # the last arm is a kit's
 
     def test_a_missing_or_changed_base_kit_ends_the_trial_before_any_send(self):
         kit = Path(self.tmp, "kit")
@@ -467,10 +454,10 @@ class LookoutRun(unittest.TestCase):
 
         def refused(block, **options):
             started = self.fake_grade({"work": {"amber": 0}})
-            code = self.block("--family", "claude", "--arms", "claude-iii,claude-kit", block=block, **options)
+            code = self.block("--arms", "claude-iii,codex-iii", block=block, **options)
             self.assertEqual(code, 1)
             self.assertNotIn("harness::send", self.iii.names())
-            trials = list((self.root / options.get("execution", "x")).glob(f"claude-*-b{block}"))
+            trials = list((self.root / options.get("execution", "x")).glob(f"*-b{block}"))
             self.assertEqual(len(trials), 1)  # the block stopped
             record = json.loads((trials[0] / "evidence/trial.json").read_text())
             self.assertEqual((record["end"], record["void"], record["t0"]), ("error", "base-kit", None))
@@ -478,9 +465,9 @@ class LookoutRun(unittest.TestCase):
             self.assertEqual([call for call in started if "reference.tar" not in call[0]], [])
             self.assertIn("kill", self.iii.names())
 
-        write_kit(kit, "iii/base", "0.1.1", "agents/default.md", text="---\nname: P\n---\nEdited\n")
+        write_kit(kit, "0.1.1", text="---\nname: P\n---\nEdited\n")
         refused(2)
-        write_kit(kit, "iii/base", "0.1.2", "agents/default.md")
+        write_kit(kit, "0.1.2")
         refused(3)
         (kit / "kits.lock").unlink()
         with mock.patch.object(ARMS, "base_kit", lambda trial, wait=ARMS.base_kit: wait(trial, timeout_s=0)):
@@ -520,8 +507,8 @@ class LookoutRun(unittest.TestCase):
 
         self.iii.on["harness::send"] = lost
         self.fake_grade({"work": {"amber": 0}})
-        self.assertEqual(self.block("--arms", "claude-iii,claude-kit"), 1)
-        folder, = (self.root / "x").glob("claude-*")  # the round stopped
+        self.assertEqual(self.block("--arms", "claude-iii,codex-iii"), 1)
+        folder, = (self.root / "x").glob("*-b1")  # the round stopped
         record = json.loads((folder / "evidence/trial.json").read_text())
         self.assertEqual((record["end"], record["void"]), ("error", "send"))
         self.assertIsNotNone(record["t0"])
@@ -550,14 +537,6 @@ class LookoutRun(unittest.TestCase):
         _, record = self.run_trial("claude-iii", script=two_rests, limit=60, block=2)
         self.assertAlmostEqual(self.minutes(record), 11, places=2)
 
-        def run_ends(minute):  # the root turn is over and a workflow run is not
-            return {**finished(1)(minute), "runs": {"r1": "running" if minute < 7 else "completed"}}
-
-        folder, record = self.run_trial("claude-kit", script=run_ends, limit=60)
-        self.assertAlmostEqual(self.minutes(record), 12, places=2)
-        self.assertEqual(json.loads((folder / "evidence/workflow.json").read_text()),
-                         {"runs": [{"run_id": "r1", "status": "completed"}]})
-
     def test_a_working_subagent_keeps_the_trial_open(self):
         def iii(minute):
             return {"status": "completed", "complete": minute >= 7, "tokens": minute, "children": {"c1": "running"}}
@@ -576,10 +555,10 @@ class LookoutRun(unittest.TestCase):
         self.assertEqual((record["end"], record["void"]), ("idle", None))
         self.assertAlmostEqual(self.minutes(record), 65, places=2)
 
-        def hangs(minute):  # the root turn is over: the run that hangs is the trial's result, no void
-            return {"status": "completed", "complete": True, "tokens": 1, "runs": {"r1": "running"}}
+        def hangs(minute):  # the root turn is over: the sub-agent that hangs is the trial's result, no void
+            return {"status": "completed", "tokens": 1, "children": {"c1": "running"}}
 
-        _, record = self.run_trial("claude-kit", script=hangs, limit=90)
+        _, record = self.run_trial("claude-iii", script=hangs, limit=90, block=2)
         self.assertEqual((record["end"], record["void"]), ("limit", None))
 
         def writes(minute):
@@ -604,12 +583,12 @@ class LookoutRun(unittest.TestCase):
             self.assertEqual(self.polls(folder)[-1]["status"]["failure"], {"code": "llm.usage_limit"})
 
     def test_no_message_is_sent_after_the_first(self):
-        self.run_trial("claude-kit", script=lambda minute: {"status": "failed", "runs": {"r1": "failed"}}, limit=30)
+        self.run_trial("claude-iii", script=lambda minute: {"status": "failed"}, limit=30)
         self.assertEqual(self.iii.names().count("harness::send"), 1)
-        changes = {name for name in self.iii.names() if name.startswith(("harness::", "workflow::"))}
+        changes = {name for name in self.iii.names() if name.startswith("harness::")}
         self.assertEqual(changes, {
             "harness::harnesses::list", "harness::harnesses::models", "harness::send", "harness::status",
-            "harness::session-tree", "harness::metrics", "harness::stop", "workflow::list", "workflow::status"})
+            "harness::session-tree", "harness::metrics", "harness::stop"})
 
     def test_a_vendor_turn_ends_on_its_own_end_with_no_open_question(self):
         self.signed_in()
@@ -699,17 +678,13 @@ class LookoutRun(unittest.TestCase):
             self.addCleanup(patch.stop)
         # The turn may still write while it stops: none of that is in the snapshot.
         self.iii.on["harness::stop"] = lambda: self.in_work("late.txt", "late")
-        folder, record = self.run_trial("claude-kit", script=lambda minute: {"runs": {"r1": "running"}}, limit=2)
+        folder, record = self.run_trial("claude-iii", script=lambda minute: {}, limit=2)
         self.assertEqual(order, ["snapshot", "stop", "evidence", "kill", "leftovers"])
         self.assertEqual(record["errors"], [])
         with tarfile.open(folder / "snapshot/work.tar") as tar:
             self.assertNotIn("./late.txt", tar.getnames())
-        names = self.iii.names()
-        self.assertEqual(self.iii.payloads("workflow::stop"), [{"run_id": "r1"}])
-        tail = [name for name in names if name in ("harness::stop", "workflow::stop", "compose::status", "kill")]
-        self.assertEqual(tail, ["harness::stop", "workflow::stop", "compose::status", "kill"])
-        # The runs as they were before the runner stopped them: a stopped one would count against the kit.
-        self.assertEqual(json.loads((folder / "evidence/workflow.json").read_text())["runs"][0]["status"], "running")
+        tail = [name for name in self.iii.names() if name in ("harness::stop", "compose::status", "kill")]
+        self.assertEqual(tail, ["harness::stop", "compose::status", "kill"])
 
     def test_a_failed_step_does_not_stop_the_cut(self):
         self.iii.refuse |= {"harness::stop", "compose::status"}
@@ -1047,29 +1022,29 @@ class LookoutRun(unittest.TestCase):
         started = self.fake_runs()
         self.assertEqual(self.block(), 0)
         arms = [args.arm for args in started]
-        self.assertEqual(sorted(arms), sorted(SIX))
-        self.assertEqual([arm.split("-")[0] for arm in arms], ["claude", "codex"] * 3)
+        self.assertEqual(sorted(arms), sorted(FOUR))
+        self.assertEqual([arm.split("-")[0] for arm in arms], ["claude", "codex"] * 2)
         self.assertEqual({args.model for args in started if args.arm.startswith("codex")}, {MODEL["codex"]})
         self.assertEqual([arm.split("-")[1] for arm in arms[::2]], [arm.split("-")[1] for arm in arms[1::2]])
 
     def test_arm_order_rotates_across_blocks(self):
         started = self.fake_runs()
-        for block in (1, 2, 3):
+        for block in (1, 2):
             self.block("--family", "claude", block=block)
-        rounds = [[args.arm for args in started[n:n + 3]] for n in (0, 3, 6)]
-        for place in range(3):
-            self.assertEqual({arms[place] for arms in rounds}, set(SIX[:3]))
+        rounds = [[args.arm for args in started[n:n + 2]] for n in (0, 2)]
+        for place in range(2):
+            self.assertEqual({arms[place] for arms in rounds}, set(FOUR[:2]))
         self.assertEqual(rounds[1], rounds[0][1:] + rounds[0][:1])
-        self.assertEqual(len({tuple(BLOCK.arm_order(SIX[:3], seed, 1)) for seed in range(40)}), 6)
+        self.assertEqual(len({tuple(BLOCK.arm_order(FOUR[:2], seed, 1)) for seed in range(40)}), 2)
 
     def test_arms_limits_a_block_to_the_named_arms(self):
         started = self.fake_runs()
         for block in (1, 2):
-            self.block("--family", "claude", "--arms", "claude-iii,claude-cli", block=block)
+            self.block("--arms", "claude-iii,claude-cli", block=block)
         arms = [args.arm for args in started]
         self.assertEqual(set(arms[:2]), {"claude-iii", "claude-cli"})
         self.assertEqual(arms[2:], arms[1::-1])
-        whole = [arm for arm in BLOCK.arm_order(SIX[:3], 7, 3) if arm != "claude-kit"]  # the seeded order itself
+        whole = [arm for arm in BLOCK.arm_order(FOUR, 7, 2) if arm.startswith("claude")]  # the seeded order itself
         self.assertEqual(arms[2:], whole)
         for wrong in (("--arms", "claude-other"), ("--model", "claude=no-such-model")):
             with self.assertRaises(SystemExit):
@@ -1078,20 +1053,20 @@ class LookoutRun(unittest.TestCase):
 
     def test_block_stops_at_max_trials(self):
         started = self.fake_runs()
-        self.assertEqual(self.block(trials=4), 1)
-        self.assertEqual(len(started), 4)
-        self.assertEqual(BLOCK.grade_trial.call_count, 4)  # what ran is graded
-        self.assertEqual(self.block(trials=4, block=2), 1)  # across invocations
-        self.assertEqual(len(started), 4)
+        self.assertEqual(self.block(trials=3), 1)
+        self.assertEqual(len(started), 3)
+        self.assertEqual(BLOCK.grade_trial.call_count, 3)  # what ran is graded
+        self.assertEqual(self.block(trials=3, block=2), 1)  # across invocations
+        self.assertEqual(len(started), 3)
         with self.assertRaisesRegex(RuntimeError, "cap"):
             self.block(trials=5, block=3)
-        self.assertEqual(len(started), 4)
+        self.assertEqual(len(started), 3)
 
     def test_a_trial_that_cannot_be_graded_does_not_stop_the_others(self):
         started = self.fake_runs()
         BLOCK.grade_trial.side_effect = yaml.YAMLError("a broken stack file")
         self.assertEqual(self.block(), 1)
-        self.assertEqual((len(started), BLOCK.grade_trial.call_count), (6, 6))
+        self.assertEqual((len(started), BLOCK.grade_trial.call_count), (4, 4))
 
     def test_a_trial_that_never_started_is_not_counted(self):
         self.fake_grade({"work": {"amber": 0}})
@@ -1111,11 +1086,11 @@ class LookoutRun(unittest.TestCase):
 
     def test_block_refuses_a_trial_over_the_trial_hour_cap(self):
         started = self.fake_runs()
-        self.assertEqual(self.block(level="L3"), 0)
-        self.assertEqual(self.block(level="L3", block=2), 1)
-        self.assertEqual(len(started), 9)  # 9 x 90 minutes are 13.5 hours
+        self.assertEqual(self.block(level="L3", hours=9), 0)
+        self.assertEqual(self.block(level="L3", block=2, hours=9), 1)
+        self.assertEqual(len(started), 6)  # 6 x 90 minutes are 9 hours
         cap = json.loads((self.root / "x/cap.json").read_text())
-        self.assertEqual([row["limit_min"] for row in cap["trials"]], [90] * 9)
+        self.assertEqual([row["limit_min"] for row in cap["trials"]], [90] * 6)
 
     def test_a_block_holds_one_level(self):
         started = self.fake_runs()
@@ -1123,9 +1098,9 @@ class LookoutRun(unittest.TestCase):
         self.assertEqual({(args.level, args.limit_min) for args in started}, {("L2", 45)})
         with self.assertRaisesRegex(RuntimeError, "level"):
             self.block("--family", "codex", level="L1")
-        self.assertEqual(len(started), 3)
+        self.assertEqual(len(started), 2)
         self.block("--family", "codex", level="L1", block=2)
-        self.assertEqual({args.level for args in started[3:]}, {"L1"})
+        self.assertEqual({args.level for args in started[2:]}, {"L1"})
 
     def test_a_level_that_needs_the_missing_score_starts_no_trial(self):
         with mock.patch.dict(sys.modules, lk_score=None):

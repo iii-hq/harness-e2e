@@ -3,7 +3,6 @@ import hashlib
 import importlib.util
 import json
 import os
-import re
 import tempfile
 import time
 import unittest
@@ -24,9 +23,8 @@ def load(name):
 
 ARMS = load("lk_arms")
 SIGNIN, STACK = ARMS.lk_signin, ARMS.lk_stack
-SIX = ("claude-cli", "claude-iii", "claude-kit", "codex-cli", "codex-iii", "codex-kit")
+FOUR = ("claude-cli", "claude-iii", "codex-cli", "codex-iii")
 MODEL = {"claude": "claude-opus-5-5", "codex": "gpt-6.2-sol"}
-KIT_WORKERS = {"workflow", "kanban", "fp", "github"}
 URL = "ws://127.0.0.1:47100"
 CLAUDE, REFRESH, ID = "invented-claude-access", "invented-codex-refresh", "invented-codex-id"
 MESSAGE = 'Build it.\n\n"Quotes", $HOME, é and a last line without a break'
@@ -34,10 +32,6 @@ MESSAGE = 'Build it.\n\n"Quotes", $HOME, é and a last line without a break'
 
 def digest(text):
     return hashlib.sha256(text.encode()).hexdigest()
-
-
-def front(text):
-    return yaml.safe_load(text.split("---\n")[1])
 
 
 class LookoutArms(unittest.TestCase):
@@ -85,8 +79,8 @@ class LookoutArms(unittest.TestCase):
             config["provider-claude-code"] = yaml.safe_load((folder / "config.yaml").read_text())
         return containers, config
 
-    def send(self, arm, **more):
-        return ARMS.send_payload(arm, "s_1", MESSAGE, MODEL[arm.split("-")[0]], "high", "/trial/work", **more)
+    def send(self, arm):
+        return ARMS.send_payload(arm, "s_1", MESSAGE, MODEL[arm.split("-")[0]], "high", "/trial/work")
 
     def files(self, trial):
         return {str(p.relative_to(trial)): p.read_text() for p in Path(trial).rglob("*") if p.is_file()}
@@ -94,22 +88,15 @@ class LookoutArms(unittest.TestCase):
     # The sends
 
     def test_every_arm_sends_the_same_message_bytes(self):
-        self.assertEqual(ARMS.ARMS, SIX)
-        self.assertEqual({self.send(arm)["message"].encode() for arm in SIX}, {MESSAGE.encode()})
+        self.assertEqual(ARMS.ARMS, FOUR)
+        self.assertEqual({self.send(arm)["message"].encode() for arm in FOUR}, {MESSAGE.encode()})
 
     def test_each_iii_arm_names_its_profile_and_a_vendor_arm_none(self):
-        self.assertEqual({arm: self.send(arm)["options"].get("agent") for arm in SIX},
-                         {"claude-cli": None, "claude-iii": "default", "claude-kit": "lookout-kit",
-                          "codex-cli": None, "codex-iii": "default", "codex-kit": "lookout-kit"})
-        for arm in SIX:
+        self.assertEqual({arm: self.send(arm)["options"].get("agent") for arm in FOUR},
+                         {"claude-cli": None, "claude-iii": "default",
+                          "codex-cli": None, "codex-iii": "default"})
+        for arm in FOUR:
             self.assertNotIn("args:", self.send(arm)["message"])
-
-    def test_the_kit_profile_holds_the_three_args(self):
-        text = (ROOT / "scripts/lookout/agents/lookout-kit.md").read_text()
-        self.assertEqual(front(text)["extends"], "workflow")
-        self.assertEqual(text.split("---\n")[2],
-                         "This session runs unattended. Nobody answers: do not wait for a human.\n"
-                         "Run every goal with `runs=on models=own finish=keep`.\n")
 
     def test_vendor_payload_is_the_task_payload_plus_thinking_level(self):
         for arm, harness in (("claude-cli", "claude-code"), ("codex-cli", "acp-codex")):
@@ -122,17 +109,16 @@ class LookoutArms(unittest.TestCase):
                                                 "metadata": {"fs_scope": {"root": "/trial/work"}}}})
 
     def test_iii_arms_deny_ask_and_secrets(self):
-        rest = ["auth::*", "provider::*::auth::*", "secrets::*"]
-        for arm in SIX:
+        for arm in FOUR:
             got = self.send(arm)["options"].get("functions")
             if arm.endswith("-cli"):
                 self.assertIsNone(got)
             else:
-                self.assertEqual(got, {"allow": ["*"], "deny": ["harness::ask", *rest]})
-                self.assertEqual(self.send(arm, allow_ask=True)["options"]["functions"]["deny"], rest)
+                self.assertEqual(got, {"allow": ["*"], "deny": ["harness::ask", "auth::*", "provider::*::auth::*",
+                                                                "secrets::*"]})
 
     def test_iii_sends_carry_max_turns_and_the_effort(self):
-        for arm in SIX:
+        for arm in FOUR:
             options = self.send(arm)["options"]
             self.assertEqual(options["thinking_level"], "high")
             self.assertEqual(options["metadata"], {"fs_scope": {"root": "/trial/work"}})
@@ -143,7 +129,7 @@ class LookoutArms(unittest.TestCase):
         file = Path(self.tmp, "models.json")
         file.write_text(json.dumps(table))
         with mock.patch.object(ARMS, "MODELS", file):
-            for arm in SIX:
+            for arm in FOUR:
                 family, kind = arm.split("-")
                 sent = ARMS.send_payload(arm, "s_1", MESSAGE, "invented", "high", "/w")
                 self.assertEqual(sent["model"], f"{family}-{'cli' if kind == 'cli' else 'iii'}")
@@ -176,12 +162,11 @@ class LookoutArms(unittest.TestCase):
             return {name: json.dumps([c, config[name]]).replace(self.trial(arm), "<TRIAL>")
                     for name, c in containers.items()}
 
-        by_arm = {arm: plain(arm) for arm in SIX}
+        by_arm = {arm: plain(arm) for arm in FOUR}
         for arm, containers in by_arm.items():
             self.assertIn("secrets", containers)
-            self.assertFalse(set(containers) & {"provider-anthropic", "provider-openai", "tmux", "ade", "judge"})
-            if not arm.endswith("-kit"):
-                self.assertFalse(set(containers) & {"workflow", "fp"})
+            self.assertFalse(set(containers) & {"provider-anthropic", "provider-openai", "tmux", "ade", "judge",
+                                                 "workflow", "fp", "kanban", "github"})
             for name, c in self.stack(arm)[0].items():
                 self.assertEqual(c["worker"], f"package://{name}")
                 self.assertRegex(c["version"], r"^\d+\.\d+\.\d+$")
@@ -193,11 +178,6 @@ class LookoutArms(unittest.TestCase):
             return set(by_arm[one]) - set(by_arm[other])
 
         self.assertEqual(extra("codex-cli", "codex-iii"), {"acp-client"})
-        for family in MODEL:
-            self.assertEqual(extra(f"{family}-kit", f"{family}-iii"), KIT_WORKERS)
-        published = set(yaml.safe_load((ROOT / "stacks/workflow.yaml").read_text())["containers"])
-        self.assertEqual({w for w in published - set(by_arm["claude-iii"])
-                          if w != "harness-e2e" and not w.startswith("provider-")}, KIT_WORKERS)
         provider = "provider-claude-code"
         self.assertEqual({k for k, v in by_arm["claude-cli"].items() if v != by_arm["claude-iii"].get(k)}, {provider})
         self.assertEqual(set(by_arm["claude-cli"]), set(by_arm["claude-iii"]))
@@ -207,23 +187,18 @@ class LookoutArms(unittest.TestCase):
         differ = dict(set(by_arm["claude-iii"].items()) ^ set(by_arm["codex-iii"].items()))
         self.assertEqual(set(differ), {provider, "provider-openai-codex"})
 
-    def test_a_kit_stack_turns_the_workers_generic_guidance_off(self):
-        for family in MODEL:
-            self.assertEqual(self.stack(f"{family}-kit")[1]["workflow"], {"inject_guidance": False})
-
     def test_no_stack_names_the_claude_acp_adapter(self):
-        for arm in SIX:
+        for arm in FOUR:
             texts = [Path(ARMS.stack(arm, 47100, self.trial(arm))).read_text(),
                      (ROOT / f"scripts/lookout/stacks/{arm}.yaml").read_text()]
             for name in ("claude-agent-acp", "claude-code-acp", "CLAUDE_CODE_EXECUTABLE"):
                 self.assertNotIn(name, "".join(texts))
 
     def test_an_iii_claude_stack_turns_the_chat_harness_off(self):
-        for arm in ("claude-iii", "claude-kit"):
-            containers, config = self.stack(arm)
-            self.assertEqual(config["provider-claude-code"], {"harness": {"enabled": False}})
-            self.assertEqual(containers["provider-claude-code"]["environment"],
-                             {"CLAUDE_CONFIG_DIR": f"{self.trial(arm)}/cred/claude-code"})
+        containers, config = self.stack("claude-iii")
+        self.assertEqual(config["provider-claude-code"], {"harness": {"enabled": False}})
+        self.assertEqual(containers["provider-claude-code"]["environment"],
+                         {"CLAUDE_CONFIG_DIR": f"{self.trial('claude-iii')}/cred/claude-code"})
 
     def test_claude_cli_gets_the_note_the_settings_env_and_a_trust_record(self):
         trial = self.trial("claude-cli")
@@ -272,7 +247,7 @@ class LookoutArms(unittest.TestCase):
                          'sandbox_mode = "danger-full-access"\napproval_policy = "never"\n')
 
     def test_every_stack_turns_the_kit_skill_copies_off(self):
-        for arm in SIX:
+        for arm in FOUR:
             config = self.stack(arm)[1]
             self.assertEqual(config["iii-directory"], {"claude_skills_folder": None, "kit_agents_skills_folder": None})
             self.assertEqual(config["harness"], {"filesystem_boundary": "workspace", "default_max_turns": 100000})
@@ -291,7 +266,7 @@ class LookoutArms(unittest.TestCase):
             path = Path(ARMS.stack("claude-iii", 47100, self.trial("two")))
             self.assertEqual(path.with_suffix(".lock").read_text(), "version: 1\n")
 
-    # The kits
+    # The base kit
 
     def kit(self, trial, name, version, files):
         """Installs `files` beside the trial's compose file as iii-directory does: the lock comes last."""
@@ -304,57 +279,6 @@ class LookoutArms(unittest.TestCase):
         kits[name] = {"requested": "latest", "version": version, "installed_at": "2026-12-21T00:00:00Z",
                       "files": {path: {"sha256": digest(text)} for path, text in files.items()}}
         lock.write_text("# kits.lock\n" + yaml.safe_dump({"version": 1, "kits": kits}))
-
-    def serve(self, trial, version):
-        files = {"agents/workflow.md": "---\nname: W\nreasoning_effort: medium\nfunctions:\n  - a::b\n---\nBody\n---\nmore\n",
-                 "agents/workflow-ask.md": "---\nname: Ask\nhidden: true\n---\nreasoning_effort: low\n",
-                 "skills/iii/workflow/one.md": "---\nname: S\n---\nskill\n"}
-
-        def call(port, function, payload, timeout_ms=30000):
-            self.calls.append((port, function, payload, timeout_ms))
-            self.kit(trial, "iii/workflow", version, files)
-            return {"status": "applied", "kit": "iii/workflow", "message": "Installed."}
-
-        self.calls = []
-        self.patch(mock.patch.object(STACK, "call", call))
-        return files
-
-    def test_kit_profiles_get_the_arm_effort_and_digests(self):
-        trial = self.trial("claude-kit")
-        self.kit(trial, "iii/base", "0.1.1", {"agents/default.md": "---\nname: Default\n---\nDefault\n"})
-        files = self.serve(trial, "0.2.7")
-        ARMS.install_kit(47100, trial)
-        self.assertEqual(self.calls, [(47100, "directory::download-kit",
-                                       {"kit": "iii/workflow@0.2.7", "apply": True}, 1200000)])
-        folder = Path(trial, "stack")
-        after = {path: (folder / path).read_text() for path in files}
-        for path in ("agents/workflow.md", "agents/workflow-ask.md"):
-            head, body = re.match(r"---\n(.*?)---\n(.*)", after[path], re.S).groups()
-            self.assertTrue(head.endswith("\nreasoning_effort: high\n"), head)
-            self.assertEqual(head.count("reasoning_effort"), 1)
-            self.assertEqual({**front(files[path]), "reasoning_effort": "high"}, front(after[path]))
-            self.assertEqual(body, files[path].split("---\n", 2)[2])
-        self.assertEqual(json.loads((folder / "kit-digests.json").read_text()), {
-            "version": "0.2.7",
-            "files": {path: {"before": digest(files[path]), "after": digest(after[path])} for path in files}})
-        self.assertEqual(after["skills/iii/workflow/one.md"], files["skills/iii/workflow/one.md"])
-        self.assertEqual((folder / "agents/default.md").read_text(), "---\nname: Default\n---\nDefault\n")
-        self.assertEqual((folder / "agents/lookout-kit.md").read_bytes(),
-                         (ROOT / "scripts/lookout/agents/lookout-kit.md").read_bytes())
-
-    def test_install_kit_refuses_another_version(self):
-        trial = self.trial("claude-kit")
-        files = self.serve(trial, "0.2.8")
-        with self.assertRaisesRegex(RuntimeError, "0.2.8"):
-            ARMS.install_kit(47100, trial)
-        self.assertEqual({p: Path(trial, "stack", p).read_text() for p in files}, files)
-        self.assertFalse(Path(trial, "stack/kit-digests.json").exists())
-        # A plan that waits for a review installed nothing.
-        trial = self.trial("codex-kit")
-        os.mkdir(f"{trial}/stack")
-        with mock.patch.object(STACK, "call", lambda *a, **k: {"status": "planned", "message": "needs review"}):
-            with self.assertRaisesRegex(RuntimeError, "needs review"):
-                ARMS.install_kit(47100, trial)
 
     def test_base_kit_returns_the_version_and_digests_of_the_lock(self):
         trial = self.trial("claude-iii")
@@ -399,7 +323,7 @@ class LookoutArms(unittest.TestCase):
                  "OPENAI_API_KEY")
         self.patch(mock.patch.dict(os.environ, {name: "invented-from-the-shell" for name in names}))
         before = dict(os.environ)
-        for arm in SIX:
+        for arm in FOUR:
             trial = self.trial(arm)
             SIGNIN.credential(arm.split("-")[0], trial)
             compose = Path(ARMS.stack(arm, 47100, trial)).read_text()
@@ -413,7 +337,7 @@ class LookoutArms(unittest.TestCase):
             return {name for name, text in self.files(trial).items() if REFRESH in text or ID in text}
 
         login = (self.cred / "codex-home/auth.json").read_text()
-        for arm in SIX:
+        for arm in FOUR:
             trial = self.trial(arm)
             SIGNIN.credential(arm.split("-")[0], trial)
             ARMS.stack(arm, 47100, trial)

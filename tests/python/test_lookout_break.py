@@ -363,13 +363,13 @@ class LookoutBreak(unittest.TestCase):
 
     def test_a_trial_ended_for_the_base_kit_is_void(self):
         needed = ["grade/work/grade.json", *(f"evidence/{name}" for name in (
-            "poll.jsonl", "metrics.json", "workflow.json", "leftovers.json", "credential.json"))]
+            "poll.jsonl", "metrics.json", "leftovers.json", "credential.json"))]
         for name in needed:
             with self.subTest(name), self.assertRaises(FileNotFoundError):  # a trial that was sent has all of them
-                trial = self.trial("claude-kit")
+                trial = self.trial("claude-iii")
                 (trial.dir / name).unlink()
                 trial.run()
-        trial = self.trial("claude-kit")
+        trial = self.trial("claude-iii")
         shutil.rmtree(trial.dir / "grade")
         shutil.rmtree(trial.dir / "evidence/sessions")
         for name in needed[1:]:
@@ -377,7 +377,7 @@ class LookoutBreak(unittest.TestCase):
         trial.record(end="error", void="base-kit", t0=None)
         _, broke = self.assertVoid(trial, "base-kit")
         self.assertEqual(broke["all"], ["V"])
-        trial = self.trial("claude-kit")
+        trial = self.trial("claude-iii")
         for name in needed + ["evidence/sessions/root-1.json"]:
             (trial.dir / name).write_text('{"cut')
         with self.assertRaises(json.JSONDecodeError):
@@ -422,17 +422,6 @@ class LookoutBreak(unittest.TestCase):
 
     # Classes.
 
-    def test_a_kit_trial_without_workflow_start_is_k1(self):
-        trial = self.trial("claude-kit")
-        broke = self.assertClass(trial, "OK")
-        self.assertEqual(broke["kit"], {"path": "focused", "workflow_start_count": 1, "tickets": 1})
-        trial.edit("evidence/sessions/root-1.json", lambda answer: answer.update(messages=answer["messages"][:1]))
-        trial.write("evidence/workflow.json", {"runs": []})
-        broke = self.assertClass(trial, "K1")
-        self.assertEqual(broke["owner_hint"], "kit")
-        self.assertEqual(broke["kit"], {"path": "no run", "workflow_start_count": 0, "tickets": 0})
-        self.assertIsNone(self.assertClass(self.trial("claude-iii"), "OK")["kit"])
-
     def test_compose_down_by_the_agent_is_x(self):
         trial = self.trial("claude-iii")
         trial.record(end="error")
@@ -468,10 +457,11 @@ class LookoutBreak(unittest.TestCase):
         self.assertEqual(broke["evidence"][0], {"file": "grade/work/grade.json", "key": "stage"})
         self.assertEqual(broke["all"], ["N"])
 
-    def test_built_minus_delivered_on_a_run_branch_is_d_owned_by_the_kit(self):
-        trial = self.trial("claude-kit")
+    def test_built_minus_delivered_on_another_branch_is_d(self):
+        trial = self.trial("claude-iii")
+        trial.grade("branch")
         trial.grade(areas={"amber": 0.7, "birch": 0.5})  # the branch has 0.7, and 0.7 - 0.6 is under 0.1 as a float
-        self.assertEqual(self.assertClass(trial, "D")["owner_hint"], "kit")
+        self.assertClass(trial, "D")
         trial.grade(areas={"amber": 0.71, "birch": 0.51})
         self.assertClass(trial, "OK")
         # The folder holds no worker while the branch starts: the delivery is what broke, not the start.
@@ -483,20 +473,16 @@ class LookoutBreak(unittest.TestCase):
         self.assertIsNone(self.assertClass(trial, "D")["owner_hint"])
 
     def test_first_class_wins_and_all_are_recorded(self):
-        trial = self.trial("claude-kit")
+        trial = self.trial("claude-iii")
         trial.record(end="quiet", t_end=1000600)
         trial.poll(status={"status": "completed", "open_asks": 1})
-        trial.write("evidence/workflow.json", {"runs": [{"run_id": "r1", "status": "completed"},
-                                                        {"run_id": "r2", "status": "failed"}]})
         trial.grade(areas={"amber": 0, "birch": 0})
         trial.grade("branch", areas={"amber": 0.3, "birch": 0.3})
         broke = self.assertClass(trial, "H2")
-        trial.write("evidence/workflow.json", {"runs": [{"run_id": "r2", "status": "cancelled"}]})
-        self.assertEqual(trial.run()[1]["all"], ["H2", "K2", "D", "E"])
-        self.assertEqual(broke["all"], ["H2", "K2", "D", "E"])
+        self.assertEqual(broke["all"], ["H2", "D", "E"])
         self.assertEqual({(row["file"], row["key"]) for row in broke["evidence"]}, {
-            ("evidence/poll.jsonl", "status.open_asks"), ("evidence/workflow.json", "runs.r2.status"),
-            ("grade/work/grade.json", "areas"), ("grade/branch/grade.json", "areas"), ("evidence/trial.json", "t_end")})
+            ("evidence/poll.jsonl", "status.open_asks"), ("grade/work/grade.json", "areas"),
+            ("grade/branch/grade.json", "areas"), ("evidence/trial.json", "t_end")})
 
     def test_time_thresholds_scale_with_the_limit(self):
         self.assertEqual(BREAK.thresholds(47), (11, 5))  # floors

@@ -34,7 +34,7 @@ POLL_S, IDLE_S, SIGNIN_S = 60, 3600, 300
 DEAD_POLLS = 5  # polls in a row without an answer: the harness is gone, not slow
 SOCKET_BYTES = 103  # the longest path macOS gives a Unix socket
 SIGNIN_MESSAGE = "Reply with the word OK."
-DONE = ("completed", "failed", "cancelled")  # of a turn and of a workflow run
+DONE = ("completed", "failed", "cancelled")  # of a turn
 LEFT_OUT = ("target", "node_modules", ".venv", "venv", "__pycache__", ".iii", ".worktrees")  # as PRODUCT.md says
 TRANSCRIPTS = {"claude-cli": ("cred/claude-code/projects", "claude/projects"),
                "codex-cli": ("cred/openai-codex/sessions", "codex/sessions")}
@@ -45,7 +45,7 @@ class Trial:
     def __init__(self, args):
         self.args, self.arm = args, args.arm
         self.family, kind = args.arm.split("-")
-        self.vendor, self.kit = kind == "cli", kind == "kit"
+        self.vendor = kind == "cli"
         # The agent's own `pwd -P` must be the path the record names.
         self.execution = Path(os.path.realpath(lk_stack.ROOT), args.execution)
         self.dir = str(self.execution / f"{args.arm}-{'signin' if args.signin else f'b{args.block}'}")
@@ -54,7 +54,7 @@ class Trial:
         self.sid = str(uuid.uuid4())
         self.stack = self.started = self.quiet = self.mark = self.moved = self.stack_t0 = None
         self.login_moved, self.secrets, self.seen = False, [], {}
-        self.rows, self.runs, self.metrics, self.usage, self.sessions = [], [], {}, {}, {}
+        self.rows, self.metrics, self.usage, self.sessions = [], {}, {}, {}
         self.credential, self.leftovers = {}, []
         self.record = {"arm": args.arm, "family": self.family, "level": args.level, "limit_min": self.limit_s // 60,
                        "effort": args.effort, "session_id": self.sid, "work": f"{self.dir}/work", "t0": None,
@@ -202,9 +202,6 @@ def check(t):
                                lambda answer: any(row["id"] == model for row in answer["models"]))
         lk_break.refuse_unoffered(answer, model, t.args.effort)
     t.record["versions"]["base_kit"] = same_base_kit(t)
-    if t.kit:
-        lk_arms.install_kit(port, t.dir, effort=t.args.effort)
-        t.record["versions"]["kit"] = json.loads(Path(t.dir, "stack/kit-digests.json").read_text())
     if t.arm == "claude-cli":
         lk_arms.skip_permissions(port)
     parity(t)
@@ -299,9 +296,6 @@ def poll(t):
     listed = t.call("engine::functions::list", {"prefix": "lookout::"})["functions"]
     row = {"minute": minute, "functions": sorted(f["function_id"] for f in listed if f["namespace"] == "default"),
            "status": t.call("harness::status", {"session_id": t.sid}), "tree": {"sessions": sessions}, "turn": None}
-    if t.kit:
-        t.runs = kit_runs(t)
-        row["runs"] = [{"run_id": run["run_id"], "status": run["status"]} for run in t.runs]
     if t.vendor:
         # The record of a foreign turn: the effort its harness was given.
         row["turn"] = t.call("harness::state::get", {"scope": "harness_ext_turn", "key": t.sid})
@@ -324,11 +318,6 @@ def outside(t):
 
 def write_polls(t):
     t.write("evidence/poll.jsonl", "".join(json.dumps(row) + "\n" for row in t.rows))
-
-
-def kit_runs(t):
-    listed = t.call("workflow::list", {"caller_session_id": t.sid})["runs"]
-    return [t.call("workflow::status", {"run_id": run["run_id"]}) for run in listed]
 
 
 def transcripts(t):
@@ -374,9 +363,7 @@ def done(status):
 
 
 def ended(t, row):
-    """The root turn is over, and no nested session and no run works on."""
-    if any(run["status"] not in DONE for run in row.get("runs", ())):
-        return False
+    """The root turn is over, and no nested session works on."""
     if t.args.no_send:
         return True
     # `harness::metrics` covers an iii tree, and never calls one with a vendor's session in it complete.
@@ -485,15 +472,8 @@ def snapshot(t):
 
 
 def stop(t):
-    if t.kit:
-        with t.noting("workflow runs"):  # before the stop, which would leave every open run cancelled
-            t.runs = kit_runs(t)
     with t.noting("harness::stop"):
         t.call("harness::stop", {"session_id": t.sid, "quiet_deadlines": True})
-    for run in t.runs:
-        if run["status"] not in DONE:
-            with t.noting("workflow::stop"):
-                t.call("workflow::stop", {"run_id": run["run_id"]})
 
 
 def evidence(t):
@@ -511,8 +491,6 @@ def evidence(t):
         for sid, answer in t.sessions.items():
             t.write_json(f"evidence/sessions/{sid}.json", answer)
         t.record["tokens"] = (t.metrics.get("totals") or {}).get("output_tokens")
-    if t.kit:
-        t.write_json("evidence/workflow.json", {"runs": t.runs})
     t.write_json("evidence/compose-status.json", t.call("compose::status", {}))
 
 

@@ -27,7 +27,7 @@ import lk_stack  # noqa: E402
 
 def arm_order(arms, seed, block):
     """The families take turns; the one seeded order of the arms starts one place later in each block."""
-    drawn, rounds = random.Random(seed).sample(("cli", "iii", "kit"), 3), []
+    drawn, rounds = random.Random(seed).sample(("cli", "iii"), 2), []
     for family in ("claude", "codex"):
         own = [f"{family}-{kind}" for kind in drawn if f"{family}-{kind}" in arms]
         first = block % len(own) if own else 0

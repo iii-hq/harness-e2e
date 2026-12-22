@@ -6,9 +6,7 @@ and writes `<trial>/break.json`. It starts nothing. A file that a sent trial mus
 trial the runner itself ended as void (`void` in `trial.json`) may lack any of them, or hold them empty or cut.
 
 What the runner owes this file beyond the answers it saves: each row of `tree.sessions` in `poll.jsonl` carries
-`harness`, the `meta.harness` of `session::get` (`harness::session-tree` has none); and `workflow.json` holds the
-runs as they were before the runner's own `workflow::stop`, which would leave every open run `cancelled`, a K2 of the
-kit's.
+`harness`, the `meta.harness` of `session::get` (`harness::session-tree` has none).
 """
 import argparse
 import collections
@@ -56,7 +54,6 @@ STACK_STOP = re.compile(CALL + r"compose::(?:down|stop)\b(?![^|;&\n]*\b(?:contai
 RUNS_IN = ("harness::spawn", "harness::send", "harness::switch")
 FOREIGN = re.compile(CALL + r"(?:\S*::task(?![\w:-])" + NO_HELP + "|(?:" + "|".join(RUNS_IN) +
                      r")\b[^|;&\n]*?\bharness[\\\"']*\s*[=:]\s*[\\\"']*(?!iii\b)\w)")
-KIT_PATH = re.compile(r"^Path: (direct|focused|full)\b", re.M)
 SKIPPED = {"L1": {"L", "M", "WV", "C"}, "L2": {"M", "WV", "C"}, "L3": {"WV", "C"}, "L4": set(),
            "C1": {"L", "M", "WV", "C"}}
 
@@ -367,16 +364,6 @@ def stack_stops(trial):
             yield file, stop[0]
 
 
-def kit(trial):
-    root = trial.dir / f"evidence/sessions/{trial.status.get('session_id')}.json"
-    said = "\n".join(block["text"] for message in trial.sessions.get(root, ()) if message.get("role") == "assistant"
-                     for block in message["content"] if block["type"] == "text")
-    names = collections.Counter(name for _, name, _ in trial.calls)
-    paths = KIT_PATH.findall(said)
-    return {"path": paths[-1] if paths else None if names["workflow::start"] else "no run",
-            "workflow_start_count": names["workflow::start"], "tickets": names["kanban::ticket::create"]}
-
-
 def run_classes(trial, reasons):
     """(class, file, key) of what broke while the trial ran. `reasons` are those that void it."""
     record, status = trial.record, trial.status
@@ -390,13 +377,6 @@ def run_classes(trial, reasons):
             yield "H1", "evidence/poll.jsonl", "status.status"
     if status.get("open_asks"):
         yield "H2", "evidence/poll.jsonl", "status.open_asks"
-    if trial.arm.endswith("-kit"):
-        runs = trial.read("evidence/workflow.json").get("runs")
-        if runs == []:
-            yield "K1", "evidence/workflow.json", "runs"
-        for run in runs or ():
-            if run["status"] in ("failed", "cancelled"):  # a run that hit its budget fails
-                yield "K2", "evidence/workflow.json", f"runs.{run['run_id']}.status"
 
 
 def grade_classes(trial):
@@ -457,11 +437,10 @@ def write_break(trial, void):
              *grade_classes(trial)]
     found = [row for row in found if row[0] not in SKIPPED[trial.record["level"]]]
     names = list(dict.fromkeys(name for name, _, _ in found)) or ["OK"]
-    is_kit = trial.arm.endswith("-kit")
-    owners = {"K1": "kit", "K2": "kit", "D": "kit" if is_kit else None, "H1": "harness", "H2": "harness"}
+    owners = {"H1": "harness", "H2": "harness"}
     result = {"class": names[0], "all": names, "owner_hint": owners.get(names[0]),
               "evidence": [{"file": file, "key": key} for _, file, key in found],
-              "kit": kit(trial) if is_kit else None, "skills_read": skills_read(trial)}
+              "skills_read": skills_read(trial)}
     (trial.dir / "break.json").write_text(json.dumps(result, indent=2) + "\n")
     return result
 
