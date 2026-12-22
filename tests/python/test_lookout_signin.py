@@ -12,6 +12,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -218,8 +220,14 @@ class LookoutSignin(unittest.TestCase):
             source = "managed"
             self.assertFalse(SIGNIN.codex_provider(str(self.trial))["ok"])
 
+        # The versions are the ones the family's trial stack pins: the check must not pass on another release.
+        pinned = {family: yaml.safe_load((Path(SIGNIN.__file__).parent / f"stacks/{family}-iii.yaml").read_text())[
+            "containers"] for family in ("claude", "codex")}
+        family = "claude"
+
         def package(name, **fields):
-            return {"worker": f"package://{name}", "version": "latest", **fields}
+            return {"worker": f"package://{name}", "version": pinned[family][name]["version"], **fields}
+        self.assertEqual(pinned["codex"]["provider-openai-codex"]["version"], "0.6.0")
         self.assertEqual(stacks[0], {
             "state": package("state"), "llm-router": package("llm-router"),
             "provider-claude-code": package(
@@ -228,6 +236,7 @@ class LookoutSignin(unittest.TestCase):
                 working_dir=f"{self.trial}/provider-claude-code")})
         self.assertEqual(Path(self.trial, "provider-claude-code/config.yaml").read_text(),
                          "harness: {enabled: false}\n")
+        family = "codex"
         self.assertEqual(stacks[1], {
             "state": package("state"), "secrets": package("secrets"), "llm-router": package("llm-router"),
             "provider-openai-codex": package(
@@ -244,6 +253,18 @@ class LookoutSignin(unittest.TestCase):
                     with REACH.engine(str(self.trial), {}):
                         pass
             self.assertEqual(kill.mock_calls, [mock.call(11, signal.SIGTERM), mock.call(12, signal.SIGTERM)])
+
+    def test_the_engine_runs_in_stack_beside_the_trial_home(self):
+        # The secrets worker refuses a key file inside its project, and its key is under HOME.
+        up = mock.Mock(return_value={"port": 47100, "pid": 1})
+        with mock.patch.multiple(REACH.lk_stack, free_port=lambda: 47100, up=up, down=mock.Mock(),
+                                 leftovers=lambda *_: []):
+            with REACH.engine(str(self.trial), {"state": {}}):
+                pass
+        compose = Path(up.call_args.args[0])
+        self.assertEqual(compose, Path(self.trial, "stack/worker-compose.yaml"))
+        self.assertEqual(json.loads(compose.read_text())["containers"], {"state": {}})
+        self.assertNotIn(compose.parent, Path(REACH.lk_stack.env_map(str(self.trial))["HOME"]).parents)
 
     def test_the_engine_refuses_beside_another_lookout_stack(self):
         with mock.patch.multiple(REACH.lk_stack, free_port=lambda: 47101, up=mock.DEFAULT) as fakes:

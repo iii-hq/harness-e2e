@@ -14,6 +14,8 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+import yaml
+
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent)]
 import exact_stack_campaign  # noqa: E402
@@ -154,7 +156,9 @@ def codex_status(trial):
 def _provider(trial, family, workers, **fields):
     name = f"provider-{PROVIDERS[family]}"
     variable = {"claude": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME"}[family]
-    containers = {w: {"worker": f"package://{w}", "version": "latest"} for w in (*workers, name)}
+    # The versions the family's trial stack pins: a newer release can treat the same login another way.
+    pinned = yaml.safe_load((HERE / f"stacks/{family}-iii.yaml").read_text())["containers"]
+    containers = {w: {"worker": f"package://{w}", "version": pinned[w]["version"]} for w in (*workers, name)}
     containers[name].update(start_after=list(workers), **fields,
                             environment={variable: f"{trial}/cred/{PROVIDERS[family]}"})
     return lk_reach.engine(trial, containers)

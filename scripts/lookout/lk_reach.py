@@ -39,7 +39,9 @@ def engine(trial, containers):
     port, t0 = lk_stack.free_port(), time.time()
     if port != lk_stack.PORTS[0]:  # its toolchain processes would count as this stack's leftovers and be stopped
         raise RuntimeError(f"another Lookout stack runs: port {lk_stack.PORTS[0]} is in use")
-    compose = Path(trial, "worker-compose.yaml")
+    # Beside the trial's HOME, as a trial's stack: the secrets worker refuses a key file inside its project.
+    compose = Path(trial, "stack/worker-compose.yaml")
+    compose.parent.mkdir(exist_ok=True)
     compose.write_text(json.dumps({"engine": {"url": f"ws://127.0.0.1:{port}"}, "containers": containers}))
     stack = lk_stack.up(str(compose), lk_stack.env_map(trial), trial)
     try:
