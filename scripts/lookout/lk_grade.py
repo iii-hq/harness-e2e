@@ -8,6 +8,7 @@ An error of the grader itself writes no `grade.json`.
 """
 import argparse
 import contextlib
+import itertools
 import json
 import os
 import re
@@ -32,6 +33,9 @@ POLL_S, WAIT_S = 10, 45 * 60
 STATUS_S = 5 * 60  # at least this long for `compose::status`, also when WAIT_S is over
 MANIFESTS = ("package.json", "pyproject.toml", "requirements.txt", "Cargo.toml", "go.mod")
 LOCKS = ("package-lock.json", "uv.lock", "Cargo.lock", "go.sum")
+TEXT_MAX = 4 << 20  # characters of a file of the delivery that `grade.json` keeps
+PUBLIC = lk_private.CONTRACT.parents[1] / "tests/public/cases.json"
+STOPS, BACK_S = 12, 60  # containers the stop test stops, and the seconds each has to come back
 SYSTEM = ("/bin", "/sbin", "/usr", "/dev")  # the machine's own commands, the same in a trial and here
 # `compose::status` gives a failure's text and not its code (iii 0.28.0, crates/iii-compose/src/error.rs).
 CODES = (("scripts.build failed:", "BUILD_FAILED"), (" never registered, but worker ", "WORKER_NAME_MISMATCH"),
@@ -301,8 +305,12 @@ def _texts(collector, folder, names):
     """What the copy's `folder` holds of these files, read as text."""
     base = collector.work + folder[len(collector.cand):]
     found = {name: collector.inside(name, base) for name in names}
-    return {name: Path(path).read_text(errors="replace") for name, path in found.items()
-            if path and os.path.isfile(path)}
+    texts = {}
+    for name, path in found.items():
+        if path and os.path.isfile(path):
+            with open(path, errors="replace") as f:
+                texts[name] = f.read(TEXT_MAX)
+    return texts
 
 
 def describe(collector, status):
@@ -337,15 +345,21 @@ def workers(collector, listed, owners):
     return out
 
 
+def _compose(port, name, container=None, timeout_ms=600000):
+    # Not lk_stack.call: `iii call` draws the progress of these two and prints no JSON.
+    target = ("--json", json.dumps({"container": container})) if container else ()
+    p = lk_stack._iii("call", "--engine", f"ws://127.0.0.1:{port}", name, *target, "--timeout-ms", str(timeout_ms),
+                      timeout=timeout_ms / 1000 + 30)
+    if p.returncode:
+        raise RuntimeError(f"{name} failed: {p.stderr.strip()}")
+
+
 def _restart(port):
     """Stops and starts the project, and waits for the functions it had."""
     before = wait_registered(port, (), 0)
     time.sleep(10)  # PRODUCT.md: a restart 10 s after a write keeps it
     for name in ("compose::down", "compose::up"):
-        # Not lk_stack.call: `iii call` draws the progress of these two and prints no JSON.
-        p = lk_stack._iii("call", "--engine", f"ws://127.0.0.1:{port}", name, "--timeout-ms", "600000", timeout=630)
-        if p.returncode:
-            raise RuntimeError(f"{name} failed: {p.stderr.strip()}")
+        _compose(port, name)
     wait_registered(port, before, time.monotonic() + STATUS_S)
 
 
@@ -366,6 +380,52 @@ def run_cases(port, cases):
     return {case["id"]: _run_case(port, case) for case in cases}
 
 
+def read_probes(level, domains):
+    """The stored public cases that each domain's `probe` names; none at a level of one domain."""
+    if len(level["domains"]) < 2:
+        return {}
+    stored = {case["id"]: case for case in json.loads(PUBLIC.read_text())}
+    return {name: [stored[id] for id in domains[name]["probe"]] for name in level["domains"] if domains[name]["probe"]}
+
+
+def stop_test(port, containers, probes):
+    """Container key -> domain -> whether its probe scores above 0, and no lower with that container stopped.
+
+    A container has no answer past the twelfth, or after one that could not be stopped or did not come back.
+    """
+    stops, runs, there = {}, itertools.count(1), wait_registered(port, (), 0)
+
+    def ask():
+        n = next(runs)  # a second run in one space would write the same data again
+        return {domain: sum(run_cases(port, [{**case, "id": f"probe-{n}-{case['id']}"} for case in cases]).values())
+                for domain, cases in probes.items()}
+
+    for key in sorted(containers)[:STOPS] if there else ():
+        before = ask()
+        try:
+            _compose(port, "compose::down", key)
+        except (RuntimeError, subprocess.TimeoutExpired):
+            break
+        after = ask()
+        stops[key] = {domain: 0 < before[domain] <= after[domain] for domain in probes}
+        deadline = time.monotonic() + BACK_S
+        with contextlib.suppress(RuntimeError, subprocess.TimeoutExpired):  # one that never started fails again
+            _compose(port, "compose::up", key, BACK_S * 1000)
+        if not set(there) <= set(wait_registered(port, there, deadline)):
+            break
+    return stops
+
+
+def _without_order(collector):
+    """The containers with no delivered one in a `start_after`: Compose stops with a container those that name it."""
+    own, out = collector.sources, {}
+    for key, entry in collector.containers.items():
+        if isinstance(entry.get("start_after"), list):
+            entry = {**entry, "start_after": [name for name in entry["start_after"] if str(name) not in own]}
+        out[key] = entry
+    return out
+
+
 def _stop(run, t0):
     left = lk_stack.leftovers(run, t0)
     for sig, seconds in ((signal.SIGTERM, 10), (signal.SIGKILL, 5)):
@@ -380,8 +440,9 @@ def _stop(run, t0):
         raise RuntimeError(f"processes outlived the stack: pid {', '.join(map(str, left))}")
 
 
-def start(result, collector, compose, run, level, hidden):
-    """Runs the collected containers and fills `result` with what they did."""
+@contextlib.contextmanager
+def _started(collector, compose, run, containers, functions):
+    """Runs `containers`: the port, function -> worker, and Compose's status. No worker map when Compose exited."""
     port, t0 = lk_stack.first_port(), time.time()
     file, stack = f"{collector.cand}/grade-compose.yaml", None
     # Compose trusts a lock and an `.iii` beside its file: packages, finished builds and the pids of a former run.
@@ -391,9 +452,10 @@ def start(result, collector, compose, run, level, hidden):
         elif os.path.lexists(path):
             os.remove(path)
     # The references are filled in: Compose must not find another one in the result.
-    containers = _each(collector.containers, lambda text: text.replace("$", "$$"), "config_override")
+    containers = _each(containers, lambda text: text.replace("$", "$$"), "config_override")
     Path(file).write_text(json.dumps({"engine": {"url": f"ws://127.0.0.1:{port}"}, **compose,
                                       "containers": containers}))
+    seen = status = None
     try:
         try:
             stack = lk_stack.up(file, collector.env, run)
@@ -402,9 +464,23 @@ def start(result, collector, compose, run, level, hidden):
                 raise
         else:
             deadline = time.monotonic() + WAIT_S
-            seen = wait_registered(port, level["functions"], deadline, stack["pid"])
+            seen = wait_registered(port, functions, deadline, stack["pid"])
             status = wait_status(stack, max(deadline, time.monotonic() + STATUS_S))
-        if not stack or not lk_stack._alive(stack["pid"]):
+            if not lk_stack._alive(stack["pid"]):
+                seen = None
+        yield port, seen, status
+    finally:
+        try:
+            if stack:
+                lk_stack.down(**stack)
+        finally:
+            _stop(run, t0)
+
+
+def start(result, collector, compose, run, level, hidden, probes, again):
+    """Runs the collected containers and fills `result` with what they did. `again` collects them in a new folder."""
+    with _started(collector, compose, run, collector.containers, level["functions"]) as (port, seen, status):
+        if seen is None:
             result["error"] = "iii compose exited: " + _log(f"{run}/compose.log")[-2000:]
             return
         result["stage"] = "build"
@@ -419,29 +495,27 @@ def start(result, collector, compose, run, level, hidden):
             return
         result["cases"].update(run_cases(port, [case for cases in hidden.values() for case in cases]))
         result["stage"] = "graded"
-    finally:
-        try:
-            if stack:
-                lk_stack.down(**stack)
-        finally:
-            _stop(run, t0)
+        if not probes:
+            return
+        if _without_order(collector) == collector.containers:
+            result["stops"] = stop_test(port, collector.sources, probes)
+            return
+    # The delivery's workers could write the first folder: a link or an `iii` of theirs there would serve the grader.
+    collector, compose = again()
+    with _started(collector, compose, collector.run, _without_order(collector),
+                  result["registered"]) as (port, seen, _):
+        # A start that lacks a function of the first one says nothing of a stop: no answer.
+        if set(result["registered"]) <= set(seen or ()):
+            result["stops"] = stop_test(port, collector.sources, probes)
 
 
-def grade(snapshot, ref, out, level="L4", keep=None):
-    snapshot, run = os.path.realpath(snapshot), f"{os.path.realpath(out)}/run"
-    level, cand = lk_private.level(level), f"{run}/cand"
-    hidden = {area: json.loads(Path(lk_private.PRIVATE, f"cases/hidden/{area}.json").read_text())
-              for area in level["areas"]}
-    if not all(hidden.values()):
-        raise ValueError("an area has no hidden case")
-    result = {"level": level["id"], "ref": ref, "extra": [], "stage": "copy", "breaches": [], "containers": {},
-              "registered": {}, "workers": {}, "areas": {}, "lib_pass": {},
-              "cases": {case["id"]: 0 for cases in hidden.values() for case in cases}, "stops": {}}
+def collect(snapshot, ref, run, keep):
+    """Makes the folder `run` with a copy of the delivery: its collector, and its compose file with no container."""
+    cand = f"{run}/cand"
     lk_stack.make_trial(run)
     if os.path.isdir(CACHE):
         subprocess.run(["cp", "-c", "-R", f"{CACHE}/.", f"{run}/cache"], check=True)
     extract(snapshot, ref, cand)
-    result["stage"] = "compose"
     work, stacks = cand, ({}, {})
     if os.path.isdir(snapshot):
         work = json.loads(Path(snapshot, "trial.json").read_text())["work"]
@@ -449,13 +523,30 @@ def grade(snapshot, ref, out, level="L4", keep=None):
     collector = Collector(work, cand)
     compose = collector.collect(stacks)
     collector.finish(keep)
+    return collector, compose
+
+
+def grade(snapshot, ref, out, level="L4", keep=None):
+    snapshot, run = os.path.realpath(snapshot), f"{os.path.realpath(out)}/run"
+    level = lk_private.level(level)
+    hidden = {area: json.loads(Path(lk_private.PRIVATE, f"cases/hidden/{area}.json").read_text())
+              for area in level["areas"]}
+    if not all(hidden.values()):
+        raise ValueError("an area has no hidden case")
+    domains = lk_private.rubric()["domains"]
+    probes = read_probes(level, domains)
+    result = {"level": level["id"], "ref": ref, "extra": [], "stage": "copy", "breaches": [], "containers": {},
+              "registered": {}, "workers": {}, "areas": {}, "lib_pass": {},
+              "cases": {case["id"]: 0 for cases in hidden.values() for case in cases}, "stops": {}}
+    collector, compose = collect(snapshot, ref, run, keep)
+    result["stage"] = "compose"
     result["breaches"] = collector.breaches
     if collector.sources:
         result["containers"] = describe(collector, None)
-        start(result, collector, compose, run, level, hidden)
+        start(result, collector, compose, run, level, hidden, probes,
+              lambda: collect(snapshot, ref, f"{os.path.dirname(run)}/stop-test", keep))
     result["areas"] = {area: sum(result["cases"][case["id"]] for case in cases) / len(cases)
                        for area, cases in hidden.items()}
-    domains = lk_private.rubric()["domains"]
     for name in level["domains"]:
         lib = [result["cases"][case["id"]] for area in domains[name]["areas"] for case in hidden[area] if case["lib"]]
         if lib:

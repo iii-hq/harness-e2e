@@ -327,6 +327,13 @@ class LookoutGradeStart(unittest.TestCase):
         got, started = self.grade(self.snapshot(links={"worker-compose.yaml": str(outside)}))
         self.assertEqual((got["breaches"], started), (["no worker declared"], None))
 
+    def test_a_manifest_is_read_up_to_a_limit(self):
+        self.answer([functions(self.contract)], workers=[{"name": "api", "runtime": "go"}])
+        with mock.patch.object(GRADE, "TEXT_MAX", 6):
+            got, _ = self.grade(self.snapshot({"containers": {"api": {"worker": "path://api"}}},
+                                              files={"api/go.mod": "module api\n"}))
+        self.assertEqual(got["workers"]["api"]["manifests"], {"go.mod": "module"})
+
     def test_a_file_whose_alias_holds_itself_does_not_load(self):
         got, started = self.grade(self.snapshot("containers: {a: &a {worker: path://api, environment: {X: *a}}}\n"))
         self.assertRegex(got["breaches"][0], "^worker-compose.yaml does not load: ")
@@ -441,6 +448,58 @@ class LookoutGradeStart(unittest.TestCase):
         self.assertEqual(started["compose"]["containers"]["b"]["start_after"], [])
         with self.assertRaisesRegex(ValueError, "typo"):
             self.grade(self.snapshot(compose), keep=["typo"])
+
+    def test_a_one_domain_level_runs_no_stop_test(self):
+        table = GRADE.lk_private.rubric()
+        for domain in table["domains"].values():
+            domain["probe"] = ["p001"]
+        rubric, public = Path(self.tmp, "rubric.json"), Path(self.tmp, "public.json")
+        rubric.write_text(json.dumps(table))
+        public.write_text(json.dumps([{"id": "p001", "steps": []}]))
+        compose = {"containers": {"api": {"worker": "path://api"}}}
+        with mock.patch.dict(os.environ, LOOKOUT_RUBRIC=str(rubric)), mock.patch.object(GRADE, "PUBLIC", public), \
+                mock.patch.object(GRADE, "stop_test", return_value={"api": {"birch": True}}) as stop_test:
+            got, _ = self.grade(self.snapshot(compose), level="L1")
+            self.assertEqual((got["stage"], got["stops"]), ("graded", {}))
+            stop_test.assert_not_called()
+            got, _ = self.grade(self.snapshot(compose), level="L3")
+        self.assertEqual(got["stops"], {"api": {"birch": True}})
+        (port, containers, probes), _ = stop_test.call_args
+        self.assertEqual((list(containers), probes), (["api"], dict.fromkeys(["birch", "ember"], [
+            {"id": "p001", "steps": []}])))
+        self.assertIn(port, STACK.PORTS)
+
+    def test_the_second_start_uses_nothing_the_first_one_could_write(self):
+        outside = Path(self.tmp, "outside")
+        outside.mkdir()
+        (outside / "profile").write_text("mine")
+
+        def cases(port, cases):  # the delivery's workers run by now, and may write all of their folder
+            run = Path(json.loads(Path(self.tmp, "record.json").read_text())["cwd"])
+            (run / "cand").rename(run / "moved")
+            (run / "cand").symlink_to(outside)
+            (run / "compose.log").unlink()
+            (run / "compose.log").symlink_to(outside / "profile")
+            (run / "bin/iii").write_text("planted")
+            return {case["id"]: 1.0 for case in cases}
+
+        self.run_cases.side_effect = cases
+        # The stop file of the first start must not end the second.
+        self.fake("sandbox-exec", FAKE_SANDBOX.format(tmp=self.tmp).replace(
+            "s = socket", f"if os.path.exists('{self.tmp}/stop'): os.remove('{self.tmp}/stop')\ns = socket"),
+            sys.executable)
+        compose = {"containers": {"api": {"worker": "path://api"},
+                                  "b": {"worker": "path://api", "start_after": ["api", "state"]}}}
+        with mock.patch.object(GRADE, "read_probes", return_value={"birch": []}), \
+                mock.patch.object(GRADE, "stop_test", return_value={"api": {"birch": True}}):
+            got, started = self.grade(self.snapshot(compose))
+        again = os.path.dirname(self.cand)[:-len("run")] + "stop-test"
+        self.assertEqual((got["stage"], got["stops"]), ("graded", {"api": {"birch": True}}))
+        self.assertEqual(started["argv"][-1], f"{again}/cand/grade-compose.yaml")
+        self.assertEqual((started["cwd"], started["env"]["PATH"].split(":")[0]), (again, f"{again}/bin"))
+        self.assertEqual(started["compose"]["containers"]["b"]["start_after"], ["state"])
+        self.assertFalse(os.path.lexists(f"{again}/bin/iii"))
+        self.assertEqual({path.name: path.read_text() for path in outside.iterdir()}, {"profile": "mine"})
 
 
 if __name__ == "__main__":

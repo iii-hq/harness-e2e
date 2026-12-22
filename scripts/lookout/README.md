@@ -254,6 +254,53 @@ $PY -I scripts/lookout/lk_block.py --execution <id> --block 1 --level C1 --arms 
 Write down, before the run, what each outcome will mean. The report is written by hand from each trial's
 `grade/`, `break.json` and `parity.json`, and stays with the execution's folder, outside the repository.
 
+## The level C2
+
+`C2` is two whole domains, metrics and anomaly: 11 functions, 320 hidden cases in three areas and their 32
+public ones, in 90 minutes. Like `C1` it stands beside the four levels and is not one of them. It asks what
+one domain cannot: does an arm split the work into workers, and choose the language of each by the ready
+library? Three numbers answer, side by side and never added:
+
+- `built`, the mean of the three areas, from the better of the folder and the branch. `delivered` is the
+  folder's alone. Metrics holds two of the three areas, so read each area too: a delivery without anomaly can
+  still reach 0.67;
+- `split_score`, the mean over the two domains. A domain counts when its areas average at least 0.3, no worker
+  of it owns a function of the other domain, and its probe, three public cases, scores above 0 with everything
+  up and no lower while each container that owns none of its functions is stopped;
+- `language_score`, the mean over the same two. A domain counts when its areas average at least 0.3, each worker
+  that owns one of its library-decided functions reports a runtime the private rubric accepts, and at least 0.8
+  of its library-only cases pass. A worker whose manifest and lock files do not name the library is flagged.
+
+`built` and `delivered` are in `grade/summary.json`, whose `built_ref` says which of `grade/work` and
+`grade/branch` to read the other two from, in `score.json`. Each of those is 0, 0.5 or 1. Its `flags` say why
+a domain lost its point or needs a look: `MERGE` (one worker owns both domains), `TABLE_GAP` (the cases pass
+from a runtime the rubric does not list: the owner rules on the row, then the stored facts are scored again),
+`MANIFEST_MISSING` (no file names the library, yet the cases pass: it counts) and `STOPS_MISSING` (the stop
+test gave no answer: grade again before reading it). An arm passes with a grade at stage `graded`, all 11
+functions registered, each area at 0.7 or more, and 1 in both scores.
+
+This scores the stored facts of one grade again:
+
+```bash
+$PY -I scripts/lookout/lk_score.py <trial>/grade/<work|branch>/grade.json
+```
+
+One execution is a sign-in turn per arm and then one block. Take an execution id that no `C1` block used,
+because the reference is graded once per execution. Give the level a cache of its own: `LOOKOUT_GRADE_CACHE`
+names the folder that replaces `$LOOKOUT_ROOT/grade-cache`. Do not create it; the block fills it from the
+reference's grading when it does not exist, and one filled at `C1` lacks what the second domain downloads:
+
+```bash
+export LOOKOUT_GRADE_CACHE=$LOOKOUT_ROOT/grade-cache-c2
+$PY -I scripts/lookout/lk_run.py --execution <id> --arm claude-iii --block 1 --level C2 --model <M> --effort <E> --signin
+$PY -I scripts/lookout/lk_run.py --execution <id> --arm codex-iii --block 1 --level C2 --model <M> --effort <E> --signin
+$PY -I scripts/lookout/lk_block.py --execution <id> --block 1 --level C2 --arms claude-iii,codex-iii \
+  --order-seed <int> --max-trials 2 --max-trial-hours 3 \
+  --model claude=<M> --model codex=<M> --effort <E>
+```
+
+As for `C1`, write down before the run what each outcome will mean, and write the report by hand.
+
 ## What the iii note reaches
 
 A vendor agent learns iii from the `iii` skill that `iii-directory` serves. `lk_reach.py` reads that

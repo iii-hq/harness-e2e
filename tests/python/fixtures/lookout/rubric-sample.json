@@ -201,6 +201,14 @@
         "cobalt"
       ],
       "limit_min": 60
+    },
+    "C2": {
+      "name": "ecosystems",
+      "domains": [
+        "cobalt",
+        "birch"
+      ],
+      "limit_min": 90
     }
   },
   "searches": {

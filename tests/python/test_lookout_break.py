@@ -508,7 +508,8 @@ class LookoutBreak(unittest.TestCase):
                 self.assertClass(trial, "OK")
 
     def test_classes_a_level_cannot_show_are_skipped(self):
-        for level, shown in (("L4", ["L", "M", "WV", "C"]), ("L3", ["L", "M"]), ("L2", ["L"]), ("L1", []), ("C1", [])):
+        for level, shown in (("L4", ["L", "M", "WV", "C"]), ("L3", ["L", "M"]), ("L2", ["L"]), ("L1", []),
+                             ("C2", ["L", "M"]), ("C1", [])):
             with self.subTest(level):
                 trial = self.trial("claude-iii")
                 trial.record(level=level)

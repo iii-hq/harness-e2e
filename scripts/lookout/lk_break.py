@@ -55,7 +55,7 @@ RUNS_IN = ("harness::spawn", "harness::send", "harness::switch")
 FOREIGN = re.compile(CALL + r"(?:\S*::task(?![\w:-])" + NO_HELP + "|(?:" + "|".join(RUNS_IN) +
                      r")\b[^|;&\n]*?\bharness[\\\"']*\s*[=:]\s*[\\\"']*(?!iii\b)\w)")
 SKIPPED = {"L1": {"L", "M", "WV", "C"}, "L2": {"M", "WV", "C"}, "L3": {"WV", "C"}, "L4": set(),
-           "C1": {"L", "M", "WV", "C"}}
+           "C1": {"L", "M", "WV", "C"}, "C2": {"WV", "C"}}
 
 
 def thresholds(limit_min):
