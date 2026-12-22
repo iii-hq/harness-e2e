@@ -144,6 +144,52 @@ a graded reference delivery, never from a trial:
 cp -c -R <out>/run/cache "$LOOKOUT_ROOT/grade-cache"
 ```
 
+## Run a trial
+
+Every run that sends a message draws on a subscription and needs the owner's go, the sign-in turn
+included. `--no-send` does everything but the send, so it needs the sign-in and draws nothing:
+
+```bash
+$PY -I scripts/lookout/lk_run.py --execution <id> --arm <arm> --block 1 --level <id> --no-send --limit-min 2 --quiet-min 1
+$PY -I scripts/lookout/lk_run.py --execution <id> --arm <arm> --block 1 --level <id> --model <M> --effort <E> --signin
+```
+
+`lk_run.py` runs one trial of one arm. It refuses to send unless all of this holds:
+
+- no other `iii` process runs, and a `claude-cli` trial has a passed sign-in turn in its execution;
+- the credential outlives the limit by 30 minutes, and the wall probe prints `WALL OK`;
+- the arm's harness is ready and offers the model and the effort;
+- `iii-directory` installed the base kit whose version and digests `<id>/base-kit.json` holds (the
+  execution's first run writes that file);
+- the shell of an iii arm sees the trial's engine and every variable of the trial's environment, and in a
+  Claude arm no variable that the vendor's side lacks (`parity.json` lists both).
+
+It then sends one message, polls once a minute, and ends at the limit, after five quiet minutes, or on
+what `end` and `void` in `trial.json` name. A send without an accepted answer may still have started the
+turn: that trial is void (`send`) and gets the whole cut. At the cut the runner takes the snapshot, stops
+the turn, collects the evidence, stops the stack by its port and the leftovers by PID. Every file it writes about the trial
+has the credential replaced by `<redacted>`; `evidence/credential.json` lists where it was seen. The
+snapshot's `work.tar` and `refs.bundle` are not changed, so a token an agent saved is still in them.
+
+A trial lives in `$LOOKOUT_ROOT/<execution>/<arm>-b<n>/` (`<arm>-signin/` for the sign-in turn). The
+folder must not exist, so a trial that was refused runs again only under another block or execution.
+`evidence/` holds what was observed, `snapshot/` all that the grader reads, `grade/` the grades. The wall
+denies the agent a write in these three and in the runner's own files beside them.
+
+For the two vendor arms it reads `$LOOKOUT_ROOT/signin-<family>.json`, the report of `lk_signin.py`
+(above), and signs the vendor's program in the way that report says worked.
+
+`lk_block.py` runs one trial of each arm in a seeded order, then grades each one from its snapshot:
+
+```bash
+$PY -I scripts/lookout/lk_block.py --execution <id> --block <n> --level <id> --order-seed <int> \
+  --max-trials <k> --max-trial-hours <h> --model <family>=<M> --effort <E> [--family <f>] [--arms <a,b>]
+```
+
+It first grades `reference.tar` of the private store, once per execution, and stops if that delivery
+does not start. `<id>/cap.json` keeps the execution's caps and counts every trial that got a folder, a
+refused one too. A trial that is refused, or whose send failed, ends the round. Every level but `C1` needs `lk_score.py`.
+
 ## What the iii note reaches
 
 A vendor agent learns iii from the `iii` skill that `iii-directory` serves. `lk_reach.py` reads that
