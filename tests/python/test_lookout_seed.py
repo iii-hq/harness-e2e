@@ -198,9 +198,20 @@ class LookoutSeed(unittest.TestCase):
             self.assertEqual(case["id"], f"p{n:03}")
             self.assertEqual(set(case), {"id", "steps"})  # which cases need a library is the grader's to know
             for step in case["steps"]:
+                if step == {"grader": "restart"}:
+                    continue
                 self.assertEqual(set(step), {"function", "payload", "expected", "compare"})
                 self.assertIn(step["function"], contract)
                 self.assertIn(step["compare"], ("exact", "float:1e-6", "set", "json-canonical"))
+
+    def test_the_public_runner_skips_the_restart(self):
+        runner = load("run_public_tests", SEED / "run-public-tests")
+        case = {"steps": [{"function": "x::a", "payload": {"n": 1}, "expected": 1, "compare": "exact"},
+                          {"grader": "restart"}]}
+        for answer in (1, 2):
+            with mock.patch.object(runner, "call", return_value=answer) as call:
+                self.assertEqual(runner.passes("url", case, "s"), answer == 1)
+            call.assert_called_once_with("url", "x::a", {"n": 1, "space": "s"})
 
     def test_compare_follows_the_four_modes(self):
         compare = load("run_public_tests", SEED / "run-public-tests").compare

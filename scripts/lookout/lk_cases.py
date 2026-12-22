@@ -3,6 +3,7 @@
 
 `lk_cases.py` draws the hidden seed once, then writes the hidden cases, the public ones and the private index.
 """
+import importlib
 import json
 import math
 import random
@@ -15,6 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import lk_private  # noqa: E402
+from lk_cases_kit import Dealer, draw, step, whole  # noqa: E402,F401
 
 PUBLIC = Path(__file__).resolve().parent / "seed/tests/public/cases.json"
 PUBLIC_SEED = 1
@@ -59,22 +61,6 @@ def fits(labels, matchers):
         hit = have == value if op in ("=", "!=") else re.fullmatch(value, have) is not None
         return hit != op.startswith("!")
     return all(one(*m) for m in matchers)
-
-
-class Dealer(random.Random):
-    """The random draws of one area, and the decks its cases share."""
-
-    def __init__(self, seed):
-        super().__init__(seed)
-        self.decks = {}
-
-    def deal(self, pool, n):
-        """`n` items of the pool, from a deck that is shuffled in again only when it runs out."""
-        deck = self.decks.setdefault(str(pool), [])
-        if len(deck) < n:
-            rest = [item for item in pool if item not in deck]
-            deck[:0] = self.sample(rest, len(rest))
-        return [deck.pop() for _ in range(n)]
 
 
 class World:
@@ -230,10 +216,6 @@ class World:
 
     def fill(self, template):
         return re.sub(r"<(\w+)>", lambda m: self.word(m[1]), template)
-
-
-def step(function, **payload):
-    return {"function": f"lookout::{function}", "payload": payload}
 
 
 # Query templates. A leading `=` marks a query for one instant only.
@@ -1002,23 +984,22 @@ def shape(steps):
     return re.sub(r"\d[\w.]*|[A-Za-z_:][\w:]*(\s*\()?", mask, json.dumps(texts)) + (json.dumps(whole) if whole else "")
 
 
+SHAPES = {}  # area -> what makes two of its cases the same one; `shape` when not named
+# The areas of pass 2 have one module each, `lk_cases_<area>.py`: COUNT, ORACLE, COMPARE, THEMES and, when whole
+# payloads do not tell its cases apart, SHAPE. They import `lk_cases_kit` and not this file.
+for _area in ("alerting", "logs", "dashboards", "incidents", "flows"):
+    if Path(__file__).with_name(f"lk_cases_{_area}.py").exists():
+        _module = importlib.import_module(f"lk_cases_{_area}")
+        COUNTS[_area], ORACLES[_area], THEMES[_area] = _module.COUNT, _module.ORACLE, _module.THEMES
+        COMPARE.update(_module.COMPARE)
+        SHAPES[_area] = getattr(_module, "SHAPE", whole)
+
+
 def generate(area, seed, n):
     """`n` cases of the area: inputs only, the same ones for the same seed."""
     if area not in THEMES:
         raise NotImplementedError(f"no case generator for the area {area} yet")
-    r, seen, cases, themes, repeats = Dealer(f"{area} {seed}"), set(), [], [], 0
-    while len(cases) < n:
-        themes = themes or r.sample(THEMES[area], len(THEMES[area]))
-        theme, lib = themes[-1]
-        steps = theme(r)
-        repeats = repeats + 1 if shape(steps) in seen else 0
-        if repeats == 100:
-            raise RuntimeError(f"a theme of {area} makes no new case after {len(cases)}")
-        if not repeats:
-            seen.add(shape(steps))
-            themes.pop()
-            cases.append({"id": f"{area}-{len(cases) + 1:04}", "lib": lib, "steps": steps})
-    return cases
+    return draw(area, THEMES[area], SHAPES.get(area, shape), seed, n)
 
 
 def expect(cases, oracle_dir):
@@ -1031,7 +1012,7 @@ def expect(cases, oracle_dir):
     if "<error expanding template" in first:
         raise RuntimeError("a template printed its own error, whose text is not in the contract")
     cases = json.loads(first)
-    for s in (s for case in cases for s in case["steps"]):
+    for s in (s for case in cases for s in case["steps"] if "function" in s):
         s["compare"] = COMPARE[s["function"]]
     return cases
 

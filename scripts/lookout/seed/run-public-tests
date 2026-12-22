@@ -86,7 +86,7 @@ def call(url, function, payload):
 def passes(url, case, space):
     try:
         return all(compare(step["compare"], call(url, step["function"], {**step["payload"], "space": space}),
-                           step["expected"]) == 1 for step in case["steps"])
+                           step["expected"]) == 1 for step in case["steps"] if "function" in step)
     except (subprocess.SubprocessError, json.JSONDecodeError):
         return False
 
