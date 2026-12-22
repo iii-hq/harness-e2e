@@ -1,6 +1,6 @@
 //! Stacks this Console keeps. A stack is where a suite runs: an iii Compose
-//! project plus the executor's keys `iii`, optional `template`, `kits` and
-//! `agent_profile`, written as `stacks/*.yaml` writes it. The repository's
+//! project plus the executor's keys `iii`, optional `template`, `kits`,
+//! `agent_profile` and `withhold_credentials`, written as `stacks/*.yaml` writes it. The repository's
 //! stacks are read-only; a local one starts as a copy of another stack and is
 //! edited here, its YAML kept exactly as written. Only YAML that does not
 //! parse, or a stack without a `containers` mapping, is refused; everything
@@ -35,6 +35,7 @@ const KNOWN_KEYS: &[&str] = &[
     "template",
     "kits",
     "agent_profile",
+    "withhold_credentials",
     "containers",
     "namespace",
     "startup_timeout",

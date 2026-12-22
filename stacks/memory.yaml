@@ -12,10 +12,14 @@
 # memory ranks with MiniLM vectors next to BM25 and entities. Where no
 # embedder answers, it ranks lexical-only (BM25 and entities); the two rank
 # differently. An OPENAI_API_KEY reaching llm-router moves memory to
-# text-embedding-3-small; the suite's setup refuses it and records which mode
-# ran.
+# text-embedding-3-small, so this stack withholds it; the suite's setup refuses
+# any other embedder and records which mode ran.
 
 iii: latest
+
+# With this key router::embed embeds through OpenAI and never reaches MiniLM,
+# which the cases are calibrated for.
+withhold_credentials: [OPENAI_API_KEY]
 
 containers:
   # The application under test. Its package graph is the stack being measured.

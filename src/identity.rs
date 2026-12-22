@@ -55,6 +55,37 @@ pub struct SystemUnderTestIdentity {
     pub contract_hashes: BTreeMap<String, String>,
 }
 
+/// The Harness version the stack resolved, else the one the Harness reports.
+/// A Registry build reports the Cargo version of the commit it was built from,
+/// and the workers repository writes the published version into the manifest
+/// only after the release: the self-report reads one release behind. The
+/// stack's versions (Registry mode) or its Compose lock (`HARNESS_E2E_STACK_LOCK`,
+/// else `worker-compose.lock` in the working directory) name what runs.
+fn resolved_harness_version(stack: &StackIdentity, reported: String) -> String {
+    if let StackIdentity::Registry { stack_versions, .. } = stack {
+        if let Some(version) = stack_versions
+            .get("harness")
+            .filter(|v| !v.trim().is_empty())
+        {
+            return version.clone();
+        }
+    }
+    let lock =
+        nonempty_env("HARNESS_E2E_STACK_LOCK").unwrap_or_else(|| "worker-compose.lock".into());
+    std::fs::read_to_string(lock)
+        .ok()
+        .and_then(|source| lock_harness_version(&source))
+        .unwrap_or(reported)
+}
+
+fn lock_harness_version(lock: &str) -> Option<String> {
+    let lock: serde_yaml::Value = serde_yaml::from_str(lock).ok()?;
+    lock["containers"]["harness"]["resolved"]["version"]
+        .as_str()
+        .filter(|version| !version.trim().is_empty())
+        .map(str::to_owned)
+}
+
 impl SystemUnderTestIdentity {
     pub fn from_environment(
         engine_version: String,
@@ -96,6 +127,7 @@ impl SystemUnderTestIdentity {
             .iter()
             .map(|contract| (contract.function_id.clone(), contract.sha256.clone()))
             .collect();
+        let harness_version = resolved_harness_version(&stack, harness_version);
         let identity = Self {
             stack,
             engine_version: required_value(engine_version, "engine version")?,
@@ -200,5 +232,22 @@ mod tests {
         let revision = env!("HARNESS_E2E_BUILD_REVISION");
         assert_eq!(revision.len(), 40);
         assert!(revision.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    }
+
+    /// The 17/12 campaign's stack: lock 1.23.2, Harness reporting 1.23.1.
+    #[test]
+    fn the_harness_version_is_the_one_the_stack_resolved_not_its_self_report() {
+        use super::*;
+        let registry = StackIdentity::Registry {
+            stack_versions: BTreeMap::from([("harness".into(), "1.23.2".into())]),
+            stack_lock_digest: String::new(),
+        };
+        assert_eq!(
+            resolved_harness_version(&registry, "1.23.1".into()),
+            "1.23.2"
+        );
+        let lock = "version: 1\ncontainers:\n  harness:\n    worker: package://harness\n    requested: 1.23.2\n    resolved:\n      name: harness\n      version: 1.23.2\n";
+        assert_eq!(lock_harness_version(lock).as_deref(), Some("1.23.2"));
+        assert_eq!(lock_harness_version("containers: {}\n"), None);
     }
 }

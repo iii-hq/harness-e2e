@@ -35,6 +35,7 @@ reports go to. Everything else is resolved here, once for the whole execution:
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import hashlib
 import json
 import os
@@ -45,6 +46,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -52,12 +54,22 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from exact_stack_campaign import compose_added, load_yaml, merged, quiet_browser, worker_name  # noqa: E402
+from exact_stack_campaign import (  # noqa: E402
+    TEST_WORKERS,
+    compose_added,
+    load_yaml,
+    merged,
+    package_identity,
+    quiet_browser,
+    worker_name,
+)
 from report_execution import round_offset  # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parents[1]
 STACKS = ROOT / "stacks"
+#: The key each provider reads, and the other credentials workers read.
+CREDENTIAL_CATALOG = ROOT / "config" / "provider-credentials.json"
 GITHUB_API_URL = os.environ.get("GITHUB_API_URL", "https://api.github.com")
 REGISTRY_URL = "https://api.workers.iii.dev"
 III_REPOSITORY = "iii-hq/iii"
@@ -70,7 +82,7 @@ CLI_ASSET = f"iii-{CLI_TARGET}.tar.gz"
 #: installer puts them beside iii, the worker for glibc and the init static.
 CLI_COMPANIONS = (f"iii-worker-{CLI_TARGET}.tar.gz", "iii-init-x86_64-unknown-linux-musl.tar.gz")
 #: Stack keys the executor reads; the rest of a stack is the Compose project.
-EXECUTOR_KEYS = ("iii", "template", "kits", "agent_profile")
+EXECUTOR_KEYS = ("iii", "template", "kits", "agent_profile", "withhold_credentials")
 #: The runner executing the scenarios inside the declared stack.
 RUNNER = "harness-e2e"
 #: A release candidate tag of iii-hq/iii, as Release Control's release grammar reads one.
@@ -155,6 +167,19 @@ def load_stack(value: str) -> tuple[str, dict[str, Any]]:
 def compose_of(stack: dict[str, Any]) -> dict[str, Any]:
     """The Compose project a stack declares, without the executor's keys."""
     return {key: value for key, value in stack.items() if key not in EXECUTOR_KEYS}
+
+
+def stack_withheld(stack: dict[str, Any]) -> list[str]:
+    """The credentials a stack runs without. Only names the catalog lists: a
+    misspelt one would hand the key over without a word."""
+    names = stack.get("withhold_credentials") or []
+    catalog = json.loads(CREDENTIAL_CATALOG.read_text())
+    known = {*catalog["providers"].values(), *catalog["others"], *catalog.get("subscriptions", {}).values()}
+    if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
+        raise ResolutionError("withhold_credentials must be a list of credential names")
+    if unknown := sorted(set(names) - known):
+        raise ResolutionError(f"withhold_credentials names {', '.join(unknown)}, not in config/provider-credentials.json")
+    return sorted(set(names))
 
 
 def read_slots(value: str) -> list[dict[str, Any]] | None:
@@ -520,6 +545,16 @@ def resolve_commits(stack: dict[str, Any], token: str | None, iii_version: str) 
     return commits
 
 
+# A pinned commit is compiled for this execution alone, so its release build
+# leaves out what only pays off in a binary that ships: link-time
+# optimization, and one codegen unit per crate. The optimization level is the
+# manifest's. It is the difference between two and six minutes for `harness`.
+FAST_RELEASE = {"CARGO_PROFILE_RELEASE_LTO": "off", "CARGO_PROFILE_RELEASE_CODEGEN_UNITS": "16"}
+# The first cargo of a repository installs the toolchain its
+# rust-toolchain.toml names, and rustup does not take two at once.
+TOOLCHAIN = threading.Lock()
+
+
 def build_worker(pin: dict[str, Any], cache: Path) -> Path:
     """The worker at a pinned commit, built with its own manifest once per
     (repository, commit, folder): a folder of the cache holding the binary
@@ -537,7 +572,7 @@ def build_worker(pin: dict[str, Any], cache: Path) -> Path:
     for stale in built.parent.glob(".build-*"):
         if time.time() - stale.stat().st_mtime > 3600:
             shutil.rmtree(stale, ignore_errors=True)
-    environment = {key: value for key, value in os.environ.items() if key != "GITHUB_TOKEN"}
+    environment = {key: value for key, value in os.environ.items() if key != "GITHUB_TOKEN"} | FAST_RELEASE
     with tempfile.TemporaryDirectory(prefix="harness-e2e-build-") as scratch:
         scratch = Path(scratch)
         source = scratch / "source"
@@ -556,6 +591,8 @@ def build_worker(pin: dict[str, Any], cache: Path) -> Path:
             raise ResolutionError(f"{pin['worker']} at {at} is not a Rust worker; only those are built from a commit")
         binary = str(manifest.get("bin") or pin["worker"])
         # From the worker's folder, so the repository's rust-toolchain.toml applies.
+        with TOOLCHAIN:
+            subprocess.run(["rustc", "--version"], cwd=folder, env=environment, check=True, stdout=sys.stderr)
         subprocess.run(
             ["cargo", "build", "--release", "--locked", "--bin", binary,
              "--manifest-path", str(folder / str(manifest.get("manifest") or "Cargo.toml")),
@@ -584,6 +621,16 @@ def build_worker(pin: dict[str, Any], cache: Path) -> Path:
             if not (built / "build.json").is_file():
                 raise
     return built
+
+
+def build_workers(commits: dict[str, dict[str, Any]], cache: Path) -> dict[str, Path]:
+    """Every pinned container's build, two at a time: a worker's last crates
+    compile one after the other and leave cores idle. A pin two containers
+    share is built once."""
+    pins = {(pin["repository"], pin["commit"], pin["path"]): pin for pin in commits.values()}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        built = dict(zip(pins, pool.map(lambda pin: build_worker(pin, cache), pins.values())))
+    return {name: built[pin["repository"], pin["commit"], pin["path"]] for name, pin in commits.items()}
 
 
 def declare_commits(containers: dict[str, Any], commits: dict[str, dict[str, Any]], folders: dict[str, Path]) -> None:
@@ -768,6 +815,7 @@ def build_contract(
     lock: dict[str, Any] | None = None,
     commits: dict[str, dict[str, Any]] | None = None,
     kits: list[str] | None = None,
+    withheld: list[str] | None = None,
 ) -> dict[str, Any]:
     provider, _, model = execution["model"].partition("/")
     suite = {
@@ -782,7 +830,15 @@ def build_contract(
     }
     if execution.get("profile"):
         suite["agent_profile"] = execution["profile"]
-    runtime: dict[str, Any] = {"cli": cli, "compose": compose}
+    if snapshot["profile"].get("specs"):
+        # Generated tests travel with the suite to every group's catalog
+        # and run request.
+        suite["specs"] = snapshot["profile"]["specs"]
+    # One stack serves every campaign, and slots may leave each one other tests:
+    # whichever contract it is assembled from names them all.
+    scenarios = sorted({scenario for item in snapshot.get("campaigns") or [] for group in item.get("groups") or []
+                        for scenario in group.get("scenarios") or []})
+    runtime: dict[str, Any] = {"cli": cli, "compose": compose, "scenarios": scenarios}
     if template:
         runtime["template"] = template
     if lock:
@@ -798,6 +854,8 @@ def build_contract(
         }
     if kits:
         runtime["kits"] = {"requested": kits}
+    if withheld:
+        runtime["withheld_credentials"] = withheld
     return seal(
         {
             "schema": CONTRACT_SCHEMA,
@@ -908,8 +966,7 @@ def command_commits(args: argparse.Namespace) -> None:
         return
     stack = load_yaml((directory / "stack.yaml").read_text())
     folders = {}
-    for name, pin in commits.items():
-        built = build_worker(pin, args.cache_dir.resolve())
+    for name, built in build_workers(commits, args.cache_dir.resolve()).items():
         folders[name] = (directory / "workers" / name).resolve()
         shutil.rmtree(folders[name], ignore_errors=True)
         shutil.copytree(built, folders[name])
@@ -982,6 +1039,7 @@ def command_contracts(args: argparse.Namespace) -> None:
             template=template,
             commits=execution.get("commits"),
             kits=stack_kits(stack),
+            withheld=stack_withheld(stack),
         )
         write_json(directory / "contracts" / f"{campaign['campaign_id']}.json", contract)
         for group in contract["suite"]["groups"]:
@@ -1061,6 +1119,11 @@ def command_lock(args: argparse.Namespace) -> None:
     for path in paths:
         contract = json.loads(path.read_text())
         contract.pop("idempotency_key", None)
+        # The assembled stack no longer tells what the stack declared from the
+        # test workers the executor added, which only their groups keep.
+        declared = {package_identity(contract)(container)
+                    for container in ((contract["runtime"].get("compose") or {}).get("containers") or {}).values()}
+        contract["runtime"].setdefault("test_workers", sorted(set(TEST_WORKERS) - declared))
         contract["runtime"].update(compose=compose, lock=lock)
         if kits:
             contract["runtime"]["kits"] = kits

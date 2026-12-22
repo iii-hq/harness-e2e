@@ -1,0 +1,20 @@
+{
+  "description": "Harness Ablation Lab (docs/evolution/spec/3-estado-da-arte.md §3): the same scenarios, model and limits, with one Harness component switched off at a time (a switch of config/lab/harness-lab.patch), and pairs switched off together to read their interaction. Every arm runs the lab build of harness/v1.23.2; `full` runs it with no switch. The context window is cut to 128k for every arm so compaction has work to do. See docs/evolution/lab.md.",
+  "model": {"provider": "deepseek", "model": "deepseek-flash"},
+  "runs": 3,
+  "config": {"context-manager": {"reserved_tokens_cap": 488000, "reserved_pct": 49}},
+  "scenarios": [
+    "persistent_state", "tool_contract_recovery", "shell_coder_sandbox", "database_migration_recovery",
+    "validation_self_repair", "subagent_validation", "todo_worker_planned", "router_fault_contract",
+    "context_pressure", "memory_value_preference", "memory_learn_then_recall"
+  ],
+  "components": [
+    {"id": "memory", "switch": "no_memory", "title": "Memory (rules and memories injected before each generation)"},
+    {"id": "compaction", "switch": "no_compaction", "title": "Compaction (a full window ends the turn instead)"},
+    {"id": "validators", "switch": "no_validation", "title": "Validators (post-turn validation)"},
+    {"id": "subagents", "switch": "no_subagents", "title": "Sub-agents (harness::spawn refused)"},
+    {"id": "planning", "switch": "no_planning", "title": "Planning (the harness::todo tool)"},
+    {"id": "retries", "switch": "no_retries", "title": "Retries (transient provider failures resumed)"}
+  ],
+  "interactions": [["memory", "compaction"], ["subagents", "planning"]]
+}

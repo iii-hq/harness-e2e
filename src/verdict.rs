@@ -27,7 +27,11 @@
 //! scores or more on each side. An arm that mixes models or stacks, sides
 //! that differ in more than the Harness, a results.json that does not parse
 //! or has no `scenarios` list (skipped) and a scenario without a
-//! `scenario_id` (skipped) are warnings.
+//! `scenario_id` (skipped) are warnings. A compared scenario, its compared
+//! definitions read together, whose counted A runs that report
+//! `mechanism_evidence.reached` show it true on fewer than half of them gives
+//! a warning that the mechanism does not bind. Runs without the
+//! field are left out of that share, and the verdict stands.
 //!
 //! Figures. Quality is the official run score: the suite figure is the mean
 //! over tests of each test's mean, Δ = (Σ mean_B − Σ mean_A) / K. Cost is
@@ -35,8 +39,9 @@
 //! mean, shown as the change Σ mean_B / Σ mean_A − 1 and tested as the
 //! difference Σ mean_B − Σ mean_A over the observed Σ mean_A. Every sum adds
 //! left to right from 0.0; a mean divides that sum by the count. Completion
-//! is shown, and time, processed prompt, context per turn and its peak are
-//! supporting figures: none of them decides.
+//! shown to fall holds back better and no difference (Guards); time,
+//! processed prompt, context per turn and its peak are supporting figures that
+//! decide nothing.
 //!
 //! Permutation test (labels exchanged within each test). Each test below
 //! draws from its own SplitMix64 seeded with `seed`. In each of
@@ -76,23 +81,47 @@
 //! or cheaper, or quality non-inferior and cost cheaper; no difference =
 //! quality non-inferior and cost equivalent or below the bound; anything else
 //! cannot tell. An inferior test turns better or no difference into cannot
-//! tell. Cannot tell is qualified `test_inferior` when a test is inferior,
-//! else `quality_fell` when quality fell, else `trade_off` when quality
-//! improved and cost is more expensive.
+//! tell. Cannot tell is qualified `lost_runs` when lost runs hold the verdict
+//! (Guards), else `test_inferior` when a test is inferior, else
+//! `fewer_completed` when fewer completed runs hold it (Guards), else
+//! `quality_fell` when quality fell, else `trade_off` when quality improved
+//! and cost is more expensive.
 //!
-//! Calibration and order. A version against itself reads better, worse or a
-//! qualifier at most about 2α = 5% of the time: quality moves either way at
-//! α / 2 (inferior needs a fall beyond the margin too), cost either way at
-//! α / 2, and a test is inferior at α over all of them together. The table is
-//! monotone, worst first: quality inferior, fell, inconclusive, non-inferior,
-//! improved; cost more expensive, inconclusive, equivalent, below the bound,
-//! cheaper; verdict worse, cannot tell, no difference, better. Raising a B
+//! Guards. Over the runs, counted or not, of each (`scenario_id`,
+//! `behavior_sha256`) both arms ran, a side's lost share is its lost runs
+//! over all of them. Only a run whose report names a cause other than the
+//! subject, one that is not counted, is lost: a run of a report older than
+//! causes has none, so such a report never holds a verdict this way. Above
+//! 0.05 (+1e-12) on either side, better, no difference and worse turn cannot
+//! tell, qualified `lost_runs`, with a warning that counts each side's lost
+//! runs. A verdict that already cannot tell is left as it is. Otherwise, when
+//! the permutation `p` of B's 0/1 completion below A's (the mean difference
+//! over the compared tests' counted runs, low) is under α / 2, better and no
+//! difference turn cannot tell, qualified `fewer_completed`, with a warning
+//! that gives each side's completion.
+//!
+//! Calibration and order. A version against itself that reads better, worse
+//! or a qualifier gives a false signal. Each part is bounded by design, and
+//! the parts are not claimed to sum to 5%: quality moves either way at α / 2
+//! (inferior needs a fall beyond the margin too), cost either way at α / 2, a
+//! test is inferior at α over all of them together, and the completion guard
+//! holds at α / 2. What is enforced is measured: the calibration test holds
+//! the rate of a version against itself under 5% on the golden arms. The
+//! calibration draws counted runs only, so the lost-runs guard never fires in
+//! it, and a verdict held for lost runs is outside the calibration. The table
+//! is monotone,
+//! worst first: quality inferior, fell, inconclusive, non-inferior, improved;
+//! cost more expensive, inconclusive, equivalent, below the bound, cheaper;
+//! verdict worse, cannot tell, no difference, better. Raising a B
 //! score or lowering a B cost moves each of its side's statistics against
 //! the observed one the same way in every round, so no p, state or verdict
 //! gets worse (cheaper implies below the bound: B divided by 1 + equivalence
 //! is B lowered), but for Holm's K: a raise that leaves every run of a test
 //! at one score takes that test out of the K, which can bring another test's
-//! adjusted `p_inferior` under α.
+//! adjusted `p_inferior` under α. The lost-runs guard reads neither score
+//! nor cost and turns every verdict into cannot tell, so it keeps the order.
+//! Completion is neither score nor cost, and its guard holds everything above
+//! worse, as an inferior test does, so it keeps the order too.
 //!
 //! Repetitions. When the runs cannot tell, the runs per arm N that would
 //! settle what is undecided, the runs already made kept: quality when it is
@@ -111,7 +140,8 @@
 //! uncertain as the runs measured it (normal); f is the fewest runs per arm
 //! whose smallest p, 1 / Π C(2n, n) over the tests whose pool is not
 //! constant, is below the test's level. `needed` is the largest N, "more
-//! than 30" when one has none. No number while a test is inferior, when
+//! than 30" when one has none. No number while lost runs hold the verdict,
+//! while fewer completed runs hold it, while a test is inferior, when
 //! quality improved and the cost is or may be more expensive, or without a
 //! cost.
 mod criteria;
@@ -131,6 +161,7 @@ use crate::report::RunCause;
 /// Above it the repetitions needed read "more than".
 pub const REPETITIONS_CAP: usize = 30;
 const TIE: f64 = 1e-12;
+const MAX_LOST_SHARE: f64 = 0.05;
 /// One-sided normal quantiles of the default α = 0.025, of α / 2, and of a
 /// predicted 80%.
 const Z_ALPHA: f64 = 1.959_964;
@@ -186,6 +217,8 @@ pub struct Run {
     /// Each worker's resolved version, `iii` the engine and `lock` the stack
     /// lock digest, from its results document; empty when not recorded.
     pub stack: BTreeMap<String, String>,
+    /// Whether the run reached its scenario's mechanism; None when the report does not say.
+    pub reached: Option<bool>,
 }
 
 /// What one criterion awarded in a run.
@@ -420,6 +453,7 @@ fn run_of(scenario: &str, behavior: Option<&str>, attempt: &str, run: &Value) ->
         peak_context_tokens: run["efficiency"]["peak_context_tokens"].as_f64(),
         cache_comparable: run["efficiency"]["cache_comparable"].as_bool(),
         criteria,
+        reached: run["mechanism_evidence"]["reached"].as_bool(),
         ..Run::default()
     }
 }
@@ -452,8 +486,15 @@ pub enum Verdict {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Qualifier {
+    /// More than 5% of an arm's runs of the shared tests were not counted
+    /// (provider, stack, evaluator, runner, operator, or undetermined): lost
+    /// runs may not be random.
+    LostRuns,
     /// A test fell beyond the margin on its own, whatever the mean says.
     TestInferior,
+    /// B completed a smaller share of its counted runs than A, a fall the runs
+    /// show at α / 2: a hard gate a score cannot buy back.
+    FewerCompleted,
     /// Quality fell, by an amount the runs cannot bound.
     QualityFell,
     /// Quality improved and the cost rose: the rule does not weigh one
@@ -520,7 +561,7 @@ pub struct Cost {
     pub p_within_high: f64,
 }
 
-/// A figure shown beside the verdict, never deciding it.
+/// A figure shown beside the verdict; only completion can hold one back (Guards).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Figure {
     /// `completion`, `wall_time_s`, `processed_prompt_tokens`,
@@ -618,8 +659,7 @@ pub struct Comparison {
     pub criteria: Health,
 }
 
-/// The verdict alone, for a reader that has no run causes or criteria (the
-/// Trends overview).
+/// The verdict alone, for a reader that has no criteria (the Trends overview).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Summary {
     pub verdict: Option<Verdict>,
@@ -795,6 +835,36 @@ fn cells_of(runs: &[Run]) -> BTreeMap<Key, Vec<&Run>> {
     cells
 }
 
+/// Each side's (runs lost, all runs) over the tests both arms have runs of,
+/// counted or not. A run is lost when its report names a cause and the run is
+/// not counted; a run without a cause (a report older than causes) is never
+/// lost, since there its subject errors are not counted either.
+fn lost(a: &[Run], b: &[Run]) -> Sides<(usize, usize)> {
+    let by_test = |runs: &[Run]| {
+        let mut tally = BTreeMap::<Key, (usize, usize)>::new();
+        for run in runs {
+            let entry = tally
+                .entry((run.scenario.clone(), run.behavior.clone()))
+                .or_default();
+            entry.0 += usize::from(run.cause.is_some() && !run.counted);
+            entry.1 += 1;
+        }
+        tally
+    };
+    let (by_a, by_b) = (by_test(a), by_test(b));
+    let mut sides = Sides {
+        a: (0, 0),
+        b: (0, 0),
+    };
+    for (key, (lost_a, all_a)) in &by_a {
+        if let Some((lost_b, all_b)) = by_b.get(key) {
+            sides.a = (sides.a.0 + lost_a, sides.a.1 + all_a);
+            sides.b = (sides.b.0 + lost_b, sides.b.1 + all_b);
+        }
+    }
+    sides
+}
+
 /// The tests both sides have a value of `of` for.
 fn values<'a>(
     shared: &'a [Key],
@@ -933,9 +1003,37 @@ pub fn compare(a: &[Run], b: &[Run], rule: &Rule) -> Comparison {
     let states = quality
         .as_ref()
         .map(|quality| (quality.state, cost.as_ref().map(|cost| cost.state)));
-    let verdict = states.map(|states| verdict_of(states.0, states.1, blocked));
+    let decided = states.map(|states| verdict_of(states.0, states.1, blocked));
+    let share = |(lost, all): (usize, usize)| {
+        if all == 0 {
+            0.0
+        } else {
+            lost as f64 / all as f64
+        }
+    };
+    let l = lost(a, b);
+    let too_many_lost = share(l.a).max(share(l.b)) > MAX_LOST_SHARE + TIE
+        && decided.is_some_and(|v| v != Verdict::CannotTell);
+    let fewer = !too_many_lost
+        && matches!(decided, Some(Verdict::Better | Verdict::NoDifference))
+        && permutation(
+            &values(&shared, &cells_a, &cells_b, |run| {
+                Some(f64::from(u8::from(run.completed)))
+            }),
+            Statistic::MeanDifference,
+            |v| v,
+            rule,
+        )
+        .low < half;
+    let verdict = if too_many_lost || fewer {
+        Some(Verdict::CannotTell)
+    } else {
+        decided
+    };
     let qualifier = match (verdict, states) {
+        _ if too_many_lost => Some(Qualifier::LostRuns),
         (Some(Verdict::CannotTell), _) if blocked => Some(Qualifier::TestInferior),
+        _ if fewer => Some(Qualifier::FewerCompleted),
         (Some(Verdict::CannotTell), Some((QualityState::Fell, _))) => Some(Qualifier::QualityFell),
         (
             Some(Verdict::CannotTell),
@@ -943,13 +1041,22 @@ pub fn compare(a: &[Run], b: &[Run], rule: &Rule) -> Comparison {
         ) => Some(Qualifier::TradeOff),
         _ => None,
     };
+    let held = if too_many_lost {
+        Some("Runs were lost to causes other than the subject: rerun them before adding more.")
+    } else if fewer {
+        Some("B completed fewer of its runs than A: more runs do not lift a hard gate.")
+    } else if blocked {
+        Some("A test fell beyond the margin on its own: more runs do not lift a clear fall.")
+    } else {
+        None
+    };
     let repetitions = repetitions(
         &scores,
         &costs,
         quality.as_ref(),
         cost.as_ref(),
         verdict,
-        blocked,
+        held,
         rule,
     );
     let figures = figures(&shared, &cells_a, &cells_b);
@@ -965,6 +1072,7 @@ pub fn compare(a: &[Run], b: &[Run], rule: &Rule) -> Comparison {
         ));
     }
     warnings.extend(input_warnings(a, b, &shared));
+    warnings.extend(unbound_warnings(a, &shared));
     if quality.is_some() && cost.is_some() && costs.len() < scores.len() {
         let priced = costs.iter().map(|cell| cell.key).collect::<BTreeSet<_>>();
         let unpriced = scores
@@ -986,6 +1094,24 @@ pub fn compare(a: &[Run], b: &[Run], rule: &Rule) -> Comparison {
         ));
     }
     warnings.extend(configuration_warnings(a, b));
+    if let (true, Some(decided)) = (too_many_lost, decided) {
+        let ((la, ta), (lb, tb)) = (l.a, l.b);
+        warnings.push(format!(
+            "Runs lost to causes other than the subject: A {la} of {ta}, B {lb} of {tb} runs of \
+             the tests both arms ran; more than 5% on a side, and runs the subject did not lose \
+             may not be lost at random: the verdict cannot read {}.",
+            decided.label()
+        ));
+    }
+    if let (true, Some(decided), Some(a), Some(b)) = (fewer, decided, figures[0].a, figures[0].b) {
+        warnings.push(format!(
+            "B completed {:.1}% of its counted runs, A {:.1}% (mean over the compared tests), a \
+             drop the runs show: the verdict cannot read {}.",
+            b * 100.0,
+            a * 100.0,
+            decided.label()
+        ));
+    }
     warnings.extend(tests.iter().filter(|test| test.warning).map(|test| {
         format!(
             "{} fell {:.1} points, beyond the {}-point margin on its own ({} Holm-adjusted over \
@@ -1170,6 +1296,39 @@ fn input_warnings(a: &[Run], b: &[Run], shared: &[Key]) -> Vec<String> {
     warnings
 }
 
+/// The least share of A's counted runs that report the fact which must have
+/// reached the mechanism; below it, the mechanism does not bind.
+const MIN_REACHED_SHARE: f64 = 0.5;
+
+/// Each compared scenario whose counted A runs that report
+/// `mechanism_evidence.reached` show it true on fewer than half of them.
+fn unbound_warnings(a: &[Run], shared: &[Key]) -> Vec<String> {
+    let shared = shared.iter().collect::<BTreeSet<_>>();
+    let mut by = BTreeMap::<&str, (usize, usize)>::new();
+    for run in a
+        .iter()
+        .filter(|run| run.counted && shared.contains(&(run.scenario.clone(), run.behavior.clone())))
+    {
+        if let Some(reached) = run.reached {
+            let (held, n) = by.entry(run.scenario.as_str()).or_default();
+            *held += usize::from(reached);
+            *n += 1;
+        }
+    }
+    by.into_iter()
+        .filter(|&(_, (held, n))| (held as f64) < MIN_REACHED_SHARE * n as f64)
+        .map(|(scenario, (held, n))| {
+            format!(
+                "A: {scenario} reached its mechanism in {held} of {n} counted {}, under {:.0}%: \
+                 the mechanism does not bind on the base arm, so the comparison does not \
+                 measure it.",
+                number(n, "run", "runs"),
+                MIN_REACHED_SHARE * 100.0
+            )
+        })
+        .collect()
+}
+
 /// The verdict table; no cost reads like an inconclusive one, and an
 /// inferior test holds back better and no difference.
 fn verdict_of(quality: QualityState, cost: Option<CostState>, blocked: bool) -> Verdict {
@@ -1250,7 +1409,7 @@ fn repetitions(
     quality: Option<&Quality>,
     cost: Option<&Cost>,
     verdict: Option<Verdict>,
-    blocked: bool,
+    held: Option<&str>,
     rule: &Rule,
 ) -> Repetitions {
     let have = |pick: fn(&Cell) -> usize| scores.iter().map(pick).min().unwrap_or(0);
@@ -1282,8 +1441,8 @@ fn repetitions(
     let mut note = |text: &str| {
         repetitions.note = Some(text.to_owned());
     };
-    if blocked {
-        note("A test fell beyond the margin on its own: more runs do not lift a clear fall.");
+    if let Some(text) = held {
+        note(text);
         return repetitions;
     }
     let n0 = have.a.min(have.b);
@@ -1697,7 +1856,11 @@ pub fn text(comparison: &Comparison, label_a: &str, label_b: &str) -> String {
             "Verdict, {label_b} against {label_a}: {}{}",
             verdict.label(),
             match comparison.qualifier {
+                Some(Qualifier::LostRuns) => {
+                    " (more than 5% of an arm's runs lost to causes other than the subject)"
+                }
                 Some(Qualifier::TestInferior) => " (a test fell beyond the margin on its own)",
+                Some(Qualifier::FewerCompleted) => " (B completed fewer of its runs than A)",
                 Some(Qualifier::QualityFell) =>
                     " (quality fell, by an amount the runs cannot bound)",
                 Some(Qualifier::TradeOff) => {
@@ -1748,7 +1911,7 @@ pub fn text(comparison: &Comparison, label_a: &str, label_b: &str) -> String {
             format!("{label} {value}{note}")
         })
         .collect::<Vec<_>>();
-    line(format!("Beside it, never deciding: {}", figures.join(", ")));
+    line(format!("Beside it: {}", figures.join(", ")));
     let r = &comparison.repetitions;
     let mut repetitions = format!(
         "Repetitions: at least {} per test on {label_a}, {} on {label_b}",
@@ -1869,6 +2032,184 @@ mod tests {
             cost_usd: Some(cost),
             ..Run::default()
         }
+    }
+
+    /// 4 tests × 10 runs, scores base..base+9, cost 1.0, all completed.
+    fn four_tests(side: &str, base: f64) -> Vec<Run> {
+        (0..4)
+            .flat_map(|t| (0..10).map(move |i| (t, i)))
+            .map(|(t, i)| {
+                run(
+                    &format!("{side}{t}{i:02}"),
+                    &format!("t{t}"),
+                    base + i as f64,
+                    1.0,
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn runs_lost_to_causes_other_than_the_subject_hold_a_decided_verdict() {
+        let lose = |runs: &mut [Run]| {
+            for run in runs {
+                run.counted = false;
+                run.cause = Some("provider_infrastructure".into());
+            }
+        };
+        let (a, mut b) = (four_tests("a", 60.0), four_tests("b", 90.0));
+        assert_eq!(
+            compare(&a, &b, &Rule::default()).verdict,
+            Some(Verdict::Better)
+        );
+        lose(&mut b[..2]); // 2 of 40 is 5%, not more
+        let kept = compare(&a, &b, &Rule::default());
+        assert_eq!(
+            (kept.verdict, kept.qualifier),
+            (Some(Verdict::Better), None)
+        );
+        let mut only_b = b.clone(); // lost runs of a test only B ran do not count
+        only_b.extend((0..5).map(|i| run(&format!("b9{i}"), "t9", 0.0, 1.0)));
+        lose(&mut only_b[40..]);
+        assert_eq!(
+            compare(&a, &only_b, &Rule::default()).verdict,
+            Some(Verdict::Better)
+        );
+        lose(&mut b[2..3]); // 3 of 40
+        let held = compare(&a, &b, &Rule::default());
+        assert_eq!(
+            (held.verdict, held.qualifier),
+            (Some(Verdict::CannotTell), Some(Qualifier::LostRuns))
+        );
+        assert!(held.warnings.iter().any(|w| w == "Runs lost to causes other than the subject: A 0 of 40, B 3 of 40 runs of the tests both arms ran; more than 5% on a side, and runs the subject did not lose may not be lost at random: the verdict cannot read better."));
+        assert_eq!(
+            (held.repetitions.needed, held.repetitions.note.as_deref()),
+            (
+                None,
+                Some("Runs were lost to causes other than the subject: rerun them before adding more.")
+            )
+        );
+        assert!(text(&held, "A", "B").starts_with(
+            "Verdict, B against A: cannot tell (more than 5% of an arm's runs lost to causes other than the subject)"
+        ));
+        // Lost runs hold it first: a completion drop as well is not reported.
+        let mut dropped = b.clone();
+        for run in dropped.iter_mut().step_by(2) {
+            run.completed = false;
+        }
+        let lost_first = compare(&a, &dropped, &Rule::default());
+        assert_eq!(lost_first.qualifier, Some(Qualifier::LostRuns));
+        assert!(!lost_first
+            .warnings
+            .iter()
+            .any(|w| w.starts_with("B completed")));
+        let reversed = compare(&b, &a, &Rule::default()); // worse is held too
+        assert_eq!(
+            (reversed.verdict, reversed.qualifier),
+            (Some(Verdict::CannotTell), Some(Qualifier::LostRuns))
+        );
+        // A report older than causes: runs without a cause are never lost.
+        let mut old = four_tests("b", 90.0);
+        for run in &mut old[..3] {
+            run.counted = false;
+            run.cause = None;
+        }
+        let unheld = compare(&a, &old, &Rule::default());
+        assert_eq!(
+            (unheld.verdict, unheld.qualifier),
+            (Some(Verdict::Better), None)
+        );
+        // A verdict that already cannot tell keeps its own qualifier.
+        let mut dearer = four_tests("b", 90.0);
+        for run in &mut dearer {
+            run.cost_usd = Some(2.0);
+        }
+        let trade = compare(&a, &dearer, &Rule::default());
+        assert_eq!(
+            (trade.verdict, trade.qualifier),
+            (Some(Verdict::CannotTell), Some(Qualifier::TradeOff))
+        );
+        lose(&mut dearer[..3]);
+        let left = compare(&a, &dearer, &Rule::default());
+        assert_eq!(
+            (left.verdict, left.qualifier),
+            (Some(Verdict::CannotTell), Some(Qualifier::TradeOff))
+        );
+        assert_ne!(
+            left.repetitions.note.as_deref(),
+            Some("Runs were lost to causes other than the subject: rerun them before adding more.")
+        );
+        assert!(!left
+            .warnings
+            .iter()
+            .any(|w| w.starts_with("Runs lost to causes other than the subject")));
+    }
+
+    #[test]
+    fn a_completion_drop_the_runs_show_holds_better_and_no_difference() {
+        let half_done = |mut runs: Vec<Run>| {
+            for run in runs.iter_mut().step_by(2) {
+                run.completed = false;
+            }
+            runs
+        };
+        let a = four_tests("a", 60.0);
+        let held = compare(&a, &half_done(four_tests("b", 90.0)), &Rule::default());
+        assert_eq!(
+            (held.verdict, held.qualifier),
+            (Some(Verdict::CannotTell), Some(Qualifier::FewerCompleted))
+        );
+        assert!(held.warnings.iter().any(|w| w == "B completed 50.0% of its counted runs, A 100.0% (mean over the compared tests), a drop the runs show: the verdict cannot read better."));
+        assert_eq!(
+            (held.repetitions.needed, held.repetitions.note.as_deref()),
+            (
+                None,
+                Some("B completed fewer of its runs than A: more runs do not lift a hard gate.")
+            )
+        );
+        assert!(text(&held, "A", "B").starts_with(
+            "Verdict, B against A: cannot tell (B completed fewer of its runs than A)"
+        ));
+        let even = compare(&a, &half_done(four_tests("b", 60.0)), &Rule::default());
+        assert_eq!(
+            (even.verdict, even.qualifier),
+            (Some(Verdict::CannotTell), Some(Qualifier::FewerCompleted))
+        );
+        let worse = compare(&a, &half_done(four_tests("b", 30.0)), &Rule::default());
+        assert_eq!(
+            (worse.verdict, worse.qualifier),
+            (Some(Verdict::Worse), None)
+        );
+        let mut one = four_tests("b", 90.0); // one incomplete run of 40 is noise
+        one[0].completed = false;
+        assert_eq!(
+            compare(&a, &one, &Rule::default()).verdict,
+            Some(Verdict::Better)
+        );
+        assert_eq!(
+            compare(
+                &half_done(a.clone()),
+                &four_tests("b", 90.0),
+                &Rule::default()
+            )
+            .verdict,
+            Some(Verdict::Better)
+        );
+        // All in one test of 10 runs: 5 incomplete is p ≈ 0.016, between α / 2
+        // and α, and stays better; 6 is p ≈ 0.005, under α / 2, and holds.
+        let one_test = |incomplete: usize| {
+            let mut b = four_tests("b", 90.0);
+            for run in &mut b[..incomplete] {
+                run.completed = false;
+            }
+            let comparison = compare(&a, &b, &Rule::default());
+            (comparison.verdict, comparison.qualifier)
+        };
+        assert_eq!(one_test(5), (Some(Verdict::Better), None));
+        assert_eq!(
+            one_test(6),
+            (Some(Verdict::CannotTell), Some(Qualifier::FewerCompleted))
+        );
     }
 
     // Worst first, as the header orders them.
@@ -2557,9 +2898,15 @@ mod tests {
         };
         let mut rng = SplitMix64(11);
         let mut moved = 0;
-        for case in 0..40 {
+        let mut held = 0;
+        for case in 0..70 {
             let dearer = [1.0, 1.3, 1.6][case % 3];
             let (a, mut b) = uneven(&mut rng, dearer);
+            if case >= 40 {
+                for run in b.iter_mut().step_by(2) {
+                    run.completed = false;
+                }
+            }
             let mut before = compare(&a, &b, &rule);
             for step in 0..16 {
                 let at = (rng.next_u64() % b.len() as u64) as usize;
@@ -2605,12 +2952,15 @@ mod tests {
                     );
                     assert_eq!(q0, q1);
                 }
-                moved += usize::from(after.verdict != before.verdict);
+                moved += usize::from(case < 40 && after.verdict != before.verdict);
+                held += usize::from(after.qualifier == Some(Qualifier::FewerCompleted));
                 before = after;
             }
         }
         // The steps did move verdicts, so the property was put to the test.
         assert!(moved >= 10, "{moved}");
+        // The extra cases did meet the completion guard.
+        assert!(held >= 1, "{held}");
     }
 
     #[test]
@@ -2939,6 +3289,91 @@ mod tests {
                 "The sides' stacks differ in more than the Harness (A / B): llm-router 1.4.36 / \
                  1.4.37."
             ]
+        );
+    }
+
+    #[test]
+    fn a_base_arm_that_rarely_reached_the_mechanism_is_warned_and_the_verdict_stands() {
+        let reached_arm = |side: &str, reached: [Option<bool>; 4]| {
+            reached
+                .iter()
+                .enumerate()
+                .map(|(i, r)| Run {
+                    reached: *r,
+                    ..run(
+                        &format!("{side}{i}"),
+                        "context_pressure",
+                        80.0 + i as f64,
+                        0.1,
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        let b = reached_arm("b", [None; 4]);
+        let binds = |w: &String| w.contains("does not bind");
+        let rare = compare(
+            &reached_arm("a", [Some(true), Some(false), Some(false), None]),
+            &b,
+            &Rule::default(),
+        );
+        assert!(
+            rare.warnings.contains(
+                &"A: context_pressure reached its mechanism in 1 of 3 counted runs, under 50%: \
+                  the mechanism does not bind on the base arm, so the comparison does not \
+                  measure it."
+                    .to_string()
+            ),
+            "{:?}",
+            rare.warnings
+        );
+        // An uncounted A run and a scenario only A ran leave the share alone.
+        let mut filtered = reached_arm("a", [Some(true), Some(false), Some(false), None]);
+        filtered.push(Run {
+            counted: false,
+            reached: Some(false),
+            ..run("a4", "context_pressure", 80.0, 0.1)
+        });
+        filtered.push(Run {
+            reached: Some(false),
+            ..run("a5", "timer_wake", 80.0, 0.1)
+        });
+        let unbound = |comparison: &Comparison| {
+            comparison
+                .warnings
+                .iter()
+                .filter(|w| binds(w))
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            unbound(&compare(&filtered, &b, &Rule::default())),
+            unbound(&rare)
+        );
+        let half = compare(
+            &reached_arm("a", [Some(true), Some(true), Some(false), Some(false)]),
+            &b,
+            &Rule::default(),
+        );
+        assert!(!half.warnings.iter().any(binds));
+        let unknown = compare(&reached_arm("a", [None; 4]), &b, &Rule::default());
+        assert!(!unknown.warnings.iter().any(binds));
+        assert_eq!(
+            (rare.verdict, rare.qualifier),
+            (unknown.verdict, unknown.qualifier)
+        );
+        assert_eq!(
+            run_of(
+                "context_pressure",
+                None,
+                "a0",
+                &serde_json::json!({"mechanism_evidence": {"scenario": "context_pressure", "reached": false}})
+            )
+            .reached,
+            Some(false)
+        );
+        assert_eq!(
+            run_of("context_pressure", None, "a0", &serde_json::json!({})).reached,
+            None
         );
     }
 }

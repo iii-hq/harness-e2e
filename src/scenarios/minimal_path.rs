@@ -93,6 +93,11 @@ impl Scenario for MinimalPath {
         Some("The simplest request, storing one value in iii state, finishes in one call and two turns, the call and the confirmation, besides function discovery, with no errors; overhead added to every agent turn shows up here first. If it fails, even trivial requests get slower and costlier, or don't land at all.")
     }
 
+    // Revision 1: the grader reads the calls an fp::batch carried, and counts the ones that failed inside it.
+    fn grader_revision(&self) -> u32 {
+        1
+    }
+
     fn case(&self, seed: u64) -> anyhow::Result<ScenarioCase> {
         ScenarioCase::new(
             ID,

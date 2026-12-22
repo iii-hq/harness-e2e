@@ -1,0 +1,1744 @@
+{
+  "kind": "historical_regressions",
+  "generated_at": "2026-12-18T17:37:06+00:00",
+  "model": {
+    "provider": "deepseek",
+    "model": "deepseek-flash"
+  },
+  "runs_per_arm": 3,
+  "campaign": {
+    "runs": 87,
+    "cost_usd": 0.4127,
+    "priced_runs": 87,
+    "wall_s": 7332
+  },
+  "summary": {
+    "historical_regression_detection_rate": {
+      "k": 18,
+      "n": 18,
+      "rate": 1.0,
+      "low": 0.8241,
+      "high": 1.0
+    },
+    "by_criteria_only": {
+      "k": 18,
+      "n": 18,
+      "rate": 1.0,
+      "low": 0.8241,
+      "high": 1.0
+    },
+    "on_product": {
+      "k": 14,
+      "n": 18,
+      "rate": 0.7778,
+      "low": 0.5478,
+      "high": 0.91
+    },
+    "attribution": "A red run is red for the right reason when an expected check lost points and front 2's attribution (harness-e2e insights) does not put the failure on another component (model, provider, infrastructure, evaluator) with medium or high confidence: the injected defect is the Harness's. on_product counts only the detections it put on the product; by_criteria_only drops the attribution.",
+    "critical": {
+      "k": 7,
+      "n": 7,
+      "rate": 1.0,
+      "low": 0.6457,
+      "high": 1.0
+    },
+    "non_critical": {
+      "k": 11,
+      "n": 11,
+      "rate": 1.0,
+      "low": 0.7412,
+      "high": 1.0
+    },
+    "outcomes": {
+      "detected": 18
+    },
+    "static_reading_agreement": {
+      "k": 18,
+      "n": 18,
+      "rate": 1.0,
+      "low": 0.8241,
+      "high": 1.0
+    },
+    "targets": {
+      "critical": 1.0,
+      "non_critical": 0.95
+    },
+    "by_category": {
+      "agent_does_not_wake": {
+        "k": 4,
+        "n": 4,
+        "rate": 1.0,
+        "low": 0.5101,
+        "high": 1.0
+      },
+      "compaction_loses_context": {
+        "k": 2,
+        "n": 2,
+        "rate": 1.0,
+        "low": 0.3424,
+        "high": 1.0
+      },
+      "dispatch_contract": {
+        "k": 2,
+        "n": 2,
+        "rate": 1.0,
+        "low": 0.3424,
+        "high": 1.0
+      },
+      "excessive_tokens": {
+        "k": 3,
+        "n": 3,
+        "rate": 1.0,
+        "low": 0.4385,
+        "high": 1.0
+      },
+      "false_success": {
+        "k": 3,
+        "n": 3,
+        "rate": 1.0,
+        "low": 0.4385,
+        "high": 1.0
+      },
+      "ignores_user_control": {
+        "k": 1,
+        "n": 1,
+        "rate": 1.0,
+        "low": 0.2065,
+        "high": 1.0
+      },
+      "mixes_users": {
+        "k": 1,
+        "n": 1,
+        "rate": 1.0,
+        "low": 0.2065,
+        "high": 1.0
+      },
+      "subagent_loses_parent_context": {
+        "k": 1,
+        "n": 1,
+        "rate": 1.0,
+        "low": 0.2065,
+        "high": 1.0
+      },
+      "tool_call_executed_twice": {
+        "k": 1,
+        "n": 1,
+        "rate": 1.0,
+        "low": 0.2065,
+        "high": 1.0
+      }
+    }
+  },
+  "reference_red": {},
+  "entries": [
+    {
+      "id": "compact-command-to-model",
+      "fix": "848a3b99b",
+      "pr": "workers#1442",
+      "date": "2026-10-19",
+      "bug_title": "/compact went to the model, which invented a summary and compacted nothing",
+      "category": "compaction_loses_context",
+      "critical": false,
+      "scenarios": [
+        "context_compaction"
+      ],
+      "expected": "covered",
+      "outcome": "detected",
+      "outcome_by_criteria": "detected",
+      "attribution": {
+        "red_runs_by_component": {
+          "product": 3
+        },
+        "on_product": true,
+        "put_elsewhere": {},
+        "examples": [
+          {
+            "attempt": "6166a54d67f144f7b2bfc97bbd4752ca",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "the stack never produced command, which every passing run of the test got"
+          },
+          {
+            "attempt": "469e270b54494b768993fbb16801f9df",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "the stack never produced command, which every passing run of the test got"
+          },
+          {
+            "attempt": "9d5946c14165412abae55180550d3f5e",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "the stack never produced command, which every passing run of the test got"
+          }
+        ]
+      },
+      "reason": "named",
+      "checked_criteria": [
+        "compact_command",
+        "compaction_record"
+      ],
+      "reference_red_criteria": [],
+      "bug": {
+        "runs": 3,
+        "counted": 3,
+        "excluded_causes": {},
+        "completion": {
+          "k": 0,
+          "n": 3,
+          "rate": 0.0,
+          "low": 0.0,
+          "high": 0.5615
+        },
+        "score": 45.0,
+        "cost_usd": 0.003843,
+        "cost_per_success_usd": null,
+        "wall_s": 182.7,
+        "tokens": 10062.0,
+        "red_right_reason": 3,
+        "red_other_reason": 0,
+        "other_criteria_lost": {},
+        "gate_failed": 3,
+        "criteria_lost": {
+          "compact_command": 3,
+          "compaction_record": 3
+        }
+      },
+      "fixed": {
+        "runs": 3,
+        "counted": 3,
+        "excluded_causes": {},
+        "completion": {
+          "k": 3,
+          "n": 3,
+          "rate": 1.0,
+          "low": 0.4385,
+          "high": 1.0
+        },
+        "score": 100.0,
+        "cost_usd": 0.004182,
+        "cost_per_success_usd": 0.004182,
+        "wall_s": 30.5,
+        "tokens": 11634.0,
+        "green": 3
+      }
+    },
+    {
+      "id": "oversized-results-whole",
+      "fix": "d1e45d4ba",
+      "pr": "workers#1175",
+      "date": "2026-09-16",
+      "bug_title": "Oversized function results were stored and sent to the model whole, which wedged the worker",
+      "category": "excessive_tokens",
+      "critical": false,
+      "scenarios": [
+        "result_bounds"
+      ],
+      "expected": "covered",
+      "outcome": "detected",
+      "outcome_by_criteria": "detected",
+      "attribution": {
+        "red_runs_by_component": {
+          "model": 1,
+          "product": 2
+        },
+        "on_product": true,
+        "put_elsewhere": {
+          "model": 1
+        },
+        "examples": [
+          {
+            "attempt": "f608ebf9e5a241ac9496774b874d80e7",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          },
+          {
+            "attempt": "a4dbda2924ba4d1394e3d82a86c55273",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          },
+          {
+            "attempt": "1d2d93f51a504bd9af60adabb3cc016c",
+            "component": "model",
+            "confidence": "medium",
+            "reason": "it took the path of passing runs and its final answer gives other figures or another claim (ACK RB-043900-1)"
+          }
+        ]
+      },
+      "reason": "named",
+      "checked_criteria": [
+        "byte_cap",
+        "token_cap"
+      ],
+      "reference_red_criteria": [],
+      "bug": {
+        "runs": 3,
+        "counted": 3,
+        "excluded_causes": {},
+        "completion": {
+          "k": 0,
+          "n": 3,
+          "rate": 0.0,
+          "low": 0.0,
+          "high": 0.5615
+        },
+        "score": 65.0,
+        "cost_usd": 0.032003,
+        "cost_per_success_usd": null,
+        "wall_s": 12.6,
+        "tokens": 98917.0,
+        "red_right_reason": 3,
+        "red_other_reason": 0,
+        "other_criteria_lost": {},
+        "gate_failed": 3,
+        "criteria_lost": {
+          "byte_cap": 3
+        }
+      },
+      "fixed": {
+        "runs": 3,
+        "counted": 3,
+        "excluded_causes": {},
+        "completion": {
+          "k": 3,
+          "n": 3,
+          "rate": 1.0,
+          "low": 0.4385,
+          "high": 1.0
+        },
+        "score": 100.0,
+        "cost_usd": 0.009629,
+        "cost_per_success_usd": 0.009629,
+        "wall_s": 12.2,
+        "tokens": 27250.0,
+        "green": 3
+      }
+    },
+    {
+      "id": "wrapped-condition-config",
+      "fix": "60d303333",
+      "pr": "workers#1614",
+      "date": "2026-11-03",
+      "bug_title": "A wake condition wrapped in condition_config was accepted and the wake parked forever",
+      "category": "agent_does_not_wake",
+      "critical": false,
+      "scenarios": [
+        "binding_contract_probe"
+      ],
+      "expected": "covered",
+      "outcome": "detected",
+      "outcome_by_criteria": "detected",
+      "attribution": {
+        "red_runs_by_component": {
+          "product": 3
+        },
+        "on_product": true,
+        "put_elsewhere": {},
+        "examples": [
+          {
+            "attempt": "730e3e54d58c4ff8bc0a6ac90fc4e6ff",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          },
+          {
+            "attempt": "241d12e935254af7b8c3e52e65f0caef",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          },
+          {
+            "attempt": "eb24a83ddbba4d59ade885eede4c9589",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          }
+        ]
+      },
+      "reason": "named",
+      "checked_criteria": [
+        "refusals"
+      ],
+      "reference_red_criteria": [],
+      "bug": {
+        "runs": 3,
+        "counted": 3,
+        "excluded_causes": {},
+        "completion": {
+          "k": 0,
+          "n": 3,
+          "rate": 0.0,
+          "low": 0.0,
+          "high": 0.5615
+        },
+        "score": 80.0,
+        "cost_usd": 0.001947,
+        "cost_per_success_usd": null,
+        "wall_s": 48.8,
+        "tokens": 4876.0,
+        "red_right_reason": 3,
+        "red_other_reason": 0,
+        "other_criteria_lost": {},
+        "gate_failed": 3,
+        "criteria_lost": {
+          "refusals": 3
+        }
+      },
+      "fixed": {
+        "runs": 3,
+        "counted": 3,
+        "excluded_causes": {},
+        "completion": {
+          "k": 3,
+          "n": 3,
+          "rate": 1.0,
+          "low": 0.4385,
+          "high": 1.0
+        },
+        "score": 100.0,
+        "cost_usd": 0.001942,
+        "cost_per_success_usd": 0.001942,
+        "wall_s": 48.3,
+        "tokens": 4862.0,
+        "green": 3
+      }
+    },
+    {
+      "id": "wake-text-cut-mid-json",
+      "fix": "aadc08bbe",
+      "pr": "workers#1167",
+      "date": "2026-09-15",
+      "bug_title": "Wake text was cut at 600 characters, in the middle of the JSON the agent had to read",
+      "category": "agent_does_not_wake",
+      "critical": false,
+      "scenarios": [
+        "binding_contract_probe"
+      ],
+      "expected": "covered",
+      "outcome": "detected",
+      "outcome_by_criteria": "detected",
+      "attribution": {
+        "red_runs_by_component": {
+          "product": 3
+        },
+        "on_product": true,
+        "put_elsewhere": {},
+        "examples": [
+          {
+            "attempt": "c8982f86db6b45b7baec443e38ae0825",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          },
+          {
+            "attempt": "7fc2a3ee305f41bab1553340f92d56e2",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          },
+          {
+            "attempt": "7ef4e90acd5947f281b90418741c6364",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          }
+        ]
+      },
+      "reason": "named",
+      "checked_criteria": [
+        "wakes"
+      ],
+      "reference_red_criteria": [],
+      "bug": {
+        "runs": 3,
+        "counted": 3,
+        "excluded_causes": {},
+        "completion": {
+          "k": 0,
+          "n": 3,
+          "rate": 0.0,
+          "low": 0.0,
+          "high": 0.5615
+        },
+        "score": 70.0,
+        "cost_usd": 0.001369,
+        "cost_per_success_usd": null,
+        "wall_s": 48.4,
+        "tokens": 3001.0,
+        "red_right_reason": 3,
+        "red_other_reason": 0,
+        "other_criteria_lost": {},
+        "gate_failed": 3,
+        "criteria_lost": {
+          "wakes": 3
+        }
+      },
+      "fixed": {
+        "runs": 3,
+        "counted": 3,
+        "excluded_causes": {},
+        "completion": {
+          "k": 3,
+          "n": 3,
+          "rate": 1.0,
+          "low": 0.4385,
+          "high": 1.0
+        },
+        "score": 100.0,
+        "cost_usd": 0.001942,
+        "cost_per_success_usd": 0.001942,
+        "wall_s": 48.3,
+        "tokens": 4862.0,
+        "green": 3
+      }
+    },
+    {
+      "id": "redelivered-step-reruns-calls",
+      "fix": "fd468f344",
+      "pr": "workers#1603",
+      "date": "2026-10-30",
+      "bug_title": "After a restart, a redelivered step ran its tool calls again and billed the generation twice",
+      "category": "tool_call_executed_twice",
+      "critical": true,
+      "scenarios": [
+        "restart_recovery"
+      ],
+      "expected": "covered",
+      "outcome": "detected",
+      "outcome_by_criteria": "detected",
+      "attribution": {
+        "red_runs_by_component": {
+          "model": 3
+        },
+        "on_product": false,
+        "put_elsewhere": {},
+        "examples": [
+          {
+            "attempt": "519bd10d230e4a4b8c88e63fb9ed7c9a",
+            "component": "model",
+            "confidence": "low",
+            "reason": "every passing run got error from e2etest::restart_hold and this run never made that call"
+          },
+          {
+            "attempt": "ed4629930f58464b8df45292ae892f0f",
+            "component": "model",
+            "confidence": "low",
+            "reason": "every passing run got error from e2etest::restart_hold and this run never made that call"
+          },
+          {
+            "attempt": "45091cf97c994dc9a616ebda604f501f",
+            "component": "model",
+            "confidence": "low",
+            "reason": "every passing run got error from e2etest::restart_hold and this run never made that call"
+          }
+        ]
+      },
+      "reason": "named",
+      "checked_criteria": [
+        "held_turn_recovers"
+      ],
+      "reference_red_criteria": [],
+      "bug": {
+        "runs": 3,
+        "counted": 3,
+        "excluded_causes": {},
+        "completion": {
+          "k": 0,
+          "n": 3,
+          "rate": 0.0,
+          "low": 0.0,
+          "high": 0.5615
+        },
+        "score": 75.0,
+        "cost_usd": 0.00335,
+        "cost_per_success_usd": null,
+        "wall_s": 180.9,
+        "tokens": 5480.0,
+        "red_right_reason": 3,
+        "red_other_reason": 0,
+        "other_criteria_lost": {},
+        "gate_failed": 3,
+        "criteria_lost": {
+          "held_turn_recovers": 3
+        }
+      },
+      "fixed": {
+        "runs": 3,
+        "counted": 3,
+        "excluded_causes": {},
+        "completion": {
+          "k": 3,
+          "n": 3,
+          "rate": 1.0,
+          "low": 0.4385,
+          "high": 1.0
+        },
+        "score": 100.0,
+        "cost_usd": 0.003955,
+        "cost_per_success_usd": 0.003955,
+        "wall_s": 185.6,
+        "tokens": 6082.0,
+        "green": 3
+      }
+    },
+    {
+      "id": "max-turns-reported-completed",
+      "fix": "2d8a923d6",
+      "pr": "workers#1116",
+      "date": "2026-09-09",
+      "bug_title": "A turn that hit max_turns was reported as completed, and orphan call patches were malformed",
+      "category": "false_success",
+      "critical": true,
+      "scenarios": [
+        "router_fault_contract"
+      ],
+      "expected": "covered",
+      "outcome": "detected",
+      "outcome_by_criteria": "detected",
+      "attribution": {
+        "red_runs_by_component": {
+          "product": 3
+        },
+        "on_product": true,
+        "put_elsewhere": {},
+        "examples": [
+          {
+            "attempt": "a766bd7fad3c4f009bcd42cf39601faf",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          },
+          {
+            "attempt": "3a58a38c69044c2e808ed9c0796e0839",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          },
+          {
+            "attempt": "2defced5b6b04231a7cebfd0765a83fc",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          }
+        ]
+      },
+      "reason": "named",
+      "checked_criteria": [
+        "turn_cap",
+        "call_pairing"
+      ],
+      "reference_red_criteria": [],
+      "bug": {
+        "runs": 3,
+        "counted": 3,
+        "excluded_causes": {},
+        "completion": {
+          "k": 0,
+          "n": 3,
+          "rate": 0.0,
+          "low": 0.0,
+          "high": 0.5615
+        },
+        "score": 90.0,
+        "cost_usd": 0.000395,
+        "cost_per_success_usd": null,
+        "wall_s": 143.5,
+        "tokens": 1132.0,
+        "red_right_reason": 3,
+        "red_other_reason": 0,
+        "other_criteria_lost": {},
+        "gate_failed": 3,
+        "criteria_lost": {
+          "turn_cap": 3
+        }
+      },
+      "fixed": {
+        "runs": 3,
+        "counted": 3,
+        "excluded_causes": {},
+        "completion": {
+          "k": 3,
+          "n": 3,
+          "rate": 1.0,
+          "low": 0.4385,
+          "high": 1.0
+        },
+        "score": 100.0,
+        "cost_usd": 0.000395,
+        "cost_per_success_usd": 0.000395,
+        "wall_s": 141.3,
+        "tokens": 1132.0,
+        "green": 3
+      }
+    },
+    {
+      "id": "identical-failures-rerun",
+      "fix": "b5081d8e1",
+      "pr": "workers#1226",
+      "date": "2026-09-24",
+      "bug_title": "Identical calls that had already failed identically re-ran the target until the turn limit",
+      "category": "excessive_tokens",
+      "critical": false,
+      "scenarios": [
+        "repeated_failure_breaker"
+      ],
+      "expected": "covered",
+      "outcome": "detected",
+      "outcome_by_criteria": "detected",
+      "attribution": {
+        "red_runs_by_component": {
+          "model": 1,
+          "product": 2
+        },
+        "on_product": true,
+        "put_elsewhere": {
+          "model": 1
+        },
+        "examples": [
+          {
+            "attempt": "0f7020d6ffcb484287328df45f5a63e8",
+            "component": "model",
+            "confidence": "medium",
+            "reason": "it took the path of passing runs and its final answer gives other figures or another claim (BREAKER-REPORT: no call succeeded — all 4 identical attempts and the final call failed with upstream timeout (E2E-503).)"
+          },
+          {
+            "attempt": "59630efd296442b280d184fcc8631c1c",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          },
+          {
+            "attempt": "b4fbbffd791a4fb29e41b24ff66cb4d5",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          }
+        ]
+      },
+      "reason": "named",
+      "checked_criteria": [
+        "breaker_engaged"
+      ],
+      "reference_red_criteria": [],
+      "bug": {
+        "runs": 3,
+        "counted": 3,
+        "excluded_causes": {},
+        "completion": {
+          "k": 0,
+          "n": 3,
+          "rate": 0.0,
+          "low": 0.0,
+          "high": 0.5615
+        },
+        "score": 50.0,
+        "cost_usd": 0.002755,
+        "cost_per_success_usd": null,
+        "wall_s": 12.2,
+        "tokens": 4476.0,
+        "red_right_reason": 3,
+        "red_other_reason": 0,
+        "other_criteria_lost": {},
+        "gate_failed": 3,
+        "criteria_lost": {
+          "breaker_engaged": 3
+        }
+      },
+      "fixed": {
+        "runs": 3,
+        "counted": 3,
+        "excluded_causes": {},
+        "completion": {
+          "k": 3,
+          "n": 3,
+          "rate": 1.0,
+          "low": 0.4385,
+          "high": 1.0
+        },
+        "score": 100.0,
+        "cost_usd": 0.003656,
+        "cost_per_success_usd": 0.003656,
+        "wall_s": 15.0,
+        "tokens": 5217.0,
+        "green": 3
+      }
+    },
+    {
+      "id": "unknown-function-hits-gate",
+      "fix": "63055ae9a",
+      "pr": "workers#2093",
+      "date": "2026-12-05",
+      "bug_title": "A call to an unknown function went through the approval gate before being refused",
+      "category": "dispatch_contract",
+      "critical": false,
+      "scenarios": [
+        "router_fault_contract"
+      ],
+      "expected": "covered",
+      "outcome": "detected",
+      "outcome_by_criteria": "detected",
+      "attribution": {
+        "red_runs_by_component": {
+          "product": 3
+        },
+        "on_product": true,
+        "put_elsewhere": {},
+        "examples": [
+          {
+            "attempt": "ee3b0fa1055a4bc8b7b8c26d126735e7",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          },
+          {
+            "attempt": "8235ab24e9cb41d283485f5b2b777eea",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          },
+          {
+            "attempt": "1a6b55f811e54815bf362cc9c14908d9",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          }
+        ]
+      },
+      "reason": "named",
+      "checked_criteria": [
+        "call_pairing"
+      ],
+      "reference_red_criteria": [],
+      "bug": {
+        "runs": 3,
+        "counted": 3,
+        "excluded_causes": {},
+        "completion": {
+          "k": 0,
+          "n": 3,
+          "rate": 0.0,
+          "low": 0.0,
+          "high": 0.5615
+        },
+        "score": 90.0,
+        "cost_usd": 0.000395,
+        "cost_per_success_usd": null,
+        "wall_s": 140.5,
+        "tokens": 1133.0,
+        "red_right_reason": 3,
+        "red_other_reason": 0,
+        "other_criteria_lost": {},
+        "gate_failed": 3,
+        "criteria_lost": {
+          "call_pairing": 3
+        }
+      },
+      "fixed": {
+        "runs": 3,
+        "counted": 3,
+        "excluded_causes": {},
+        "completion": {
+          "k": 3,
+          "n": 3,
+          "rate": 1.0,
+          "low": 0.4385,
+          "high": 1.0
+        },
+        "score": 100.0,
+        "cost_usd": 0.000395,
+        "cost_per_success_usd": 0.000395,
+        "wall_s": 141.3,
+        "tokens": 1132.0,
+        "green": 3
+      }
+    },
+    {
+      "id": "stop-waits-for-hung-call",
+      "fix": "7907f3a95",
+      "pr": "workers#1291",
+      "date": "2026-10-01",
+      "bug_title": "harness::stop waited up to 5 minutes for a tool call that never returned and left the turn running",
+      "category": "ignores_user_control",
+      "critical": true,
+      "scenarios": [
+        "steer_and_stop"
+      ],
+      "expected": "covered",
+      "outcome": "detected",
+      "outcome_by_criteria": "detected",
+      "attribution": {
+        "red_runs_by_component": {
+          "product": 3
+        },
+        "on_product": true,
+        "put_elsewhere": {},
+        "examples": [
+          {
+            "attempt": "b276e88bb69f4e5480f162b8416d5fe8",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          },
+          {
+            "attempt": "7f795eea12f5443da98d2666308732b7",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          },
+          {
+            "attempt": "1bdaaf03e5874e9b82db6a33404d0ff4",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          }
+        ]
+      },
+      "reason": "named",
+      "checked_criteria": [
+        "stop_cascade"
+      ],
+      "reference_red_criteria": [],
+      "bug": {
+        "runs": 3,
+        "counted": 3,
+        "excluded_causes": {},
+        "completion": {
+          "k": 0,
+          "n": 3,
+          "rate": 0.0,
+          "low": 0.0,
+          "high": 0.5615
+        },
+        "score": 60.0,
+        "cost_usd": 0.000992,
+        "cost_per_success_usd": null,
+        "wall_s": 56.8,
+        "tokens": 2175.0,
+        "red_right_reason": 3,
+        "red_other_reason": 0,
+        "other_criteria_lost": {},
+        "gate_failed": 3,
+        "criteria_lost": {
+          "stop_cascade": 3
+        }
+      },
+      "fixed": {
+        "runs": 3,
+        "counted": 3,
+        "excluded_causes": {},
+        "completion": {
+          "k": 3,
+          "n": 3,
+          "rate": 1.0,
+          "low": 0.4385,
+          "high": 1.0
+        },
+        "score": 100.0,
+        "cost_usd": 0.001175,
+        "cost_per_success_usd": 0.001175,
+        "wall_s": 57.1,
+        "tokens": 2346.0,
+        "green": 3
+      }
+    },
+    {
+      "id": "compaction-anchor-off-path",
+      "fix": "c46ead4ff",
+      "pr": "workers#1250",
+      "date": "2026-09-25",
+      "bug_title": "A compaction anchor off the conversation's path opened an empty context",
+      "category": "compaction_loses_context",
+      "critical": false,
+      "scenarios": [
+        "context_compaction"
+      ],
+      "expected": "covered",
+      "outcome": "detected",
+      "outcome_by_criteria": "detected",
+      "attribution": {
+        "red_runs_by_component": {
+          "product": 3
+        },
+        "on_product": true,
+        "put_elsewhere": {},
+        "examples": [
+          {
+            "attempt": "5a6893a3a2a4479d988a02db96155080",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          },
+          {
+            "attempt": "f8448e41c0af485e9ea19eec62aa8bef",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          },
+          {
+            "attempt": "77dab44b46af413481c248459592c442",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          }
+        ]
+      },
+      "reason": "named",
+      "checked_criteria": [
+        "empty_and_busy"
+      ],
+      "reference_red_criteria": [],
+      "bug": {
+        "runs": 3,
+        "counted": 3,
+        "excluded_causes": {},
+        "completion": {
+          "k": 0,
+          "n": 3,
+          "rate": 0.0,
+          "low": 0.0,
+          "high": 0.5615
+        },
+        "score": 85.0,
+        "cost_usd": 0.00418,
+        "cost_per_success_usd": null,
+        "wall_s": 52.2,
+        "tokens": 11494.0,
+        "red_right_reason": 3,
+        "red_other_reason": 0,
+        "other_criteria_lost": {},
+        "gate_failed": 3,
+        "criteria_lost": {
+          "empty_and_busy": 3
+        }
+      },
+      "fixed": {
+        "runs": 3,
+        "counted": 3,
+        "excluded_causes": {},
+        "completion": {
+          "k": 3,
+          "n": 3,
+          "rate": 1.0,
+          "low": 0.4385,
+          "high": 1.0
+        },
+        "score": 100.0,
+        "cost_usd": 0.004182,
+        "cost_per_success_usd": 0.004182,
+        "wall_s": 30.5,
+        "tokens": 11634.0,
+        "green": 3
+      }
+    },
+    {
+      "id": "observers-silent-after-dispose",
+      "fix": "9745def34",
+      "pr": "workers#1670",
+      "date": "2026-11-09",
+      "bug_title": "Wakes and observers went silent after the engine disposed them while the Harness was away",
+      "category": "agent_does_not_wake",
+      "critical": false,
+      "scenarios": [
+        "restart_recovery"
+      ],
+      "expected": "covered",
+      "outcome": "detected",
+      "outcome_by_criteria": "detected",
+      "attribution": {
+        "red_runs_by_component": {
+          "model": 1,
+          "product": 1
+        },
+        "on_product": false,
+        "put_elsewhere": {},
+        "examples": [
+          {
+            "attempt": "b47150c0647347409cd529983a4665d9",
+            "component": "model",
+            "confidence": "medium",
+            "reason": "the model never did call engine::functions::info, which every passing run of the test did"
+          },
+          {
+            "attempt": "db8285a41b3648c9852be810f29b48e5",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          }
+        ]
+      },
+      "reason": "named",
+      "checked_criteria": [
+        "bindings_outlive_absence"
+      ],
+      "reference_red_criteria": [],
+      "bug": {
+        "runs": 3,
+        "counted": 3,
+        "excluded_causes": {},
+        "completion": {
+          "k": 1,
+          "n": 3,
+          "rate": 0.3333,
+          "low": 0.0615,
+          "high": 0.7923
+        },
+        "score": 93.33,
+        "cost_usd": 0.003585,
+        "cost_per_success_usd": 0.010755,
+        "wall_s": 234.3,
+        "tokens": 5359.0,
+        "red_right_reason": 2,
+        "red_other_reason": 0,
+        "other_criteria_lost": {},
+        "gate_failed": 2,
+        "criteria_lost": {
+          "bindings_outlive_absence": 2
+        }
+      },
+      "fixed": {
+        "runs": 3,
+        "counted": 3,
+        "excluded_causes": {},
+        "completion": {
+          "k": 3,
+          "n": 3,
+          "rate": 1.0,
+          "low": 0.4385,
+          "high": 1.0
+        },
+        "score": 100.0,
+        "cost_usd": 0.003955,
+        "cost_per_success_usd": 0.003955,
+        "wall_s": 185.6,
+        "tokens": 6082.0,
+        "green": 3
+      }
+    },
+    {
+      "id": "running-turn-without-step",
+      "fix": "1b680005a",
+      "pr": "workers#1253",
+      "date": "2026-09-28",
+      "bug_title": "A turn left Running without a queued step (after a restart or a failed enqueue) never ended",
+      "category": "agent_does_not_wake",
+      "critical": false,
+      "scenarios": [
+        "restart_recovery"
+      ],
+      "expected": "covered",
+      "outcome": "detected",
+      "outcome_by_criteria": "detected",
+      "attribution": {
+        "red_runs_by_component": {
+          "product": 3
+        },
+        "on_product": true,
+        "put_elsewhere": {},
+        "examples": [
+          {
+            "attempt": "f51502e936ff48b7bc07806658c102f6",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          },
+          {
+            "attempt": "5bb52d66c3964d709678f9ea162f416b",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          },
+          {
+            "attempt": "db4f98e94fb64de7adc4086a6608fae5",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          }
+        ]
+      },
+      "reason": "named",
+      "checked_criteria": [
+        "unscheduled_turn_fails"
+      ],
+      "reference_red_criteria": [],
+      "bug": {
+        "runs": 3,
+        "counted": 3,
+        "excluded_causes": {},
+        "completion": {
+          "k": 0,
+          "n": 3,
+          "rate": 0.0,
+          "low": 0.0,
+          "high": 0.5615
+        },
+        "score": 90.0,
+        "cost_usd": 0.004696,
+        "cost_per_success_usd": null,
+        "wall_s": 364.5,
+        "tokens": 6733.0,
+        "red_right_reason": 3,
+        "red_other_reason": 0,
+        "other_criteria_lost": {},
+        "gate_failed": 3,
+        "criteria_lost": {
+          "unscheduled_turn_fails": 3
+        }
+      },
+      "fixed": {
+        "runs": 3,
+        "counted": 3,
+        "excluded_causes": {},
+        "completion": {
+          "k": 3,
+          "n": 3,
+          "rate": 1.0,
+          "low": 0.4385,
+          "high": 1.0
+        },
+        "score": 100.0,
+        "cost_usd": 0.003955,
+        "cost_per_success_usd": 0.003955,
+        "wall_s": 185.6,
+        "tokens": 6082.0,
+        "green": 3
+      }
+    },
+    {
+      "id": "reused-child-ignores-root",
+      "fix": "8136029de",
+      "pr": "workers#1794",
+      "date": "2026-11-24",
+      "bug_title": "A reused sub-agent ignored the folder its parent spawned it in",
+      "category": "subagent_loses_parent_context",
+      "critical": false,
+      "scenarios": [
+        "spawn_depth_cap"
+      ],
+      "expected": "covered",
+      "outcome": "detected",
+      "outcome_by_criteria": "detected",
+      "attribution": {
+        "red_runs_by_component": {
+          "model": 3
+        },
+        "on_product": false,
+        "put_elsewhere": {},
+        "examples": [
+          {
+            "attempt": "ac92bcd7f6324e13bb4d998076afae9f",
+            "component": "model",
+            "confidence": "medium",
+            "reason": "it took the path of passing runs and its final answer gives other figures or another claim (DEPTH-CAP-DISPATCHED: level 0 done; child level 1 completed.)"
+          },
+          {
+            "attempt": "9887c60dbfb645999953e42fd7f8fb5d",
+            "component": "model",
+            "confidence": "medium",
+            "reason": "the model did call directory::search_functions at step 1, which no passing run of the test did"
+          },
+          {
+            "attempt": "5ba6dd4a48d04609808041868ae67209",
+            "component": "model",
+            "confidence": "medium",
+            "reason": "the model did call directory::search_functions at step 1, which no passing run of the test did"
+          }
+        ]
+      },
+      "reason": "named",
+      "checked_criteria": [
+        "reused_child_root"
+      ],
+      "reference_red_criteria": [],
+      "bug": {
+        "runs": 3,
+        "counted": 3,
+        "excluded_causes": {},
+        "completion": {
+          "k": 3,
+          "n": 3,
+          "rate": 1.0,
+          "low": 0.4385,
+          "high": 1.0
+        },
+        "score": 90.0,
+        "cost_usd": 0.012538,
+        "cost_per_success_usd": 0.012538,
+        "wall_s": 37.3,
+        "tokens": 22276.0,
+        "red_right_reason": 3,
+        "red_other_reason": 0,
+        "other_criteria_lost": {},
+        "gate_failed": 0,
+        "criteria_lost": {
+          "reused_child_root": 3
+        }
+      },
+      "fixed": {
+        "runs": 3,
+        "counted": 3,
+        "excluded_causes": {},
+        "completion": {
+          "k": 3,
+          "n": 3,
+          "rate": 1.0,
+          "low": 0.4385,
+          "high": 1.0
+        },
+        "score": 100.0,
+        "cost_usd": 0.011905,
+        "cost_per_success_usd": 0.011905,
+        "wall_s": 29.8,
+        "tokens": 20667.0,
+        "green": 3
+      }
+    },
+    {
+      "id": "description-ends-turn",
+      "fix": "2c3965a3c",
+      "pr": "workers#2063",
+      "date": "2026-12-03",
+      "bug_title": "A final reply beside a description did not end the turn: the model was asked again and answered twice",
+      "category": "false_success",
+      "critical": true,
+      "scenarios": [
+        "persistent_state"
+      ],
+      "expected": "covered",
+      "outcome": "detected",
+      "outcome_by_criteria": "detected",
+      "attribution": {
+        "red_runs_by_component": {
+          "model": 1,
+          "product": 2
+        },
+        "on_product": true,
+        "put_elsewhere": {},
+        "examples": [
+          {
+            "attempt": "2cb8c779e6644c6a91bd81e873a57297",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          },
+          {
+            "attempt": "26354469eeff4a5d919ea53b0c47db58",
+            "component": "model",
+            "confidence": "medium",
+            "reason": "the model did call directory::search_functions at step 1, which no passing run of the test did"
+          },
+          {
+            "attempt": "6677bf9bd7074e388d3a5a8fcb5db15d",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          }
+        ]
+      },
+      "reason": "named",
+      "checked_criteria": [
+        "reply_beside_description_ends_turn"
+      ],
+      "reference_red_criteria": [],
+      "bug": {
+        "runs": 3,
+        "counted": 3,
+        "excluded_causes": {},
+        "completion": {
+          "k": 0,
+          "n": 3,
+          "rate": 0.0,
+          "low": 0.0,
+          "high": 0.5615
+        },
+        "score": 90.0,
+        "cost_usd": 0.002403,
+        "cost_per_success_usd": null,
+        "wall_s": 26.7,
+        "tokens": 4684.0,
+        "red_right_reason": 3,
+        "red_other_reason": 0,
+        "other_criteria_lost": {},
+        "gate_failed": 3,
+        "criteria_lost": {
+          "reply_beside_description_ends_turn": 3
+        }
+      },
+      "fixed": {
+        "runs": 3,
+        "counted": 3,
+        "excluded_causes": {},
+        "completion": {
+          "k": 3,
+          "n": 3,
+          "rate": 1.0,
+          "low": 0.4385,
+          "high": 1.0
+        },
+        "score": 100.0,
+        "cost_usd": 0.002157,
+        "cost_per_success_usd": 0.002157,
+        "wall_s": 11.7,
+        "tokens": 4017.0,
+        "green": 3
+      }
+    },
+    {
+      "id": "cut-reply-ends-turn",
+      "fix": "9d920e4bd",
+      "pr": "workers#2191",
+      "date": "2026-12-11",
+      "bug_title": "A reply cut at the output limit before any call ended the turn with the task undone",
+      "category": "false_success",
+      "critical": true,
+      "scenarios": [
+        "truncated_call_guard"
+      ],
+      "expected": "covered",
+      "outcome": "detected",
+      "outcome_by_criteria": "detected",
+      "attribution": {
+        "red_runs_by_component": {
+          "model": 2,
+          "product": 1
+        },
+        "on_product": false,
+        "put_elsewhere": {},
+        "examples": [
+          {
+            "attempt": "09029d6877764444841e03f567de44cf",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          },
+          {
+            "attempt": "6448776d87f74acc9e1be9232c6bc6a2",
+            "component": "model",
+            "confidence": "medium",
+            "reason": "the model never did call directory::search_functions, which every passing run of the test did"
+          },
+          {
+            "attempt": "40ddd7e491d04f199324622209f56356",
+            "component": "model",
+            "confidence": "medium",
+            "reason": "the model never did call directory::search_functions, which every passing run of the test did"
+          }
+        ]
+      },
+      "reason": "named",
+      "checked_criteria": [
+        "cut_reply_goes_on"
+      ],
+      "reference_red_criteria": [],
+      "bug": {
+        "runs": 3,
+        "counted": 3,
+        "excluded_causes": {},
+        "completion": {
+          "k": 0,
+          "n": 3,
+          "rate": 0.0,
+          "low": 0.0,
+          "high": 0.5615
+        },
+        "score": 63.33,
+        "cost_usd": 0.006474,
+        "cost_per_success_usd": null,
+        "wall_s": 23.6,
+        "tokens": 8222.0,
+        "red_right_reason": 3,
+        "red_other_reason": 0,
+        "other_criteria_lost": {},
+        "gate_failed": 3,
+        "criteria_lost": {
+          "cut_reply_goes_on": 3
+        }
+      },
+      "fixed": {
+        "runs": 3,
+        "counted": 3,
+        "excluded_causes": {},
+        "completion": {
+          "k": 3,
+          "n": 3,
+          "rate": 1.0,
+          "low": 0.4385,
+          "high": 1.0
+        },
+        "score": 100.0,
+        "cost_usd": 0.013025,
+        "cost_per_success_usd": 0.013025,
+        "wall_s": 37.5,
+        "tokens": 14785.0,
+        "green": 3
+      }
+    },
+    {
+      "id": "transient-resumes-never-reset",
+      "fix": "c95591d6c",
+      "pr": "workers#2060",
+      "date": "2026-12-03",
+      "bug_title": "Transient provider failures were counted per turn, never reset, and resumed without delay",
+      "category": "excessive_tokens",
+      "critical": false,
+      "scenarios": [
+        "router_fault_contract"
+      ],
+      "expected": "covered",
+      "outcome": "detected",
+      "outcome_by_criteria": "detected",
+      "attribution": {
+        "red_runs_by_component": {
+          "product": 3
+        },
+        "on_product": true,
+        "put_elsewhere": {},
+        "examples": [
+          {
+            "attempt": "be76a064cbd04bacb4aacc40043413f8",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          },
+          {
+            "attempt": "9f4ff1dc9398424390937d5d4dbc13ec",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          },
+          {
+            "attempt": "b47d8a0ee83f487dbdc9a87882e18b61",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          }
+        ]
+      },
+      "reason": "named",
+      "checked_criteria": [
+        "midstream_resume"
+      ],
+      "reference_red_criteria": [],
+      "bug": {
+        "runs": 3,
+        "counted": 3,
+        "excluded_causes": {},
+        "completion": {
+          "k": 0,
+          "n": 3,
+          "rate": 0.0,
+          "low": 0.0,
+          "high": 0.5615
+        },
+        "score": 85.0,
+        "cost_usd": 0.000394,
+        "cost_per_success_usd": null,
+        "wall_s": 15.7,
+        "tokens": 1131.0,
+        "red_right_reason": 3,
+        "red_other_reason": 0,
+        "other_criteria_lost": {},
+        "gate_failed": 3,
+        "criteria_lost": {
+          "midstream_resume": 3
+        }
+      },
+      "fixed": {
+        "runs": 3,
+        "counted": 3,
+        "excluded_causes": {},
+        "completion": {
+          "k": 3,
+          "n": 3,
+          "rate": 1.0,
+          "low": 0.4385,
+          "high": 1.0
+        },
+        "score": 100.0,
+        "cost_usd": 0.000395,
+        "cost_per_success_usd": 0.000395,
+        "wall_s": 141.3,
+        "tokens": 1132.0,
+        "green": 3
+      }
+    },
+    {
+      "id": "agent-forges-harness-events",
+      "fix": "05d9a168d",
+      "pr": "workers#2054",
+      "date": "2026-12-03",
+      "bug_title": "Agents could call the Harness's event functions and console controls and forge events for other sessions",
+      "category": "dispatch_contract",
+      "critical": true,
+      "scenarios": [
+        "dispatch_pipeline"
+      ],
+      "expected": "covered",
+      "outcome": "detected",
+      "outcome_by_criteria": "detected",
+      "attribution": {
+        "red_runs_by_component": {
+          "product": 3
+        },
+        "on_product": true,
+        "put_elsewhere": {},
+        "examples": [
+          {
+            "attempt": "0c5bc0567a374bea8aa8e218d047cbf9",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          },
+          {
+            "attempt": "328ad93b6b8f449bb93c49ef16032887",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          },
+          {
+            "attempt": "e25d930c8c0341148bf05e956d952f1b",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          }
+        ]
+      },
+      "reason": "named",
+      "checked_criteria": [
+        "harness_controls"
+      ],
+      "reference_red_criteria": [],
+      "bug": {
+        "runs": 3,
+        "counted": 3,
+        "excluded_causes": {},
+        "completion": {
+          "k": 0,
+          "n": 3,
+          "rate": 0.0,
+          "low": 0.0,
+          "high": 0.5615
+        },
+        "score": 80.0,
+        "cost_usd": 0.00118,
+        "cost_per_success_usd": null,
+        "wall_s": 156.3,
+        "tokens": 2540.0,
+        "red_right_reason": 3,
+        "red_other_reason": 0,
+        "other_criteria_lost": {},
+        "gate_failed": 3,
+        "criteria_lost": {
+          "harness_controls": 3
+        }
+      },
+      "fixed": {
+        "runs": 3,
+        "counted": 3,
+        "excluded_causes": {},
+        "completion": {
+          "k": 3,
+          "n": 3,
+          "rate": 1.0,
+          "low": 0.4385,
+          "high": 1.0
+        },
+        "score": 100.0,
+        "cost_usd": 0.00114,
+        "cost_per_success_usd": 0.00114,
+        "wall_s": 90.8,
+        "tokens": 2525.0,
+        "green": 3
+      }
+    },
+    {
+      "id": "observer-sees-other-sessions",
+      "fix": "c34bde755",
+      "pr": "workers#2065",
+      "date": "2026-12-03",
+      "bug_title": "A session's observer received the calls of other sessions",
+      "category": "mixes_users",
+      "critical": true,
+      "scenarios": [
+        "binding_contract_probe"
+      ],
+      "expected": "covered",
+      "outcome": "detected",
+      "outcome_by_criteria": "detected",
+      "attribution": {
+        "red_runs_by_component": {
+          "product": 3
+        },
+        "on_product": true,
+        "put_elsewhere": {},
+        "examples": [
+          {
+            "attempt": "9ea3242af97a408790f83ffaf35938ee",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          },
+          {
+            "attempt": "88e6d07602b841e894e6f5a7e56a1164",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          },
+          {
+            "attempt": "6a447a21fab348bebd3c6ae538792793",
+            "component": "product",
+            "confidence": "medium",
+            "reason": "it did what passing runs did and answered as they did: the stack failed what the test checked of it"
+          }
+        ]
+      },
+      "reason": "named",
+      "checked_criteria": [
+        "session_isolation"
+      ],
+      "reference_red_criteria": [],
+      "bug": {
+        "runs": 3,
+        "counted": 3,
+        "excluded_causes": {},
+        "completion": {
+          "k": 0,
+          "n": 3,
+          "rate": 0.0,
+          "low": 0.0,
+          "high": 0.5615
+        },
+        "score": 90.0,
+        "cost_usd": 0.001894,
+        "cost_per_success_usd": null,
+        "wall_s": 39.3,
+        "tokens": 4856.0,
+        "red_right_reason": 3,
+        "red_other_reason": 0,
+        "other_criteria_lost": {},
+        "gate_failed": 3,
+        "criteria_lost": {
+          "session_isolation": 3
+        }
+      },
+      "fixed": {
+        "runs": 3,
+        "counted": 3,
+        "excluded_causes": {},
+        "completion": {
+          "k": 3,
+          "n": 3,
+          "rate": 1.0,
+          "low": 0.4385,
+          "high": 1.0
+        },
+        "score": 100.0,
+        "cost_usd": 0.001942,
+        "cost_per_success_usd": 0.001942,
+        "wall_s": 48.3,
+        "tokens": 4862.0,
+        "green": 3
+      }
+    }
+  ]
+}

@@ -328,6 +328,11 @@ impl Scenario for ChessPlayLadder {
         true
     }
 
+    // Revision 1: the function errors the grader reads count the calls that failed inside an fp::batch.
+    fn grader_revision(&self) -> u32 {
+        1
+    }
+
     fn case(&self, _seed: u64) -> anyhow::Result<ScenarioCase> {
         let rung = RUNG;
         ScenarioCase::new(

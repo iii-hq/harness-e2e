@@ -36,6 +36,10 @@ pub struct E2eContext {
     bindings: Mutex<Vec<ObserverHandle>>,
     entry_events: Arc<EntryEvents>,
     entry_binding: Mutex<Option<ObserverHandle>>,
+    /// Suffix of this connection's sink ids. Sinks are engine functions, so a
+    /// fixed id let two runners on one engine and namespace take each other's
+    /// turn events: each connection registers its own.
+    sink_suffix: String,
 }
 
 pub struct RuntimeVersions {
@@ -59,7 +63,13 @@ impl E2eContext {
             bindings: Mutex::new(Vec::new()),
             entry_events: Arc::default(),
             entry_binding: Mutex::new(None),
+            sink_suffix: sink_suffix(),
         }
+    }
+
+    /// This connection's id for one of the runner's sink functions.
+    pub fn sink_id(&self, base: &str) -> String {
+        format!("{base}::{}", self.sink_suffix)
     }
 }
 
@@ -95,6 +105,7 @@ impl E2eContext {
             bindings: Mutex::new(Vec::new()),
             entry_events: Arc::default(),
             entry_binding: Mutex::new(None),
+            sink_suffix: sink_suffix(),
         };
         context.wait_until_ready().await?;
         context.register_observation_sink();
@@ -164,6 +175,20 @@ impl E2eContext {
                 Err(error) => return Err(error),
             }
         }
+    }
+
+    /// Whether `function_id` is registered, waiting out the same grace for a
+    /// stack that is still starting.
+    pub async fn await_function(&self, function_id: &str) -> Result<bool> {
+        // The grace bounds each lookup too: one alone may wait longer than it.
+        tokio::time::timeout(Self::CONTROL_PLANE_REGISTRATION_GRACE, async {
+            while !self.function_exists(function_id).await? {
+                tokio::time::sleep(Self::CONTROL_PLANE_POLL).await;
+            }
+            Ok(true)
+        })
+        .await
+        .unwrap_or(Ok(false))
     }
 
     async fn control_plane_snapshot(&self) -> Result<ControlPlaneEvidence> {
@@ -284,7 +309,9 @@ impl E2eContext {
         // Observation is a worker-owned observer in the stack namespace, held
         // by this connection: it goes when the runner disposes it or exits.
         for (event, function_id) in turn_bindings(&listed)? {
-            let binding = observe::active(&self.client, observe::event(event), function_id).await?;
+            let function_id = self.sink_id(function_id);
+            let binding =
+                observe::active(&self.client, observe::event(event), &function_id).await?;
             self.lock_bindings().push(binding);
         }
         Ok(())
@@ -298,7 +325,7 @@ impl E2eContext {
         let binding = self.client.observe(
             observe::event(observe::MESSAGE_ADDED_TRIGGER)
                 .filters(json!({ "input.session_id": { "$eq": session_id } })),
-            observe::ENTRY_SINK_FUNCTION_ID,
+            self.sink_id(observe::ENTRY_SINK_FUNCTION_ID),
         );
         *self
             .entry_binding
@@ -578,7 +605,7 @@ impl E2eContext {
         let hub = self.hub.clone();
         let log = self.turn_log.clone();
         self.client.register_function(
-            observe::SINK_FUNCTION_ID,
+            self.sink_id(observe::SINK_FUNCTION_ID),
             RegisterFunction::new_async(move |payload: Value| {
                 let hub = hub.clone();
                 let log = log.clone();
@@ -610,7 +637,7 @@ impl E2eContext {
         );
         let log = self.turn_log.clone();
         self.client.register_function(
-            turn_lifecycle::STARTED_SINK_FUNCTION_ID,
+            self.sink_id(turn_lifecycle::STARTED_SINK_FUNCTION_ID),
             RegisterFunction::new_async(move |payload: Value| {
                 let log = log.clone();
                 async move {
@@ -630,7 +657,7 @@ impl E2eContext {
         );
         let entry_events = self.entry_events.clone();
         self.client.register_function(
-            observe::ENTRY_SINK_FUNCTION_ID,
+            self.sink_id(observe::ENTRY_SINK_FUNCTION_ID),
             RegisterFunction::new_async(move |payload: Value| {
                 let entry_events = entry_events.clone();
                 async move {
@@ -825,6 +852,10 @@ where
             )
         }),
     }
+}
+
+fn sink_suffix() -> String {
+    uuid::Uuid::new_v4().simple().to_string()[..12].to_string()
 }
 
 fn ephemeral_worker_name() -> String {

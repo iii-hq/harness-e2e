@@ -82,6 +82,8 @@ impl ModelSlot {
 /// What `execution_summaries` and the overview were computed from: the read
 /// model's generation and the saved executions' revision.
 type Key = (u64, u64);
+/// The read model's key and the Harness Lab folder's newest change.
+type IntelligenceKey = (Key, Option<std::time::SystemTime>);
 
 pub(super) struct Controller {
     pub(super) plan_store: Arc<crate::plans::store::PlanStore>,
@@ -96,6 +98,9 @@ pub(super) struct Controller {
     summaries: Mutex<Option<(Key, Arc<Vec<Value>>)>>,
     /// The last `release_overview`, kept as `summaries` is.
     overview: Mutex<Option<(Key, Arc<ReleaseOverview>)>>,
+    /// The last `intelligence`, kept as `summaries` is.
+    /// Keyed also by the Harness Lab folder's newest change.
+    intelligence: Mutex<Option<(IntelligenceKey, Arc<super::intelligence::IntelligenceView>)>>,
     events: Option<Arc<DashboardEvents>>,
     /// Turns for the GitHub imports in the background (`GITHUB_IMPORTS`).
     github_imports: Semaphore,
@@ -151,6 +156,7 @@ impl Controller {
             read_model: RwLock::default(),
             summaries: Mutex::new(None),
             overview: Mutex::new(None),
+            intelligence: Mutex::new(None),
             events,
             github_imports: Semaphore::new(GITHUB_IMPORTS),
         });
@@ -197,7 +203,10 @@ impl Controller {
         self.control
             .as_ref()
             .context("the E2E control plane is not available")?
-            .scenario_catalog(ScenariosListRequest { seed: None })
+            .scenario_catalog(ScenariosListRequest {
+                seed: None,
+                specs: Vec::new(),
+            })
             .await
     }
 
@@ -572,6 +581,46 @@ impl Controller {
         }
         *kept = Some((key, overview.clone()));
         Ok(overview)
+    }
+
+    /// The Intelligence section's readings over the executions held.
+    pub(super) async fn intelligence(&self) -> Result<Arc<super::intelligence::IntelligenceView>> {
+        let (key, model) = self.keyed_read_model().await?;
+        let lab_dir = self.runs_dir.join("lab");
+        let aa_dir = self.runs_dir.join("aa");
+        let lab_changed = [&lab_dir, &aa_dir]
+            .into_iter()
+            .flat_map(std::fs::read_dir)
+            .flatten()
+            .flatten()
+            .filter_map(|entry| entry.metadata().ok()?.modified().ok())
+            .max();
+        let key = (key, lab_changed);
+        let mut kept = self.intelligence.lock().await;
+        if let Some((at, view)) = kept.as_ref() {
+            if *at == key {
+                return Ok(view.clone());
+            }
+        }
+        let overview = self.release_overview().await?;
+        let summaries = self.summaries_of(key.0, &model).await?;
+        let runs_dir = self.runs_dir.clone();
+        let view = tokio::task::spawn_blocking(move || {
+            Arc::new(super::intelligence::view(
+                &summaries,
+                &overview,
+                &|native| model.results_file(&runs_dir, native),
+                // The Harness Lab's summaries, and A/A comparisons read
+                // elsewhere, dropped here by whoever ran them.
+                &lab_dir,
+                &aa_dir,
+                chrono::Utc::now(),
+            ))
+        })
+        .await
+        .context("compute the intelligence readings")?;
+        *kept = Some((key, view.clone()));
+        Ok(view)
     }
 
     async fn invalidate_summaries(&self) {
@@ -1059,6 +1108,7 @@ pub(super) mod tests {
             read_model: RwLock::default(),
             summaries: Mutex::new(None),
             overview: Mutex::new(None),
+            intelligence: Mutex::new(None),
             events: None,
             github_imports: Semaphore::new(GITHUB_IMPORTS),
             ci_sync: crate::dashboard::ci_sync::CiSync::load(runs_dir),

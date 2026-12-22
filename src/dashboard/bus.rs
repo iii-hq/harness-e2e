@@ -55,6 +55,7 @@ pub(super) const TEST_VERSION_GET: &str = "e2e::dashboard::test-version-get";
 pub(super) const TEST_HISTORY_GET: &str = "e2e::dashboard::test-history-get";
 pub(super) const TRENDS_GET: &str = "e2e::dashboard::trends-get";
 pub(super) const RELEASE_OVERVIEW_GET: &str = "e2e::dashboard::release-overview-get";
+pub(super) const INTELLIGENCE_GET: &str = "e2e::dashboard::intelligence-get";
 pub(super) const VERSION_COMPARE: &str = "e2e::dashboard::version-compare";
 pub(super) const CATALOG_GET: &str = "e2e::dashboard::catalog-get";
 pub(super) const SUITES_LIST: &str = "e2e::dashboard::suites-list";
@@ -685,6 +686,21 @@ pub(super) fn register_functions(iii: &IIIClient, controller: Arc<Controller>) {
                 async move {
                     let overview = controller.release_overview().await.map_err(handler_error)?;
                     Ok((*overview).clone())
+                }
+            })
+        },
+    );
+    register(
+        iii,
+        INTELLIGENCE_GET,
+        "Read what the analyses say about the executions held: the latest Harness release against the previous one, combination by combination, as a release recommendation (user impact, P0 guarantees, P1 capabilities, evidence with the first divergence); and, over the newest execution of each series of the last 7 days, experience, trust and efficiency by subject and test, failed runs by owner and lost criterion, problems found in sessions and the day-by-day trajectories of projects kept over days.",
+        {
+            let controller = controller.clone();
+            RegisterFunction::new_async(move |_request: DashboardEmptyRequest| {
+                let controller = controller.clone();
+                async move {
+                    let view = controller.intelligence().await.map_err(handler_error)?;
+                    Ok((*view).clone())
                 }
             })
         },

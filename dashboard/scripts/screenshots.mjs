@@ -19,6 +19,12 @@ const BASES = {
 // Detail routes are discovered from the lists so the script keeps working
 // as executions and tests change.
 const ROUTES = [
+  { name: 'intelligence', route: 'intelligence' },
+  { name: 'intelligence-release', route: 'intelligence/release' },
+  { name: 'intelligence-reliability', route: 'intelligence/reliability' },
+  { name: 'intelligence-failures', route: 'intelligence/failures' },
+  { name: 'intelligence-experiments', route: 'intelligence/experiments' },
+  { name: 'intelligence-health', route: 'intelligence/health' },
   { name: 'tests', route: 'tests' },
   { name: 'executions', route: 'executions' },
   { name: 'trends', route: 'trends' },

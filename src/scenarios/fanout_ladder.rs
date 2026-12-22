@@ -125,6 +125,11 @@ impl Scenario for FanoutLadder {
         true
     }
 
+    // Revision 1: the grader reads the calls an fp::batch carried, and counts the ones that failed inside it.
+    fn grader_revision(&self) -> u32 {
+        1
+    }
+
     fn case(&self, _seed: u64) -> anyhow::Result<ScenarioCase> {
         let rung = RUNG;
         ScenarioCase::new(
@@ -503,7 +508,7 @@ async fn worker_audit(
     let mut leaf_discipline = true;
     let mut single_writes = true;
     for session_id in worker_sessions {
-        let transcript = context.transcript(session_id).await?;
+        let transcript = common::unbatched(&context.transcript(session_id).await?);
         let session_calls = common::function_calls(&transcript);
         let writes: Vec<_> = session_calls
             .iter()

@@ -363,19 +363,30 @@ async def _pipe(reader, writer):
 
 
 async def forward(host, port):
-    """A loopback listener that relays each connection to host:port."""
+    """A loopback listener that relays each connection to host:port.
+
+    Its open connections are kept in `writers`: `Server.close_clients()` is
+    Python 3.13+, and the executor image runs 3.12."""
+    writers = set()
+
     async def relay(down_r, down_w):
+        writers.add(down_w)
         try:
             up_r, up_w = await asyncio.open_connection(host, port)
         except OSError:
             down_w.close()
+            writers.discard(down_w)
             return
+        writers.add(up_w)
         try:
             await asyncio.gather(_pipe(down_r, up_w), _pipe(up_r, down_w))
         finally:
             up_w.close()
             down_w.close()
-    return await asyncio.start_server(relay, "127.0.0.1", 0)
+            writers.difference_update((up_w, down_w))
+    server = await asyncio.start_server(relay, "127.0.0.1", 0)
+    server.writers = writers
+    return server
 
 
 class IIIHarnessAgent(BaseAgent):
@@ -561,7 +572,8 @@ class IIIHarnessAgent(BaseAgent):
                 lambda servers: [servers.pop(n, None) for n in names]))
         for fwd in self._forwarders:
             fwd.close()
-            fwd.close_clients()
+            for writer in list(fwd.writers):
+                writer.close()
         self._skill_ids, self._mcp, self._forwarders = [], [], []
 
     def _unregister(self):

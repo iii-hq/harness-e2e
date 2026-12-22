@@ -247,7 +247,14 @@ fn spawns<'a>(
 ) -> (Lineage, Vec<Spawn<'a>>) {
     let root = metrics.root_session_id.as_str();
     let root_lineage = Lineage {
-        profile: subject.agent.is_some(),
+        // shortcut: `default` names no model and no reasoning effort (kit
+        // iii/base 0.1.1), so the route and reasoning checks still hold for
+        // it. A project that edits its Default to name one gets false
+        // violations; carry the resolved profile's route here when one does.
+        profile: subject
+            .agent
+            .as_deref()
+            .is_some_and(|agent| agent != crate::suite::DEFAULT_AGENT_PROFILE),
         options: true,
     };
     let sessions = metrics
@@ -993,6 +1000,12 @@ mod tests {
             ..disabled.clone()
         };
         assert_eq!(reasoned().check(&profiled), []);
+        // `default` sets no effort of its own, so the switch still binds it.
+        let default = SubjectConfig {
+            agent: Some(crate::suite::DEFAULT_AGENT_PROFILE.into()),
+            ..disabled.clone()
+        };
+        assert_eq!(reasoned().check(&default).len(), 2);
         // An empty thinking block carries no reasoning.
         let empty = Run::new()
             .set(

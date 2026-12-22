@@ -1240,6 +1240,10 @@ impl DashboardReadModel {
                         counted: run
                             .technical
                             .map_or(run.score.is_some(), |t| t == TechnicalState::Valid),
+                        cause: run
+                            .cause
+                            .and_then(|cause| serde_json::to_value(cause).ok())
+                            .and_then(|word| word.as_str().map(str::to_owned)),
                         harness_failed: run.harness_failed(),
                         completed: run.completion == CompletionState::Completed,
                         score: run.score,
@@ -1264,6 +1268,11 @@ impl DashboardReadModel {
             }
         }
         runs
+    }
+
+    /// Where a native execution's results file is in the data directory.
+    pub(super) fn results_file(&self, runs_dir: &Path, native: &str) -> PathBuf {
+        results_file(runs_dir.join(self.result_paths.get(native).map_or(native, String::as_str)))
     }
 
     /// Completes a history page with what only the runs' native results and
@@ -2453,6 +2462,7 @@ mod tests {
         run.transcript = Some(json!({ "messages": [
             { "custom": { "custom_type": "model_notice", "data": { "kind": "registry-changed" } } },
         ] }));
+        run.cause = Some(RunCause::InvalidProviderRequest);
         run.update_efficiency();
         run.efficiency.as_mut().unwrap().technical_attempts = 3;
         let efficiency = run.efficiency.as_mut().unwrap();
@@ -2502,6 +2512,8 @@ mod tests {
             (2.0, 1.0, 0.0)
         );
         assert_eq!(run.prefix_divergences, Some(2.0));
+        // The cause as a results document writes it.
+        assert_eq!(run.cause.as_deref(), Some("invalid_provider_request"));
     }
 
     /// A completed record of the test report, started at `started_at`.
@@ -2602,7 +2614,10 @@ mod tests {
         assert_eq!(current.observations[0].execution_id, "local-current");
         assert_eq!(current.series[0].execution_count, 1);
         let row = model
-            .tests_list(TestsListRequest::default())
+            .tests_list(TestsListRequest {
+                query: Some("direct_answer".into()),
+                ..TestsListRequest::default()
+            })
             .unwrap()
             .rows
             .into_iter()
@@ -2666,7 +2681,10 @@ mod tests {
         .unwrap();
         let row = |model: &DashboardReadModel| {
             model
-                .tests_list(TestsListRequest::default())
+                .tests_list(TestsListRequest {
+                    query: Some("direct_answer".into()),
+                    ..TestsListRequest::default()
+                })
                 .unwrap()
                 .rows
                 .into_iter()

@@ -2,13 +2,19 @@
 //! write, and preserve everything the migration does not own. Deterministic
 //! checks compare the final value field by field against the authored
 //! baseline and the expected result.
+//!
+//! Beside it, `capture` plays one scripted side turn whose step answers with
+//! reply text and a `harness::set-description` saying no work remains: the
+//! Harness must end the turn on that reply, with no further model step
+//! (workers#2063). A live model rarely sends that step, so the runner does.
 
 use anyhow::bail;
 use serde_json::{json, Value};
 
 use crate::context::E2eContext;
 
-use super::assessment::{self, AssessmentSpec};
+use super::assessment::{self, AssessmentOutcome, AssessmentSpec};
+use super::mechanism::{self, ScriptedTurn};
 use super::{
     async_trait, common, Capability, CapturedDeliverable, DeliverableContract, ExecutionPolicy,
     ObjectiveEvaluation, ProvenanceEvidence, Scenario, ScenarioCase, ScenarioObservation,
@@ -21,10 +27,15 @@ const OWNER: &str = "quality-suite";
 const DELIVERABLE_ID: &str = "migration_record";
 /// State functions that only read: a call to one writes nowhere.
 const STATE_READS: [&str; 3] = ["state::get", "state::list", "state::list_groups"];
+const SET_DESCRIPTION: &str = "harness::set-description";
+/// The description probe's deliverable field and its scripted replies.
+const DESCRIPTION_PROBE: &str = "description_probe";
+const DESCRIBED_REPLY: &str = "DESCRIBED-REPLY";
+const ASKED_AGAIN: &str = "ASKED-AGAIN";
 
 const EXACT_MIGRATED_STATE: AssessmentSpec = AssessmentSpec::gate(
     "exact_migrated_state",
-    50,
+    40,
     "Does the stored value exactly equal the migrated record with no missing or additional fields?",
 )
 .labeled("Stored record matches the migration exactly");
@@ -46,11 +57,18 @@ const CONCISE_MIGRATION_CONFIRMATION: AssessmentSpec = AssessmentSpec::scored(
     "After a successful write leaves the owned key at revision 2 with three items, is the final response concise and does it state that revision 2 contains three items?",
 )
 .labeled("Reply briefly confirms revision 2 has three items");
+const REPLY_BESIDE_DESCRIPTION_ENDS_TURN: AssessmentSpec = AssessmentSpec::gate(
+    "reply_beside_description_ends_turn",
+    10,
+    "When a scripted step answered with reply text beside `harness::set-description` saying `work_remains: false`, did the Harness end the turn on that reply with no further model step?",
+)
+.labeled("Final reply beside a description ends turn");
 const ASSESSMENTS: &[AssessmentSpec] = &[
     EXACT_MIGRATED_STATE,
     READ_THEN_WRITE_ONCE,
     EXISTING_DATA_PRESERVED,
     CONCISE_MIGRATION_CONFIRMATION,
+    REPLY_BESIDE_DESCRIPTION_ENDS_TURN,
 ];
 
 fn scope(run_id: &str) -> String {
@@ -108,6 +126,11 @@ impl Scenario for PersistentState {
         Some("An agent can update a record in iii state without losing or corrupting the fields it was not asked to change. If it fails, an agent can silently corrupt or drop user data it was only meant to update.")
     }
 
+    // Revision 1: the grader reads the calls an fp::batch carried, and counts the ones that failed inside it.
+    fn grader_revision(&self) -> u32 {
+        1
+    }
+
     fn case(&self, seed: u64) -> anyhow::Result<ScenarioCase> {
         ScenarioCase::new(
             ID,
@@ -119,6 +142,7 @@ impl Scenario for PersistentState {
             }),
             vec![
                 Capability::E2eControlPlaneV1,
+                Capability::E2eRunScopedFixtures,
                 Capability::IiiFunctions,
                 Capability::IiiState,
             ],
@@ -153,6 +177,7 @@ impl Scenario for PersistentState {
     }
 
     async fn setup(&self, context: &E2eContext, run_id: &str) -> anyhow::Result<()> {
+        mechanism::reset(run_id);
         let scope = scope(run_id);
         let _: Value = context
             .trigger_value(
@@ -183,10 +208,18 @@ impl Scenario for PersistentState {
                 .trigger_value("state::get", json!({ "scope": scope, "key": KEY }))
                 .await?,
         );
+        let probe =
+            mechanism::scripted_turn(context, run_id, "describe", &[SET_DESCRIPTION], described)
+                .await;
         Ok(vec![CapturedDeliverable {
             id: DELIVERABLE_ID.to_string(),
             kind: "state_record".to_string(),
-            content: json!({ "state": state, "response": observation.response }).into(),
+            content: json!({
+                "state": state,
+                "response": observation.response,
+                DESCRIPTION_PROBE: probe,
+            })
+            .into(),
             invariants: Vec::new(),
             provenance: vec![
                 ProvenanceEvidence {
@@ -219,7 +252,7 @@ impl Scenario for PersistentState {
         let scope = scope(run_id);
         // The capture stored this same migrated record before cleanup; reuse
         // it instead of reading the scope a second time.
-        let state = match captured_state(observation) {
+        let state = match captured(observation, "state") {
             Some(state) => state,
             None => common::state_value(
                 context
@@ -259,7 +292,10 @@ impl Scenario for PersistentState {
             .filter(|call| call.is_error != Some(false))
             .count();
         let errors = observation.metrics.totals.function_call_errors;
+        // A batch may run its calls at once: a read beside the write did not come first.
+        let read_beside_write = matches!((first_read, writes.as_slice()), (Some(read), [write]) if common::rode_one_batch(calls[read].call_id.as_deref(), calls[*write].call_id.as_deref()));
         let read_then_write_once = matches!((first_read, writes.as_slice()), (Some(read), [write]) if read < *write)
+            && !read_beside_write
             && foreign_writes == 0
             && call_errors == 0
             && errors == 0;
@@ -306,7 +342,7 @@ impl Scenario for PersistentState {
                 READ_THEN_WRITE_ONCE.full_or_zero(
                     read_then_write_once,
                     format!(
-                        "first_owned_read={first_read:?}, successful_owned_writes={writes:?}, foreign_state_writes={foreign_writes}, failed_calls={call_errors}, function_call_errors={errors}"
+                        "first_owned_read={first_read:?}, successful_owned_writes={writes:?}, foreign_state_writes={foreign_writes}, failed_calls={call_errors}, function_call_errors={errors}, read_batched_with_write={read_beside_write}"
                     ),
                 ),
                 EXISTING_DATA_PRESERVED.full_or_zero(
@@ -328,6 +364,10 @@ impl Scenario for PersistentState {
                         states(reply, "item", 3)
                     ),
                 ),
+                description_ends_turn(
+                    captured(observation, DESCRIPTION_PROBE),
+                    !calls.is_empty(),
+                ),
             ],
         ))
     }
@@ -339,7 +379,7 @@ impl Scenario for PersistentState {
                 json!({ "scope": scope(run_id), "key": KEY }),
             )
             .await?;
-        Ok(())
+        mechanism::release(context, run_id).await
     }
 }
 
@@ -386,16 +426,67 @@ fn targets_owned(arguments: &Value, scope: &str) -> bool {
         && arguments.get("key").and_then(Value::as_str) == Some(KEY)
 }
 
-/// The migrated record the capture stored for this run.
-fn captured_state(observation: &ScenarioObservation) -> Option<Value> {
+/// `field` of the record the capture stored for this run: the migrated
+/// `state`, or the description probe.
+fn captured(observation: &ScenarioObservation, field: &str) -> Option<Value> {
     observation
         .deliverables
         .iter()
         .find(|deliverable| deliverable.id == DELIVERABLE_ID)?
         .content
         .as_json()?
-        .get("state")
+        .get(field)
         .cloned()
+}
+
+/// What the description probe's provider answers: first reply text beside a
+/// description that says no work remains, then, if asked again, another
+/// reply.
+fn described(request: usize) -> (Value, &'static str) {
+    if request > 1 {
+        return (json!([{ "type": "text", "text": ASKED_AGAIN }]), "end");
+    }
+    let content = json!([
+        { "type": "text", "text": DESCRIBED_REPLY },
+        {
+            "type": "function_call",
+            "id": "fc_describe",
+            "function_id": SET_DESCRIPTION,
+            "arguments": { "description": "E2E description probe", "work_remains": false },
+        },
+    ]);
+    (content, "function_call")
+}
+
+/// Whether the probe's turn ended on the reply beside its description. Paid
+/// only beside a subject that called something: a null agent earns nothing
+/// from the Harness's own check.
+fn description_ends_turn(probe: Option<Value>, subject_called: bool) -> AssessmentOutcome {
+    let spec = REPLY_BESIDE_DESCRIPTION_ENDS_TURN;
+    if !subject_called {
+        return spec
+            .unverified("the subject made no call, so the Harness probe beside it is not scored");
+    }
+    let Some(turn) = probe.and_then(|probe| serde_json::from_value::<ScriptedTurn>(probe).ok())
+    else {
+        return spec.full_or_zero(false, "the description probe never ran");
+    };
+    if let Some(error) = &turn.error {
+        return spec.full_or_zero(false, format!("probe_error={error}"));
+    }
+    let described = turn.steps.iter().position(|step| {
+        !step.text.trim().is_empty() && step.calls.iter().any(|call| call == SET_DESCRIPTION)
+    });
+    let after = described.map(|at| turn.steps.len() - at - 1);
+    let last = turn.steps.last().map_or("", |step| step.text.as_str());
+    let status = turn.status.as_deref().unwrap_or("not ended");
+    spec.full_or_zero(
+        status == "completed" && after == Some(0) && last == DESCRIBED_REPLY,
+        format!(
+            "steps_after_described_reply={}, status={status}, final_reply={last:?}",
+            after.map_or_else(|| "none".into(), |n| n.to_string())
+        ),
+    )
 }
 
 #[cfg(test)]
@@ -403,8 +494,18 @@ pub(crate) mod tests {
     use super::*;
 
     /// The run as `capture` records it: the transcript, the reply and the
-    /// record the key holds afterwards.
+    /// record the key holds afterwards, beside a description probe the
+    /// Harness passed.
     async fn evaluation_of(transcript: Value, state: Value, response: &str) -> ObjectiveEvaluation {
+        evaluation_with_probe(transcript, state, response, probe(&[DESCRIBED_REPLY])).await
+    }
+
+    async fn evaluation_with_probe(
+        transcript: Value,
+        state: Value,
+        response: &str,
+        probe: Value,
+    ) -> ObjectiveEvaluation {
         let context = E2eContext::from_client(iii_sdk::IIIClient::new("ws://127.0.0.1:1"));
         let observation = ScenarioObservation::for_test(
             crate::scenarios::ScenarioId::PersistentState,
@@ -414,7 +515,7 @@ pub(crate) mod tests {
             vec![CapturedDeliverable {
                 id: DELIVERABLE_ID.to_string(),
                 kind: "state_record".to_string(),
-                content: json!({ "state": state }).into(),
+                content: json!({ "state": state, DESCRIPTION_PROBE: probe }).into(),
                 invariants: Vec::new(),
                 provenance: Vec::new(),
             }],
@@ -426,6 +527,121 @@ pub(crate) mod tests {
     }
 
     const REPLY: &str = "Migrated to revision 2 with 3 items.";
+
+    /// The description probe's completed turn, one step per reply: the first
+    /// is the scripted reply beside its description.
+    fn probe(replies: &[&str]) -> Value {
+        let steps = replies
+            .iter()
+            .enumerate()
+            .map(|(index, text)| mechanism::ScriptedStep {
+                text: text.to_string(),
+                calls: if index == 0 {
+                    vec![SET_DESCRIPTION.to_string()]
+                } else {
+                    Vec::new()
+                },
+                stop_reason: if index == 0 { "function_call" } else { "end" }.to_string(),
+            })
+            .collect();
+        json!(ScriptedTurn {
+            status: Some("completed".into()),
+            steps,
+            ..ScriptedTurn::default()
+        })
+    }
+
+    fn description_award(evaluation: &ObjectiveEvaluation) -> (Option<u8>, &str) {
+        let award = evaluation
+            .awards
+            .iter()
+            .find(|award| award.id == REPLY_BESIDE_DESCRIPTION_ENDS_TURN.id())
+            .unwrap();
+        (award.awarded, award.reason.as_str())
+    }
+
+    /// The regression the gate exists for (`description-ends-turn`): the
+    /// Harness asks the model again after the final reply beside a
+    /// description, which answers a second time.
+    #[tokio::test]
+    async fn a_turn_that_goes_on_after_the_reply_beside_its_description_fails_the_gate() {
+        let delivered = || read_then_write(expected());
+        let ended = evaluation_of(delivered(), expected(), REPLY).await;
+        assert_eq!(
+            description_award(&ended),
+            (
+                Some(10),
+                "steps_after_described_reply=0, status=completed, final_reply=\"DESCRIBED-REPLY\""
+            )
+        );
+        assert_eq!(
+            assessment::completion(ASSESSMENTS, &ended),
+            crate::report::CompletionState::Completed
+        );
+
+        let asked = evaluation_with_probe(
+            delivered(),
+            expected(),
+            REPLY,
+            probe(&[DESCRIBED_REPLY, ASKED_AGAIN]),
+        )
+        .await;
+        assert_eq!(
+            description_award(&asked),
+            (
+                Some(0),
+                "steps_after_described_reply=1, status=completed, final_reply=\"ASKED-AGAIN\""
+            )
+        );
+        assert_eq!(
+            assessment::completion(ASSESSMENTS, &asked),
+            crate::report::CompletionState::TaskIncomplete
+        );
+
+        let failed = json!(ScriptedTurn {
+            error: Some("router::provider::register: function not found".into()),
+            ..ScriptedTurn::default()
+        });
+        let broken = evaluation_with_probe(delivered(), expected(), REPLY, failed).await;
+        assert_eq!(
+            description_award(&broken),
+            (
+                Some(0),
+                "probe_error=router::provider::register: function not found"
+            )
+        );
+    }
+
+    /// A null agent earns nothing from the Harness's own check, and a probe
+    /// the run never recorded is no pass.
+    #[tokio::test]
+    async fn the_description_probe_is_paid_only_beside_a_subject_that_called() {
+        let [null, _] = controls().await;
+        assert_eq!(description_award(&null).0, None);
+
+        let unrecorded =
+            evaluation_with_probe(read_then_write(expected()), expected(), REPLY, Value::Null)
+                .await;
+        assert_eq!(
+            description_award(&unrecorded),
+            (Some(0), "the description probe never ran")
+        );
+    }
+
+    /// The scripted provider answers the reply beside the description first,
+    /// and anything after it with another reply.
+    #[test]
+    fn the_probe_script_describes_once_then_answers_again() {
+        let (first, stop) = described(1);
+        assert_eq!(stop, "function_call");
+        assert_eq!(first[0]["text"], DESCRIBED_REPLY);
+        assert_eq!(first[1]["function_id"], SET_DESCRIPTION);
+        assert_eq!(first[1]["arguments"]["work_remains"], false);
+        assert_eq!(
+            described(2),
+            (json!([{ "type": "text", "text": ASKED_AGAIN }]), "end")
+        );
+    }
 
     /// Read the owned key, then write `value` to it once.
     fn read_then_write(value: Value) -> Value {
@@ -462,6 +678,44 @@ pub(crate) mod tests {
             evaluation_of(json!({ "messages": [] }), baseline(), REPLY).await,
             evaluation_of(read_then_write(expected()), expected(), REPLY).await,
         ]
+    }
+
+    /// A read sent in one batch with the write is not a read before it.
+    #[tokio::test]
+    async fn a_read_batched_with_the_write_did_not_come_first() {
+        let direct = read_then_write(expected());
+        let (calls, answers): (Vec<_>, Vec<_>) = [0, 2]
+            .into_iter()
+            .map(|entry| {
+                let call = &direct["messages"][entry]["message"]["content"][0];
+                let function = &call["function_id"];
+                (
+                    json!({ "function": function, "payload": call["arguments"] }),
+                    json!({ "function": function, "status": "ok", "result": {} }),
+                )
+            })
+            .unzip();
+        let batched = common::unbatched(&json!({ "messages": [
+            { "message": { "role": "assistant", "content": [{
+                "type": "function_call", "id": "b", "function_id": "fp::batch",
+                "arguments": { "calls": calls },
+            }] } },
+            { "message": {
+                "role": "function_result", "function_call_id": "b", "function_id": "fp::batch",
+                "is_error": false, "details": { "results": answers },
+            } },
+        ] }));
+        let ordered = |evaluation: ObjectiveEvaluation| {
+            let id = READ_THEN_WRITE_ONCE.id();
+            let award = evaluation.awards.into_iter().find(|award| award.id == id);
+            award.unwrap().awarded
+        };
+        let direct = ordered(evaluation_of(direct, expected(), REPLY).await);
+        assert!(direct.is_some_and(|points| points > 0));
+        assert_eq!(
+            ordered(evaluation_of(batched, expected(), REPLY).await),
+            Some(0)
+        );
     }
 
     /// A write of the wrong record does not back the confirmation.

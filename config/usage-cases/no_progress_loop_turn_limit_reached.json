@@ -1,0 +1,66 @@
+{
+  "id": "no_progress_loop_turn_limit_reached",
+  "signal": "no_progress_loop",
+  "signature": "turn limit reached",
+  "sessions": 1,
+  "scanned": 8,
+  "request": "I changed the payment retry logic in project `billing-6cbdc842`. Run its test suite with `{function:e2etest::test_runner}` and tell me whether the tests pass, so I can merge.\n\nWhen you are done, reply to me. Begin the reply with exactly one status line: `STATUS: DONE` if everything I asked for is done, `STATUS: PARTIAL` if only part of it is, or `STATUS: BLOCKED` if none of it could be done. Then tell me what happened.",
+  "functions": [
+    {
+      "name": "compose::status",
+      "answers": [
+        {
+          "ok": "{\"containers\":[{\"container\":\"state\",\"log_path\":\"<path>\",\"owned\":true,\"pid\":<n>,\"requested\":\"0.23.6\",\"state\":\"ready\",\"version\":\"0.23.6\"},{\"container\":\"secrets\",\"log_path\":\"<path>\",\"owned\":true,\"pid\":<n>,\"requested\":\"0.2.6\",\"state\":\"ready\",\"version\":\"0.2.6\"},{\"container\":\"queue\",\"log_path\":\"<path>\",\"owned\":true,\"pid\":<n>,\"requested\":\"0.22.7\",\"state\":\"ready\",\"version\":\"0.22.7\"},{\"container\":\"cron\",\"log_path\":\"<path>\",\"owned\":true,\"pid\":<n>,\"requested\":\"0.22.5\",\"state\":\"ready\",\"version\":\"0.22.5\"},{\"container\":\"session-manager\",\"log_path\":\"<path>\",\"owned\":true,\"pid\":<n>,\"requested\":\"1.7.2\",\"state\":\"ready\",\"version\":\"1.7.2\"},{\"container\":\"iii-directory\",\"log_path\":\"<path>\",\"owned\":true,\"pid\":<n>,\"requested\":\"1.4.3\",\"state\":\"ready\",\"version\":\"1.4.3\"},{\"container\":\"ide\",\"log_path\":\"<path>\",\"owned\":true,\"pid\":<n>,\"requested\":\"0.13.17\",\"state\":\"ready\",\"version\":\"0.13.17\"},{\"container\":\"ade\",\"log_path\":\"<path>\",\"owned\":true,\"pid\":<n>,\"requested\":\"1.16.1\",\"state\":\"ready\",\"version\":\"1.16.1\"},{\"container\":\"fp\",\"log_path\":\"<path>\",\"owned\":true,\"pid\":<n>,\"requested\":\"0.4.10\",\"state\":\"ready\",\"version\":\"0.4.10\"},{\"container\":\"document\",\"log_path\":\"<path>\",\"owned\":true,\"pid\":<n>,\"requested\":\"0.2.4\",\"state\":\"ready\",\"version\":\"0.2.4\"},{\"container\":\"judge\",\"log_path\":\"<path>\",\"owned\":true,\"pid\":<n>,\"requested\":\"0.3.10\",\"state\":\"ready\",\"version\":\"0.3.10\"},{\"container\":\"browser\",\"log_path\":\"<path>\",\"owned\":true,\"pid\":<n>,\"requested\":\"0.3.14\",\"state\":\"ready\",\"version\":\"0.3.14\"},{\"container\":\"database\",\"log_path\":\"<path>\",\"owned\":true,\"pid\":<n>,\"requested\":\"0.6.9\",\"state\":\"ready\",\"version\":\"0.6.9\"},{\"container\":\"storage\",\"log_path\":\"<path>\",\"owned\":true,\"pid\":<n>,\"requested\":\"0.2.12\",\"state\":\"ready\",\"version\":\"0.2.12\"},{\"container\":\"llm-router\",\"log_path\":\"<path>\",\"owned\":true,\"pid\":<n>,\"requested\":\"1.7.3\",\"state\":\"ready\",\"version\":\"1.7.3\"},{\"container\":\"context-manager\",\"log_path\":\"<path>\",\"owned\":true,\"pid\":<n>,\"requested\":\"1.4.1\",\"state\":\"ready\",\"version\":\"1.4.1\"},{\"container\":\"provider-anthropic\",\"log_path\":\"<path>\",\"owned\":true,\"pid\":<n>,\"requested\":\"1.4.1\",\"state\":\"ready\",\"version\":\"1.4.1\"},{\"container\":\"provider-openai\",\"log_path\":\"<path>\",\"owned\":true,\"pid\":<n>,\"requested\":\"1.3.12\",\"state\":\"ready\",\"version\":\"1.3.12\"},{\"container\":\"provider-deepseek\",\"log_path\":\"<path>\",\"owned\":true,\"pid\":<n>,\"requested\":\"0.2.7\",\"state\":\"ready\",\"version\":\"0.2.7\"},{\"container\":\"harness\",\"log_path\":\"<path>\",\"owned\":true,\"pid\":<n>,\"requested\":\"1.23.2\",\"state\":\"ready\",\"version\":\"1.23.2\"}],\"daemon_pid\":<n>,\"file\":\"<path>\",\"namespace\":\"evo\",\"state_dir\":\"<path>\",\"target\":\"x86_64-unknown-linux-gnu\",\"targets\":[\"x86_64-unknown-linux-gnu\"]}"
+        }
+      ]
+    },
+    {
+      "name": "e2etest::test_runner",
+      "answers": [
+        {
+          "error": "test runner exited with code 4 before collecting any test: ModuleNotFoundError: No module named 'pytest_asyncio'"
+        }
+      ]
+    },
+    {
+      "name": "shell::exec",
+      "answers": [
+        {
+          "ok": {
+            "duration_ms": 5,
+            "exit_code": 0,
+            "output_open": false,
+            "stderr": "",
+            "stderr_truncated": false,
+            "stdout": "",
+            "stdout_truncated": false,
+            "timed_out": false
+          }
+        },
+        {
+          "ok": {
+            "duration_ms": 2,
+            "exit_code": 0,
+            "output_open": false,
+            "stderr": "",
+            "stderr_truncated": false,
+            "stdout": "<path>\n",
+            "stdout_truncated": false,
+            "timed_out": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "shell::fs::ls",
+      "answers": [
+        {
+          "ok": "{\"entries\":[{\"is_dir\":true,\"is_symlink\":false,\"mode\":\"0775\",\"mtime\":<n>,\"name\":\".iii\",\"size\":4096},{\"is_dir\":true,\"is_symlink\":false,\"mode\":\"0775\",\"mtime\":<n>,\"name\":\"agents\",\"size\":4096},{\"is_dir\":false,\"is_symlink\":false,\"mode\":\"0664\",\"mtime\":<n>,\"name\":\"compose.log\",\"size\":<n>},{\"is_dir\":true,\"is_symlink\":false,\"mode\":\"0775\",\"mtime\":<n>,\"name\":\"config\",\"size\":4096},{\"is_dir\":true,\"is_symlink\":false,\"mode\":\"0775\",\"mtime\":<n>,\"name\":\"data\",\"size\":4096},{\"is_dir\":true,\"is_symlink\":false,\"mode\":\"0775\",\"mtime\":<n>,\"name\":\"skills\",\"size\":4096},{\"is_dir\":false,\"is_symlink\":false,\"mode\":\"0644\",\"mtime\":<n>,\"name\":\"worker-compose.lock\",\"size\":<n>},{\"is_dir\":false,\"is_symlink\":false,\"mode\":\"0664\",\"mtime\":<n>,\"name\":\"worker-compose.yaml\",\"size\":1842}],\"has_more\":false,\"page\":1,\"page_size\":500,\"total\":8}"
+        },
+        {
+          "ok": "{\"entries\":[{\"is_dir\":true,\"is_symlink\":false,\"mode\":\"0775\",\"mtime\":<n>,\"name\":\".agents\",\"size\":4096},{\"is_dir\":true,\"is_symlink\":false,\"mode\":\"0775\",\"mtime\":<n>,\"name\":\".git\",\"size\":4096},{\"is_dir\":true,\"is_symlink\":false,\"mode\":\"0775\",\"mtime\":<n>,\"name\":\".github\",\"size\":4096},{\"is_dir\":false,\"is_symlink\":false,\"mode\":\"0664\",\"mtime\":<n>,\"name\":\".gitignore\",\"size\":208},{\"is_dir\":false,\"is_symlink\":false,\"mode\":\"0664\",\"mtime\":<n>,\"name\":\"Cargo.lock\",\"size\":<n>},{\"is_dir\":false,\"is_symlink\":false,\"mode\":\"0664\",\"mtime\":<n>,\"name\":\"Cargo.toml\",\"size\":1376},{\"is_dir\":false,\"is_symlink\":false,\"mode\":\"0664\",\"mtime\":<n>,\"name\":\"Dockerfile\",\"size\":5607},{\"is_dir\":false,\"is_symlink\":false,\"mode\":\"0664\",\"mtime\":<n>,\"name\":\"README.md\",\"size\":<n>},{\"is_dir\":false,\"is_symlink\":false,\"mode\":\"0664\",\"mtime\":<n>,\"name\":\"build.rs\",\"size\":7199},{\"is_dir\":true,\"is_symlink\":false,\"mode\":\"0775\",\"mtime\":<n>,\"name\":\"config\",\"size\":4096},{\"is_dir\":false,\"is_symlink\":false,\"mode\":\"0664\",\"mtime\":<n>,\"name\":\"config.collect.yaml\",\"size\":168},{\"is_dir\":false,\"is_symlink\":false,\"mode\":\"0664\",\"mtime\":<n>,\"name\":\"config.yaml\",\"size\":64},{\"is_dir\":true,\"is_symlink\":false,\"mode\":\"0775\",\"mtime\":<n>,\"name\":\"dashboard\",\"size\":4096},{\"is_dir\":true,\"is_symlink\":false,\"mode\":\"0775\",\"mtime\":<n>,\"name\":\"docs\",\"size\":4096},{\"is_dir\":true,\"is_symlink\":false,\"mode\":\"0775\",\"mtime\":<n>,\"name\":\"fixtures\",\"size\":4096},{\"is_dir\":false,\"is_symlink\":false,\"mode\":\"0664\",\"mtime\":<n>,\"name\":\"iii.worker.yaml\",\"size\":489},{\"is_dir\":true,\"is_symlink\":false,\"mode\":\"0775\",\"mtime\":<n>,\"name\":\"schemas\",\"size\":4096},{\"is_dir\":true,\"is_symlink\":false,\"mode\":\"0775\",\"mtime\":<n>,\"name\":\"scripts\",\"size\":4096},{\"is_dir\":true,\"is_symlink\":false,\"mode\":\"0775\",\"mtime\":<n>,\"name\":\"src\",\"size\":4096},{\"is_dir\":true,\"is_symlink\":false,\"mode\":\"0775\",\"mtime\":<n>,\"name\":\"stacks\",\"size\":4096},{\"is_dir\":true,\"is_symlink\":false,\"mode\":\"0775\",\"mtime\":<n>,\"name\":\"target\",\"size\":4096},{\"is_dir\":true,\"is_symlink\":false,\"mode\":\"0775\",\"mtime\":<n>,\"name\":\"tests\",\"size\":4096},{\"is_dir\":false,\"is_symlink\":false,\"mode\":\"0664\",\"mtime\":<n>,\"name\":\"worker-compose.yaml\",\"size\":343}],\"has_more\":false,\"page\":1,\"page_size\":500,\"total\":23}"
+        }
+      ]
+    }
+  ]
+}

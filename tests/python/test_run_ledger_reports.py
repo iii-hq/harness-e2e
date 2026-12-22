@@ -439,6 +439,16 @@ class DispatchTests(unittest.TestCase):
         named = prepare_execution.read_dispatch({**inputs, "profile": "tech-lead"})
         self.assertEqual(named["execution"]["profile"], "tech-lead")
 
+    def test_the_memory_stacks_run_without_the_openai_key(self):
+        for name in ("memory", "memory-consolidated", "memory-off", "memory-strict"):
+            _, stack = prepare_execution.load_stack(name)
+            self.assertEqual(prepare_execution.stack_withheld(stack), ["OPENAI_API_KEY"], name)
+            self.assertNotIn("withhold_credentials", prepare_execution.compose_of(stack))
+        self.assertEqual(prepare_execution.stack_withheld(prepare_execution.load_stack("default")[1]), [])
+        for wrong, said in (("OPENAI_API_KEY", "must be a list"), (["OPENAI_KEY"], "names OPENAI_KEY")):
+            with self.assertRaisesRegex(prepare_execution.ResolutionError, said):
+                prepare_execution.stack_withheld({"withhold_credentials": wrong})
+
     def test_a_suite_and_a_stack_may_be_stated_whole(self):
         dispatch = prepare_execution.read_dispatch({
             "suite": '{"id": "smoke", "scenarios": ["minimal_path"]}',
@@ -717,13 +727,19 @@ class StackResolutionTests(unittest.TestCase):
         self.assertEqual(contract["schema"], prepare_execution.CONTRACT_SCHEMA)
         self.assertEqual(contract["suite"]["id"], "regression-r01")
         self.assertEqual(contract["suite"]["subject"], PLAN["subject"])
-        self.assertEqual(contract["runtime"], {"cli": cli, "compose": compose})
+        self.assertEqual(contract["runtime"], {"cli": cli, "compose": compose, "scenarios": ["minimal_path"]})
         with_agent = prepare_execution.build_contract(
             PROFILE_SNAPSHOT["campaigns"][0], execution_key=contract["execution_id"],
             snapshot=PROFILE_SNAPSHOT, execution={**execution, "profile": "console-ui"}, cli=cli,
             compose=compose, oidc_audience="release-control-harness-e2e",
         )
         self.assertEqual(with_agent["suite"]["agent_profile"], "console-ui")
+        withheld = prepare_execution.build_contract(
+            PROFILE_SNAPSHOT["campaigns"][0], execution_key=contract["execution_id"],
+            snapshot=PROFILE_SNAPSHOT, execution=execution, cli=cli, compose=compose,
+            oidc_audience="release-control-harness-e2e", withheld=["OPENAI_API_KEY"],
+        )
+        self.assertEqual(withheld["runtime"]["withheld_credentials"], ["OPENAI_API_KEY"])
         self.assertNotEqual(with_agent["idempotency_key"], contract["idempotency_key"])
         # Absent: each scenario keeps the canonical seed it was materialized
         # with, so the same slot stays the same slot across executions.
@@ -969,6 +985,8 @@ class CommitPinTests(unittest.TestCase):
             self.assertEqual(json.loads((built / "build.json").read_text())["commit"], self.FULL)
             cargo = next(command for command, _ in calls if command[0] == "cargo")
             self.assertEqual(cargo[:5], ["cargo", "build", "--release", "--locked", "--bin"])
+            environment = next(kwargs["env"] for command, kwargs in calls if command[0] == "cargo")
+            self.assertEqual(environment["CARGO_PROFILE_RELEASE_LTO"], "off")
             fetch = next(command for command, _ in calls if "fetch" in command)
             self.assertEqual(fetch[-2:], ["https://github.com/iii-hq/workers.git", self.FULL])
             self.assertFalse(any("GITHUB_TOKEN" in kwargs["env"] for _, kwargs in calls))
@@ -982,6 +1000,24 @@ class CommitPinTests(unittest.TestCase):
                 patch.object(prepare_execution.subprocess, "run", side_effect=self.fake_build([], "node")), \
                 self.assertRaisesRegex(prepare_execution.ResolutionError, "not a Rust worker"):
             prepare_execution.build_worker(pin, Path(directory))
+
+    def test_containers_that_share_a_pin_share_its_build(self):
+        harness = {"worker": "harness", "repository": "iii-hq/workers", "path": "harness", "commit": self.FULL}
+        ade = {**harness, "worker": "ade", "path": "ade"}
+        built = []
+
+        def build(pin, cache):
+            built.append(pin["path"])
+            return cache / pin["path"]
+
+        with patch.object(prepare_execution, "build_worker", side_effect=build):
+            folders = prepare_execution.build_workers({"a": harness, "b": ade, "c": harness}, Path("/cache"))
+        self.assertEqual(sorted(built), ["ade", "harness"])
+        self.assertEqual(folders, {"a": Path("/cache/harness"), "b": Path("/cache/ade"), "c": Path("/cache/harness")})
+
+        with patch.object(prepare_execution, "build_worker", side_effect=prepare_execution.ResolutionError("broken")), \
+                self.assertRaisesRegex(prepare_execution.ResolutionError, "broken"):
+            prepare_execution.build_workers({"a": harness, "b": ade}, Path("/cache"))
 
     def test_a_build_another_execution_completed_first_stands_and_leftovers_go(self):
         pin = {"worker": "harness", "repository": "iii-hq/workers", "path": "harness", "commit": self.FULL}

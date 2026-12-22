@@ -23,7 +23,7 @@ on:
         required: false
         type: string
       profile:
-        description: Directory agent profile the subject runs as (optional)
+        description: Directory agent profile the subject runs as (optional; without it, the stack's agent_profile, else the profile the tests fix, else default)
         required: false
         type: string
       execution_id:

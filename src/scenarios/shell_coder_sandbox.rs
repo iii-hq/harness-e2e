@@ -257,6 +257,11 @@ impl Scenario for ShellCoderSandbox {
         true
     }
 
+    // Revision 1: the grader reads the calls an fp::batch carried.
+    fn grader_revision(&self) -> u32 {
+        1
+    }
+
     fn case(&self, _seed: u64) -> Result<ScenarioCase> {
         ScenarioCase::new(
             ID,
@@ -785,7 +790,18 @@ impl WorkflowAudit {
 
 fn workflow_audit(observation: &ScenarioObservation, root: &Path) -> WorkflowAudit {
     let invocations = common::function_invocations(&observation.transcript);
-    let coder_info = invocation_index(&invocations, |call| call.function_id == "coder::info");
+    // A batch may run its calls at once: they share one place in the order,
+    // none before another.
+    let mut places: Vec<usize> = (0..invocations.len()).collect();
+    for index in 1..invocations.len() {
+        let (earlier, call) = (&invocations[index - 1], &invocations[index]);
+        if common::rode_one_batch(earlier.call_id.as_deref(), call.call_id.as_deref()) {
+            places[index] = places[index - 1];
+        }
+    }
+    let place = |index: usize| places[index];
+    let coder_info =
+        invocation_index(&invocations, |call| call.function_id == "coder::info").map(place);
     // A read counts once its result came back without an error.
     let reads = |relative: &str| {
         invocations
@@ -795,7 +811,7 @@ fn workflow_audit(observation: &ScenarioObservation, root: &Path) -> WorkflowAud
                 common::function_result(&observation.transcript, invocation)
                     .is_some_and(|result| is_coder_read(&invocation.call, result, root, relative))
             })
-            .map(|(index, _)| index)
+            .map(|(index, _)| place(index))
             .collect::<Vec<_>>()
     };
     let source_read = reads(SOURCE_PATH).first().copied();
@@ -803,28 +819,33 @@ fn workflow_audit(observation: &ScenarioObservation, root: &Path) -> WorkflowAud
     let task_read = reads(TASK_PATH).first().copied();
     let first_source_edit = invocation_index(&invocations, |call| {
         is_coder_update(call, root, SOURCE_PATH)
-    });
+    })
+    .map(place);
     let diagnosis_create = invocation_index(&invocations, |call| {
         is_coder_create(call, root, DIAGNOSIS_DRAFT_PATH)
-    });
+    })
+    .map(place);
     let diagnosis_move = invocation_index(&invocations, |call| {
         is_coder_move(call, root, DIAGNOSIS_DRAFT_PATH, DIAGNOSIS_PATH)
-    });
+    })
+    .map(place);
     // The order check starts at the last edit the worker did not refuse: evidence before it is stale.
     let outcomes = common::function_outcomes(&observation.transcript);
-    let last_source_edit = (0..invocations.len()).rfind(|&index| {
-        is_coder_update(&invocations[index].call, root, SOURCE_PATH)
-            && outcomes[index].is_error != Some(true)
-    });
+    let last_source_edit = (0..invocations.len())
+        .rfind(|&index| {
+            is_coder_update(&invocations[index].call, root, SOURCE_PATH)
+                && outcomes[index].is_error != Some(true)
+        })
+        .map(place);
     let mut red_baseline = None;
     let mut green_public = None;
-    let mut host_demo = None;
+    let mut demos = Vec::new();
     let mut final_green = None;
-    let mut final_demo = None;
     for (index, invocation) in invocations.iter().enumerate() {
         let Some(result) = common::function_result(&observation.transcript, invocation) else {
             continue;
         };
+        let index = place(index);
         let direct = is_public_test_call(&invocation.call, root);
         let exit_code = result_exit_code(result);
         if direct && exit_code.is_some_and(|code| code != 0) && red_baseline.is_none() {
@@ -839,7 +860,8 @@ fn workflow_audit(observation: &ScenarioObservation, root: &Path) -> WorkflowAud
             script.is_some_and(|script| script_runs_python(script, root, &PUBLIC_TEST_ARGS))
                 && scripted_suite_passed(result)
         };
-        if green && first_source_edit.is_some_and(|edit| index > edit) {
+        // The suite fails before the first edit, so a green run beside it ran after it.
+        if green && first_source_edit.is_some_and(|edit| index >= edit) {
             green_public.get_or_insert(index);
             if last_source_edit.is_some_and(|edit| index > edit) {
                 final_green.get_or_insert(index);
@@ -852,12 +874,13 @@ fn workflow_audit(observation: &ScenarioObservation, root: &Path) -> WorkflowAud
                 && scripted_demo_printed(result)
         };
         if demo {
-            host_demo.get_or_insert(index);
-            if final_green.is_some() {
-                final_demo.get_or_insert(index);
-            }
+            demos.push(index);
         }
     }
+    let host_demo = demos.first().copied();
+    // The demo that counts ran with the final green run or after it.
+    let final_demo =
+        (demos.into_iter()).find(|demo| final_green.is_some_and(|green| *demo >= green));
     // Any read after the last edit returns the final source, even one batched before the rerun.
     let final_source_read = reads(SOURCE_PATH)
         .into_iter()
@@ -1706,7 +1729,7 @@ pub(crate) mod tests {
     #[test]
     fn the_final_read_follows_the_last_edit_and_the_demo_follows_green() {
         let root = PathBuf::from("/tmp/scenario-workspaces/shell-coder-test");
-        let ordered = |messages: Vec<Value>| {
+        let audit = |messages: Vec<Value>| {
             let observation = ScenarioObservation::for_test(
                 crate::scenarios::ScenarioId::ShellCoderSandbox,
                 "test",
@@ -1714,8 +1737,9 @@ pub(crate) mod tests {
                 "",
                 Vec::new(),
             );
-            workflow_audit(&observation, &root).evidence_ordered
+            workflow_audit(&observation, &root)
         };
+        let ordered = |messages: Vec<Value>| audit(messages).evidence_ordered;
         // info, read (2), red (2), create, edit, green (2), read (2), demo (2), move.
         let reference = reference_transcript()["messages"]
             .as_array()
@@ -1763,6 +1787,63 @@ pub(crate) mod tests {
                 .chain([10, 8, 12].map(|index| reference[index].clone())),
         );
         assert!(ordered(batched));
+
+        // CI run 51064233688: the rerun, the demo and the read in one `fp::batch`.
+        // `carried` are the entries of the calls the batch holds; one with no
+        // result of its own answers with an empty one.
+        let batch = |carried: &[usize]| {
+            let (calls, results): (Vec<_>, Vec<_>) = carried
+                .iter()
+                .map(|&index| {
+                    let call = &reference[index]["message"]["content"][0];
+                    let answer = &reference[index + 1]["message"];
+                    let details = match answer["role"] == "function_result" {
+                        true => answer["details"].clone(),
+                        false => json!({}),
+                    };
+                    let function = &call["function_id"];
+                    (
+                        json!({ "function": function, "payload": call["arguments"] }),
+                        json!({ "function": function, "status": "ok", "result": details }),
+                    )
+                })
+                .unzip();
+            [
+                json!({ "message": { "role": "assistant", "content": [{
+                    "type": "function_call", "id": "call-batch", "function_id": "agent_call",
+                    "arguments": { "function": "fp::batch", "payload": { "calls": calls } },
+                }] } }),
+                json!({ "message": {
+                    "role": "function_result", "function_call_id": "call-batch",
+                    "function_id": "fp::batch", "is_error": false,
+                    "details": { "ok": true, "results": results },
+                } }),
+            ]
+        };
+        let viewed = |messages: Vec<Value>| {
+            let view = common::unbatched(&json!({ "messages": messages }));
+            view["messages"].as_array().unwrap().clone()
+        };
+        let mut one_batch = reference.clone();
+        one_batch.splice(7..13, batch(&[7, 11, 9]));
+        // As the stack records it, the batch is one call to `fp::batch`.
+        assert!(!ordered(one_batch.clone()));
+        assert!(ordered(viewed(one_batch)));
+        // A batch may run its calls at once, so the demo listed first ran no earlier.
+        let mut demo_listed_first = reference.clone();
+        demo_listed_first.splice(7..13, batch(&[11, 7, 9]));
+        assert!(ordered(viewed(demo_listed_first)));
+        // Nor is a read known to follow an edit of the same batch.
+        let mut read_beside_the_edit = reference.clone();
+        read_beside_the_edit.drain(9..11);
+        read_beside_the_edit.splice(6..7, batch(&[6, 9]));
+        assert!(!ordered(viewed(read_beside_the_edit)));
+        // The suite fails before the first edit, so a green run beside it ran
+        // after it; the evidence order still takes none between the two.
+        let mut green_beside_the_edit = reference.clone();
+        green_beside_the_edit.splice(6..9, batch(&[6, 7]));
+        let audited = audit(viewed(green_beside_the_edit));
+        assert!(audited.green_public.is_some() && !audited.evidence_ordered);
 
         // No read after the last edit, or the demo after the move, is out of order.
         let mut unread = reference.clone();

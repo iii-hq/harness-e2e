@@ -44,7 +44,7 @@ DATABASE_PRIMARY_URL = "sqlite:./data/iii.db"
 #: The stack an execution runs on when it names none.
 DEFAULT_STACK = Path(__file__).resolve().parents[1] / "stacks" / "default.yaml"
 #: Stack keys the executor reads; the rest of a stack is the Compose project.
-EXECUTOR_KEYS = ("iii", "template", "kits", "agent_profile")
+EXECUTOR_KEYS = ("iii", "template", "kits", "agent_profile", "withhold_credentials")
 #: The key each provider reads, and the other credentials workers read.
 CREDENTIAL_CATALOG = Path(__file__).resolve().parents[1] / "config" / "provider-credentials.json"
 #: A credential is an environment variable.
@@ -124,6 +124,18 @@ def worker_name(source: str) -> str:
     return str(source).removeprefix("package://").rsplit("/", 1)[-1]
 
 
+# Workers the executor adds for the tests that need them, and for no other:
+# Canvas where a visual worker is built, and the Console (`ade`) where a test
+# drives a page injected into it. The Harness is headless and brings neither.
+# shortcut: added at `latest`, so a stack that pins a Harness whose graph
+# resolves `ade` to another version is refused by Compose; declare `ade` in
+# that stack at the version its Harness brings.
+TEST_WORKERS = {
+    "canvas": {"form_flow_build", "state_machine_canvas_build"},
+    "ade": {"chess_engine_build", "form_flow_build", "state_machine_canvas_build", "onboarding_tour"},
+}
+
+
 def declared_base() -> dict[str, Any]:
     """The Compose project of the default stack."""
     stack = load_yaml(DEFAULT_STACK.read_text())
@@ -181,6 +193,16 @@ def catalog_credentials(environ: Any) -> dict[str, str]:
     which holds a run for approval and hands the step every other secret."""
     _, known = credential_catalog()
     return {name: environ[name] for name in sorted(known) if usable_credential(name, environ.get(name))}
+
+
+def withheld_credentials(contract: dict[str, Any]) -> set[str]:
+    """The credentials the stack asks to run without (`withhold_credentials`),
+    whatever the group received: a worker that finds a key may use it."""
+    names = contract["runtime"].get("withheld_credentials", [])
+    if (not isinstance(names, list) or not all(isinstance(name, str) and CREDENTIAL_NAME.fullmatch(name) for name in names)
+            or len(names) != len(set(names))):
+        raise ValueError("runtime.withheld_credentials must be a unique array of credential names")
+    return set(names)
 
 
 def write_private(path: Path, values: dict[str, str]) -> None:
@@ -513,6 +535,13 @@ def validate_suite(suite: Any) -> dict[str, Any]:
             raise ValueError(f"{label}.scenarios must be a non-empty unique array")
         for scenario in scenarios:
             require_text(scenario, f"{label}.scenarios[]")
+    # Generated tests, run as spec_1..spec_4: the runner validates each one.
+    specs = suite.get("specs")
+    if specs is not None and (
+        not isinstance(specs, list) or not 1 <= len(specs) <= 4
+        or not all(isinstance(spec, dict) for spec in specs)
+    ):
+        raise ValueError("suite.specs must be an array of one to four objects")
     return suite
 
 
@@ -587,6 +616,8 @@ def validate_contract(contract: dict[str, Any]) -> dict[str, Any]:
                 require_keys(item, {"path", "sha256"}, f"runtime.kits.assets[{index}]")
                 require_text(item["path"], f"runtime.kits.assets[{index}].path")
                 require_digest(item["sha256"], f"runtime.kits.assets[{index}].sha256")
+
+    withheld_credentials(contract)
 
     security = require_keys(contract.get("security"), {"oidc_audience"}, "security")
     audience = require_text(security.get("oidc_audience"), "security.oidc_audience")
@@ -712,6 +743,8 @@ def materialize_request(
     }
     if suite.get("agent_profile") is not None:
         request["agent"] = suite["agent_profile"]
+    if suite.get("specs"):
+        request["specs"] = suite["specs"]
     # The runner keys admission on the fully materialized request, including the
     # cases and their fingerprints — those only exist after scenarios-list, so
     # the dispatch key cannot be reused. Deterministic for transport retries.
@@ -736,6 +769,8 @@ def observation_idempotency_key(request: dict[str, Any]) -> str:
     }
     if request.get("agent") is not None:
         intent["agent"] = request["agent"]
+    if request.get("specs"):
+        intent["specs"] = request["specs"]
     return f"rc:e2e:{canonical_sha256(intent).removeprefix('sha256:')}"
 
 
@@ -950,8 +985,12 @@ def project_scaffold(
     assembled = (runtime.get("compose") or {}).get("containers") or {}
     package_of = package_identity(contract)
 
+    def current(package: str | None) -> str | None:
+        """A package by its own name: a template may use an old one (`console` for `ade`)."""
+        return (template_packages or {}).get(package, package)
+
     def declares(package: str) -> bool:
-        return any(package_of(item) == package for item in containers.values())
+        return any(current(package_of(item)) == current(package) for item in containers.values())
 
     if template is not None:
         # A stack with a template is the template plus what the stack adds: a
@@ -968,17 +1007,16 @@ def project_scaffold(
         added = []
         for name, container in assembled.items():
             package = package_of(container)
-            if package not in roots or package == RUNNER:
+            if package not in roots or package == RUNNER or package in runtime.get("test_workers", ()):
                 continue
-            declared = (template_packages or {}).get(package, package)
-            if declares(declared):
+            if declares(package):
                 # The template's worker runs under what the stack states for
                 # it, key by key over the template's own settings. A worker
                 # built from a commit carries its build's defaults instead,
                 # which go under the template's below.
                 if str(container.get("worker", "")).startswith("package://"):
                     for item in containers.values():
-                        if package_of(item) == declared:
+                        if current(package_of(item)) == current(package):
                             for key in ("config_override", "environment"):
                                 if container.get(key):
                                     item[key] = merged(item.get(key) or {}, container[key])
@@ -997,24 +1035,27 @@ def project_scaffold(
 
     if not declares(RUNNER):
         containers.setdefault(RUNNER, {"worker": f"package://{RUNNER}", "version": DEFAULT_SELECTOR})
-    group_scenarios = scenarios
+    group_scenarios = scenarios | set(runtime.get("scenarios", ()))
     if group_id is not None:
         group = next((group for group in contract["suite"]["groups"] if group["id"] == group_id), None)
         if group is None:
             raise ValueError(f"unknown campaign group: {group_id}")
         group_scenarios = set(group["scenarios"])
-    # Canvas only where a visual worker is built. The stack assembled for the
-    # whole suite carries it when any group needs it; a group that does not
-    # leaves it out again, with what only Canvas brought in.
-    if {"form_flow_build", "state_machine_canvas_build"} & group_scenarios:
-        if not declares("canvas"):
-            if "canvas" in containers:
-                raise ValueError("container canvas is already used by another worker")
-            containers["canvas"] = {"worker": "package://canvas", "version": DEFAULT_SELECTOR}
-    elif template is None and runtime.get("lock"):
+    # A worker only some tests need joins only where one of them runs. The
+    # stack assembled for the whole suite carries it when any group needs it; a
+    # group that does not leaves it out again, with what only it brought in.
+    needed = {package for package, tests in TEST_WORKERS.items() if tests & group_scenarios}
+    for package in sorted(needed):
+        if not declares(package):
+            if package in containers:
+                raise ValueError(f"container {package} is already used by another worker")
+            containers[package] = {"worker": f"package://{package}", "version": DEFAULT_SELECTOR}
+    if template is None and runtime.get("lock"):
         graphs = runtime["lock"].get("graphs") or {}
-        others = {node for root, nodes in graphs.items() if root != "canvas" for node in nodes}
-        for name in {"canvas", *graphs.get("canvas", [])} - others:
+        # Only what preparation added: one the stack declares stays.
+        unneeded = set(runtime.get("test_workers", TEST_WORKERS)) - needed
+        others = {node for root, nodes in graphs.items() if root not in unneeded for node in nodes}
+        for name in {node for package in unneeded for node in (package, *graphs.get(package, []))} - others:
             containers.pop(name, None)
     provider = contract["suite"]["subject"]["provider"]
     if not re.fullmatch(r"[a-z][a-z0-9-]*", provider):
@@ -1798,7 +1839,7 @@ def main() -> int:
     package.add_argument("--credentials", type=Path,
                          help="an env file of the credentials the phase received, redacted out of the tree")
     stack_env = commands.add_parser(
-        "credentials-env", help="the vault's staging file: every credential the group received")
+        "credentials-env", help="the vault's staging file: every credential the group received and the stack does not withhold")
     stack_env.add_argument("--contract", type=Path, required=True)
     stack_env.add_argument("--output", type=Path, required=True)
     scope = commands.add_parser("scope-credentials",
@@ -2041,13 +2082,15 @@ def main() -> int:
                 args.evidence.write_text(json.dumps(evidence, indent=2, sort_keys=True) + "\n")
                 print(assignment)
         elif args.command == "credentials-env":
-            values = launcher_credentials(os.environ)
+            withheld = withheld_credentials(contract)
+            values = {name: value for name, value in launcher_credentials(os.environ).items() if name not in withheld}
             write_private(args.output, values)
             # Said out loud; the group still runs.
             provider = contract["suite"]["subject"]["provider"]
             key = credential_catalog()[0].get(provider)
             if key and key not in values:
-                print(f"[WARN] {key} is not set; provider-{provider} starts without a credential", file=sys.stderr)
+                why = "is withheld by the stack" if key in withheld else "is not set"
+                print(f"[WARN] {key} {why}; provider-{provider} starts without a credential", file=sys.stderr)
         elif args.command == "compose-evidence":
             manifest = compose_evidence(
                 contract,

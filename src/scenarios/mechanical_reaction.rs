@@ -65,6 +65,11 @@ impl Scenario for MechanicalReaction {
         Some("A trigger can call a function on its own: a state write runs the bound call with the event as its input, no model turn in between, and the call's write wakes only the session that armed it. If it fails, automations that should react to data without spending tokens stop firing, or wake sessions that never asked.")
     }
 
+    // Revision 1: the grader reads the calls an fp::batch carried, and counts the ones that failed inside it.
+    fn grader_revision(&self) -> u32 {
+        1
+    }
+
     fn case(&self, seed: u64) -> anyhow::Result<ScenarioCase> {
         ScenarioCase::new(
             ID,

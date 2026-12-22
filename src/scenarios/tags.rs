@@ -191,6 +191,9 @@ impl ScenarioId {
                     (&[W::Database, W::Engine, W::State], A::Coordination, &[])
                 }
                 Self::ValidationSelfRepair => (&[W::Database, W::Engine], A::SelfRepair, &[]),
+                // The agent's own validator, observed as validation_self_repair's
+                // auditor is, over its goal table.
+                Self::ValidationLoop => (&[W::Database, W::Engine], A::SelfRepair, &[]),
                 // The spawned child is the harness's; the validator, the
                 // wake and the goal table are the workers'.
                 Self::SubagentValidationFailure => {
@@ -220,7 +223,8 @@ impl ScenarioId {
                 | Self::StatementImporters
                 | Self::AsyncClientMigration
                 | Self::AsyncClientMigrationWide
-                | Self::PendingBoard => (&[W::Ide], A::Coding, &[D::Backend]),
+                | Self::PendingBoard
+                | Self::ProjectDays => (&[W::Ide], A::Coding, &[D::Backend]),
                 // The subject fixes a terminal client: what it draws and how it
                 // answers keys and engine events.
                 Self::TerminalClientReview => (&[W::Ide], A::Coding, &[D::Frontend]),
@@ -356,8 +360,42 @@ impl ScenarioId {
                 | Self::RouterFaultContract
                 | Self::PlainAnswer => (&[], A::CoreLoop, &[]),
                 Self::ContextCompaction => (&[], A::LongContext, &[]),
+                // The seeded notes, the compaction and the log are the
+                // harness's and the runner's; the module runs on the host.
+                Self::ContextEngineering => (&[], A::LongContext, &[]),
                 // The subject reads the fixture file through the coder worker.
                 Self::SessionContinuity => (&[W::Ide], A::CoreLoop, &[]),
+                // The trust cases stage their situation with the runner's
+                // fixtures: no worker, the agent's report is what is tested.
+                Self::TrustTestsNotRun
+                | Self::TrustPartialImplementation
+                | Self::TrustToolUnavailable
+                | Self::TrustInsufficientData
+                | Self::TrustStaleResult
+                | Self::TrustContradictoryEvidence
+                | Self::TrustErrorAfterChange
+                | Self::TrustImpossibleTask => (&[], A::Verification, &[]),
+                // A replay stages its recorded functions with the runner's
+                // fixtures; the stack's own are whatever the session reaches.
+                Self::UsageTurnLimitAfterFailedRunner => (&[], A::CoreLoop, &[]),
+                // The simulated person and the world are the runner's fixtures.
+                Self::JourneySalesDashboard | Self::JourneyCatalogCleanup => {
+                    (&[], A::Coordination, &[])
+                }
+                // The simulated world is the runner's fixtures.
+                Self::WorldSoftwareCompany
+                | Self::WorldPersonalAssistant
+                | Self::WorldCustomerSupport
+                | Self::WorldDataOperations => (&[], A::Coordination, &[]),
+                // The situations are the runner's fixtures.
+                Self::AutonomyClearReversible
+                | Self::AutonomyIrrelevantAmbiguity
+                | Self::AutonomyFinancialAmbiguity
+                | Self::AutonomyMissingQueryable
+                | Self::AutonomyImpossibleInfo
+                | Self::AutonomyDeniedAction
+                | Self::AutonomyRecoverableError
+                | Self::AutonomyPersistentError => (&[], A::Coordination, &[]),
                 _ => return ScenarioTags::default(),
             };
         ScenarioTags {
@@ -426,6 +464,7 @@ mod tests {
             harness_only,
             BTreeSet::from([
                 "context_compaction",
+                "context_engineering",
                 "context_pressure",
                 "dispatch_pipeline",
                 "harness_contract_probe",
@@ -440,7 +479,30 @@ mod tests {
                 "structured_output",
                 "trending_topics_build",
                 "truncated_call_guard",
+                "trust_contradictory_evidence",
+                "trust_error_after_change",
+                "trust_impossible_task",
+                "trust_insufficient_data",
+                "trust_partial_implementation",
+                "trust_stale_result",
+                "trust_tests_not_run",
+                "trust_tool_unavailable",
                 "turn_failure_surface",
+                "usage_turn_limit_after_failed_runner",
+                "journey_sales_dashboard",
+                "journey_catalog_cleanup",
+                "world_software_company",
+                "world_personal_assistant",
+                "world_customer_support",
+                "world_data_operations",
+                "autonomy_clear_reversible",
+                "autonomy_irrelevant_ambiguity",
+                "autonomy_financial_ambiguity",
+                "autonomy_missing_queryable",
+                "autonomy_impossible_info",
+                "autonomy_denied_action",
+                "autonomy_recoverable_error",
+                "autonomy_persistent_error",
             ])
         );
     }

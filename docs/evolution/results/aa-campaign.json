@@ -1,0 +1,1796 @@
+{
+  "kind": "aa_campaign",
+  "generated_at": "2026-12-18T21:42:00Z",
+  "subject": "deepseek/deepseek-flash · harness 1.23.2",
+  "campaign": {
+    "executions": 146,
+    "comparisons": 73,
+    "tests": 19,
+    "runs_per_test": 3,
+    "parallel": 10,
+    "runs": 8322,
+    "excluded_runs": {
+      "resource_limit": 1
+    },
+    "cost_usd": 84.49,
+    "from": "2026-12-18T13:17:27Z",
+    "to": "2026-12-18T21:32:47Z",
+    "runner": "harness-e2e bc7fa012",
+    "pairing": "executions in completion order, two by two",
+    "dir": "~/tmp/analises/r3/aa"
+  },
+  "calibration": {
+    "target": 0.05,
+    "independent": {
+      "comparisons": 73,
+      "no_difference": 15,
+      "inconclusive": 56,
+      "false_improvements": 1,
+      "false_regressions": 1,
+      "trade_offs": 0,
+      "false_alarm_rate": {
+        "k": 2,
+        "n": 73,
+        "rate": 0.0273972602739726,
+        "low": 0.007545758611686396,
+        "high": 0.09450148249300705
+      },
+      "release_false_holds": {
+        "k": 0,
+        "n": 73,
+        "rate": 0.0,
+        "low": 0.0,
+        "high": 0.04999200870496552
+      },
+      "release_p0_holds": 73,
+      "meets_target": null,
+      "from": "2026-12-18T13:49:50.495Z",
+      "to": "2026-12-18T21:32:46.792Z"
+    },
+    "split": {
+      "comparisons": 0,
+      "no_difference": 0,
+      "inconclusive": 0,
+      "false_improvements": 0,
+      "false_regressions": 0,
+      "trade_offs": 0,
+      "false_alarm_rate": {
+        "k": 0,
+        "n": 0
+      },
+      "release_false_holds": {
+        "k": 0,
+        "n": 0
+      },
+      "release_p0_holds": 0,
+      "meets_target": null,
+      "from": null,
+      "to": null
+    },
+    "comparisons": [
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "8e89cad9075a4ad4960ba005c8b6ffb8",
+        "b": "88a5803200c74786994f9209ef0d4fa4",
+        "at": "2026-12-18T13:49:50.495Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": -0.0350877192982496,
+        "cost_change": 0.03522643779965651,
+        "alarm": null,
+        "reasons": [
+          "Quality -0.0 points: within the 5-point margin (p = 0.001).",
+          "Cost +3.5%: neither cheaper (p = 0.871), more expensive (p = 0.129) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 1 violation(s) in 3 runs (previous: 1)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "4b1c371b54064acb951d07355f8ddbaf",
+        "b": "5ff4102f5ad449bebc5605ff8103ee08",
+        "at": "2026-12-18T13:51:24.099Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": 0.7017543859649082,
+        "cost_change": 0.052685454937611675,
+        "alarm": null,
+        "reasons": [
+          "Quality +0.7 points: within the 5-point margin (p < 0.001).",
+          "Cost +5.3%: neither cheaper (p = 0.939), more expensive (p = 0.061) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 2 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "88e1350b3e66440ca7d07caaf51b62aa",
+        "b": "9f34160eac194653b1b749fec280090f",
+        "at": "2026-12-18T13:52:03.548Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": 0.0,
+        "cost_change": -0.03536305064574685,
+        "alarm": null,
+        "reasons": [
+          "Quality +0.0 points: within the 5-point margin (p < 0.001).",
+          "Cost -3.5%: neither cheaper (p = 0.423), more expensive (p = 0.577) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 1 violation(s) in 3 runs (previous: 1)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "7722f8423871496482d92f18200d2ddf",
+        "b": "2bcd2423a77b4d56bb44f41692b1831d",
+        "at": "2026-12-18T13:53:41.116Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": 0.8771929824561443,
+        "cost_change": 0.08517026337344236,
+        "alarm": null,
+        "reasons": [
+          "Quality +0.9 points: within the 5-point margin (p < 0.001).",
+          "Cost +8.5%: neither cheaper (p = 0.886), more expensive (p = 0.114) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 2 violation(s) in 3 runs (previous: 1)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "0efff3819ccf4e6c986c9ed53b8b87e1",
+        "b": "995b39e945984cedacbcab8273c93a2c",
+        "at": "2026-12-18T13:54:12.483Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": 1.6666666666666827,
+        "cost_change": -0.021982215723887588,
+        "alarm": null,
+        "reasons": [
+          "Quality +1.7 points: within the 5-point margin (p < 0.001).",
+          "Cost -2.2%: neither cheaper (p = 0.268), more expensive (p = 0.732) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 1 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "b2a8da5ff9a94e349b4047e8665b1980",
+        "b": "677f4f1f0bb74111ab3cd05fd98811bb",
+        "at": "2026-12-18T14:19:21.758Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": -0.2631578947368421,
+        "cost_change": -0.004253063351534747,
+        "alarm": null,
+        "reasons": [
+          "Quality -0.3 points: within the 5-point margin (p < 0.001).",
+          "Cost -0.4%: neither cheaper (p = 0.454), more expensive (p = 0.546) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 2 violation(s) in 3 runs (previous: 2)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "2100e4e2550041f3a479d37a658bb45f",
+        "b": "88ec1e4ca08a4d9bbcf92c5847e02eba",
+        "at": "2026-12-18T14:21:18.483Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": -2.245614035087723,
+        "cost_change": 0.04918270577928885,
+        "alarm": null,
+        "reasons": [
+          "Quality -2.2 points: neither within the 5-point margin (p = 0.041) nor below it (p = 0.960).",
+          "Cost +4.9%: neither cheaper (p = 0.657), more expensive (p = 0.344) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 1 violation(s) in 3 runs (previous: 1)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "b781f9db9f2b48918c5f5bc5ea19ce98",
+        "b": "7e9d62a96fc944f7beaf8274e988c605",
+        "at": "2026-12-18T14:22:13.550Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "no_difference",
+        "qualifier": null,
+        "quality_delta": -1.8421052631579067,
+        "cost_change": -0.03127770774981453,
+        "alarm": null,
+        "reasons": [
+          "Quality -1.8 points: within the 5-point margin (p = 0.001).",
+          "Cost -3.1%: below the +5% bound (p < 0.001), but neither within −5% (p = 0.217) nor cheaper (p = 0.094)."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 2 violation(s) in 3 runs (previous: 0)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "3069cf79d2bd4353a07b9249ab72c914",
+        "b": "93e80c0cf0a54d308a0dd5e6db075830",
+        "at": "2026-12-18T14:24:27.188Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": -3.087719298245606,
+        "cost_change": -0.008601929974355493,
+        "alarm": null,
+        "reasons": [
+          "Quality -3.1 points: neither within the 5-point margin (p = 0.133) nor below it (p = 0.868).",
+          "Cost -0.9%: neither cheaper (p = 0.403), more expensive (p = 0.597) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 2 violation(s) in 3 runs (previous: 1)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "eb62e78a32704065a2b1ea09399c1bb3",
+        "b": "6d9edbd2c759465fadf085386b514813",
+        "at": "2026-12-18T14:26:55.765Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "no_difference",
+        "qualifier": null,
+        "quality_delta": -1.5789473684210527,
+        "cost_change": -0.07530579263227521,
+        "alarm": null,
+        "reasons": [
+          "Quality -1.6 points: within the 5-point margin (p = 0.003).",
+          "Cost -7.5%: below the +5% bound (p = 0.019), but neither within −5% (p = 0.619) nor cheaper (p = 0.130)."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 2)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "186bb2666e704586ae81f52e9ea2a183",
+        "b": "bf6f47f1c4534e2ea4641fed7e49650c",
+        "at": "2026-12-18T14:50:05.908Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "no_difference",
+        "qualifier": null,
+        "quality_delta": 0.0,
+        "cost_change": -0.018724352534573385,
+        "alarm": null,
+        "reasons": [
+          "Quality +0.0 points: within the 5-point margin (p < 0.001).",
+          "Cost -1.9%: below the +5% bound (p = 0.005), but neither within −5% (p = 0.147) nor cheaper (p = 0.240)."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "26578a4f79044a0399ab727c2be9c097",
+        "b": "34150e7758184a46a3701ac0ea1a0909",
+        "at": "2026-12-18T14:52:18.196Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": 0.08771929824561803,
+        "cost_change": 0.07995628877889183,
+        "alarm": null,
+        "reasons": [
+          "Quality +0.1 points: within the 5-point margin (p < 0.001).",
+          "Cost +8.0%: neither cheaper (p = 0.886), more expensive (p = 0.114) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 2 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "3f4d0b05cb1c42858c22abb34c54160e",
+        "b": "65bbcd91a03244de97c4c1d3f79544d6",
+        "at": "2026-12-18T14:55:22.885Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": -1.1403508771929745,
+        "cost_change": -0.025644494052501354,
+        "alarm": null,
+        "reasons": [
+          "Quality -1.1 points: within the 5-point margin (p < 0.001).",
+          "Cost -2.6%: neither cheaper (p = 0.294), more expensive (p = 0.707) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "571cd523f6514b0792d078487ac7b339",
+        "b": "3fea4cada2c14d8980760635143264f0",
+        "at": "2026-12-18T14:57:08.805Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": 0.43859649122807814,
+        "cost_change": 0.003726249360282985,
+        "alarm": null,
+        "reasons": [
+          "Quality +0.4 points: within the 5-point margin (p < 0.001).",
+          "Cost +0.4%: neither cheaper (p = 0.546), more expensive (p = 0.454) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "088809281ce04e178c16dd18262aa1e5",
+        "b": "5803561358f9476597d328d9fd35ab05",
+        "at": "2026-12-18T14:58:14.205Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": -0.4385964912280662,
+        "cost_change": 0.07573772647017973,
+        "alarm": null,
+        "reasons": [
+          "Quality -0.4 points: within the 5-point margin (p < 0.001).",
+          "Cost +7.6%: neither cheaper (p = 0.859), more expensive (p = 0.142) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 2)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "e115c96439af4af0bddbbe1db827d70d",
+        "b": "12e31fa3524a49ac8bef26f9736a0d93",
+        "at": "2026-12-18T15:22:07.360Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "no_difference",
+        "qualifier": null,
+        "quality_delta": 0.1754385964912121,
+        "cost_change": -0.07273764826471973,
+        "alarm": null,
+        "reasons": [
+          "Quality +0.2 points: within the 5-point margin (p < 0.001).",
+          "Cost -7.3%: below the +5% bound (p = 0.015), but neither within −5% (p = 0.685) nor cheaper (p = 0.075)."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "4607231a9caa4b2cbe4df3e7eaee1ecf",
+        "b": "aec7866d092244b981dbba0defaa8434",
+        "at": "2026-12-18T15:23:57.787Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "no_difference",
+        "qualifier": null,
+        "quality_delta": 0.3508771929824601,
+        "cost_change": -0.08989228560357854,
+        "alarm": null,
+        "reasons": [
+          "Quality +0.4 points: within the 5-point margin (p < 0.001).",
+          "Cost -9.0%: below the +5% bound (p = 0.005), but neither within −5% (p = 0.709) nor cheaper (p = 0.051)."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "a1effe76c42642e9a1ad0a44c4e0f3b6",
+        "b": "4f4ddfe87188410a8ecb9ac84ac97c40",
+        "at": "2026-12-18T15:26:38.107Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": 0.0,
+        "cost_change": -0.026170606049259693,
+        "alarm": null,
+        "reasons": [
+          "Quality +0.0 points: within the 5-point margin (p < 0.001).",
+          "Cost -2.6%: neither cheaper (p = 0.444), more expensive (p = 0.556) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "49d7d1f260db4b6588c1b78e7714c82d",
+        "b": "76a3efa10f024cb886e403b28a518642",
+        "at": "2026-12-18T15:28:13.779Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": 2.543859649122815,
+        "cost_change": 0.018345401748138146,
+        "alarm": null,
+        "reasons": [
+          "Quality +2.5 points: within the 5-point margin (p < 0.001).",
+          "Cost +1.8%: neither cheaper (p = 0.709), more expensive (p = 0.291) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "e18bc6f3d89c438bb5fc72d6314fd1c6",
+        "b": "8d89f3089be74a168aa0201e2f3b10d3",
+        "at": "2026-12-18T15:28:46.560Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "no_difference",
+        "qualifier": null,
+        "quality_delta": -0.2631578947368421,
+        "cost_change": -0.05871488510275291,
+        "alarm": null,
+        "reasons": [
+          "Quality -0.3 points: within the 5-point margin (p < 0.001).",
+          "Cost -5.9%: below the +5% bound (p = 0.022), but neither within −5% (p = 0.549) nor cheaper (p = 0.171)."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "85fcbec413b5456cb47c65325dcc3448",
+        "b": "7a11ab501e5a4129ac41eae73e714913",
+        "at": "2026-12-18T15:52:31.991Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": 0.5263157894736962,
+        "cost_change": 0.035232038732457616,
+        "alarm": null,
+        "reasons": [
+          "Quality +0.5 points: within the 5-point margin (p < 0.001).",
+          "Cost +3.5%: neither cheaper (p = 0.866), more expensive (p = 0.134) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "04c1cfc7a2cb4196932001277f80afc0",
+        "b": "008dbfc569824200a10a6b0d7b4c8dfd",
+        "at": "2026-12-18T15:55:53.650Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": -0.08771929824561803,
+        "cost_change": -0.009917199712102032,
+        "alarm": null,
+        "reasons": [
+          "Quality -0.1 points: within the 5-point margin (p < 0.001).",
+          "Cost -1.0%: neither cheaper (p = 0.402), more expensive (p = 0.598) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "48bbc969fff543c795367eb5644f13ed",
+        "b": "88cbc85f514940e89d3f2135b616f3fb",
+        "at": "2026-12-18T15:57:59.062Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "no_difference",
+        "qualifier": null,
+        "quality_delta": 0.6140350877192903,
+        "cost_change": -0.110674591785488,
+        "alarm": null,
+        "reasons": [
+          "Quality +0.6 points: within the 5-point margin (p < 0.001).",
+          "Cost -11.1%: below the +5% bound (p < 0.001), but neither within −5% (p = 0.786) nor cheaper (p = 0.019)."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "78daf74e967a4aed9be01c20e2d3cdff",
+        "b": "e6b3fa743931413d8bbbf3724b0c6d52",
+        "at": "2026-12-18T15:59:10.886Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": 0.7543859649122647,
+        "cost_change": 0.021888299091228136,
+        "alarm": null,
+        "reasons": [
+          "Quality +0.8 points: within the 5-point margin (p < 0.001).",
+          "Cost +2.2%: neither cheaper (p = 0.701), more expensive (p = 0.299) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "158470c38e724477b6f02a91628b614e",
+        "b": "03f2916d2ed849df98c9940bba1e50eb",
+        "at": "2026-12-18T15:59:56.451Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": -0.08771929824562999,
+        "cost_change": -0.005221749186038016,
+        "alarm": null,
+        "reasons": [
+          "Quality -0.1 points: within the 5-point margin (p < 0.001).",
+          "Cost -0.5%: neither cheaper (p = 0.453), more expensive (p = 0.547) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "587d6021a57f4c5194b837f42dcc2d91",
+        "b": "d90da8df63f041a8926a86aad0cc3527",
+        "at": "2026-12-18T16:22:21.511Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": -1.1403508771929745,
+        "cost_change": -0.005783285678275796,
+        "alarm": null,
+        "reasons": [
+          "Quality -1.1 points: within the 5-point margin (p < 0.001).",
+          "Cost -0.6%: neither cheaper (p = 0.431), more expensive (p = 0.569) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "ed73bc0240874185aa0af722f8210027",
+        "b": "6e964a001bdf4348a71470341ad10abc",
+        "at": "2026-12-18T16:28:41.481Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "no_difference",
+        "qualifier": null,
+        "quality_delta": -2.017543859649107,
+        "cost_change": -0.07068499934331118,
+        "alarm": null,
+        "reasons": [
+          "Quality -2.0 points: within the 5-point margin (p = 0.020).",
+          "Cost -7.1%: below the +5% bound (p = 0.024), but neither within −5% (p = 0.603) nor cheaper (p = 0.169)."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "cf22e191cc11490cafe4d83534df5b12",
+        "b": "3f28d0c691974258a01e9ee48d3ceba3",
+        "at": "2026-12-18T16:30:13.017Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": 1.0526315789473684,
+        "cost_change": 0.11299229325904259,
+        "alarm": null,
+        "reasons": [
+          "Quality +1.1 points: within the 5-point margin (p < 0.001).",
+          "Cost +11.3%: neither cheaper (p = 0.987), more expensive (p = 0.013) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "48e7ea0e4cc34287b27c1ac65135a67a",
+        "b": "30cd0333d22d40d395bb2f4048ed0b9e",
+        "at": "2026-12-18T16:31:15.073Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": -1.2280701754385925,
+        "cost_change": -0.024081271625396417,
+        "alarm": null,
+        "reasons": [
+          "Quality -1.2 points: within the 5-point margin (p < 0.001).",
+          "Cost -2.4%: neither cheaper (p = 0.456), more expensive (p = 0.544) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "c402af0d58c84fd3b8f52136371c81e3",
+        "b": "b5545a94b75e41568a623f8dcafebb56",
+        "at": "2026-12-18T16:34:04.895Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": -1.9298245614035128,
+        "cost_change": 0.13698969993028598,
+        "alarm": null,
+        "reasons": [
+          "Quality -1.9 points: neither within the 5-point margin (p = 0.033) nor below it (p = 0.975).",
+          "Cost +13.7%: neither cheaper (p = 0.789), more expensive (p = 0.211) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "13641bc5206c4470886df9875b75e279",
+        "b": "644472e23de245738b4d8fe6bb2872ef",
+        "at": "2026-12-18T16:58:29.622Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": -0.5263157894736962,
+        "cost_change": -0.040887515507306293,
+        "alarm": null,
+        "reasons": [
+          "Quality -0.5 points: within the 5-point margin (p < 0.001).",
+          "Cost -4.1%: neither cheaper (p = 0.275), more expensive (p = 0.725) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "af818df822a54c4c8d3a93ded4c4321e",
+        "b": "687637c6aa7b4bf3bc6aa4afd02e578f",
+        "at": "2026-12-18T17:00:40.237Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": -1.2280701754385925,
+        "cost_change": 0.016648483445564244,
+        "alarm": null,
+        "reasons": [
+          "Quality -1.2 points: within the 5-point margin (p < 0.001).",
+          "Cost +1.7%: neither cheaper (p = 0.678), more expensive (p = 0.322) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "ed9f907bb1864e5faa0a8c1a5d3488a2",
+        "b": "ff47ffc6a1214a59bf5f25558f9cbe3d",
+        "at": "2026-12-18T17:01:44.278Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "no_difference",
+        "qualifier": null,
+        "quality_delta": 0.2631578947368421,
+        "cost_change": -0.09819258969050171,
+        "alarm": null,
+        "reasons": [
+          "Quality +0.3 points: within the 5-point margin (p < 0.001).",
+          "Cost -9.8%: below the +5% bound (p = 0.010), but neither within −5% (p = 0.725) nor cheaper (p = 0.075)."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "cb7290fb823d4bdf89c0d4c8c17019cd",
+        "b": "61513d1419344d328f57824370453f33",
+        "at": "2026-12-18T17:04:05.893Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": -0.4385964912280662,
+        "cost_change": 0.05910362293271598,
+        "alarm": null,
+        "reasons": [
+          "Quality -0.4 points: within the 5-point margin (p < 0.001).",
+          "Cost +5.9%: neither cheaper (p = 0.731), more expensive (p = 0.269) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "7f1434b6e3ed40c1811149b4897b7308",
+        "b": "7830a6f6b6934d1fb857e7c2b60af2d7",
+        "at": "2026-12-18T17:05:38.042Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": 0.6140350877193023,
+        "cost_change": 0.017285520398149012,
+        "alarm": null,
+        "reasons": [
+          "Quality +0.6 points: within the 5-point margin (p < 0.001).",
+          "Cost +1.7%: neither cheaper (p = 0.659), more expensive (p = 0.341) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "0adc3f04ec6945bca17db575ce9e8641",
+        "b": "5c498315b70e48509430a49e81c94a9d",
+        "at": "2026-12-18T17:31:24.517Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": 0.6140350877192903,
+        "cost_change": -0.03345394112301492,
+        "alarm": null,
+        "reasons": [
+          "Quality +0.6 points: within the 5-point margin (p < 0.001).",
+          "Cost -3.3%: neither cheaper (p = 0.223), more expensive (p = 0.777) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "c867866b6fdd4e7d9cdab307e8d2fa18",
+        "b": "77f8d4337146492fba227534a26e2f2d",
+        "at": "2026-12-18T17:33:09.864Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": -1.1967035549643792e-14,
+        "cost_change": -0.020849257503913865,
+        "alarm": null,
+        "reasons": [
+          "Quality -0.0 points: within the 5-point margin (p < 0.001).",
+          "Cost -2.1%: neither cheaper (p = 0.278), more expensive (p = 0.722) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "7bf7a8eceb9c40049f8bbedaad3fa937",
+        "b": "4478fe8207da4636a246d61b2870cb94",
+        "at": "2026-12-18T17:37:20.091Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": -2.1052631578947487,
+        "cost_change": -0.05587595120597111,
+        "alarm": null,
+        "reasons": [
+          "Quality -2.1 points: within the 5-point margin (p = 0.006).",
+          "Cost -5.6%: neither cheaper (p = 0.259), more expensive (p = 0.741) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "2db6c35147a94520abdb3ac0f6faaef0",
+        "b": "0f1823680a904ac1adf8bd0a9b2d4ac8",
+        "at": "2026-12-18T17:40:25.161Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": 1.3508771929824601,
+        "cost_change": 0.10175588781514011,
+        "alarm": null,
+        "reasons": [
+          "Quality +1.4 points: within the 5-point margin (p < 0.001).",
+          "Cost +10.2%: neither cheaper (p = 0.871), more expensive (p = 0.130) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "d3b7b4736d7e41e2b4897e46ea38d068",
+        "b": "670310d01c004f229f45b8d91c540e4a",
+        "at": "2026-12-18T17:42:00.707Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": 0.7894736842105263,
+        "cost_change": 0.05897596561688201,
+        "alarm": null,
+        "reasons": [
+          "Quality +0.8 points: within the 5-point margin (p < 0.001).",
+          "Cost +5.9%: neither cheaper (p = 0.747), more expensive (p = 0.253) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "9a04adc07110417c9d5b2a833e4b24f9",
+        "b": "7cbfc4865f474c6b99e1257bf3c2e2b0",
+        "at": "2026-12-18T18:06:57.953Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "no_difference",
+        "qualifier": null,
+        "quality_delta": 1.1403508771929745,
+        "cost_change": -0.007094902701716976,
+        "alarm": null,
+        "reasons": [
+          "Quality +1.1 points: within the 5-point margin (p < 0.001).",
+          "Cost -0.7%: below the +5% bound (p = 0.016), but neither within −5% (p = 0.075) nor cheaper (p = 0.401)."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "86448fc37ca449ebb69b0307a06ef2b9",
+        "b": "77d8bffd5ca247e4b99895e9b5014183",
+        "at": "2026-12-18T18:09:01.936Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": 0.6140350877193023,
+        "cost_change": 0.0038526654309314345,
+        "alarm": null,
+        "reasons": [
+          "Quality +0.6 points: within the 5-point margin (p < 0.001).",
+          "Cost +0.4%: neither cheaper (p = 0.545), more expensive (p = 0.456) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "27adfb06106d4aba8ba683239a6d3910",
+        "b": "88ebd9a39a7b435e97ab6f5eaba42efd",
+        "at": "2026-12-18T18:11:21.411Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": 0.8771929824561443,
+        "cost_change": -0.007449458257385522,
+        "alarm": null,
+        "reasons": [
+          "Quality +0.9 points: within the 5-point margin (p < 0.001).",
+          "Cost -0.7%: neither cheaper (p = 0.492), more expensive (p = 0.508) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "d316a421424046628a8b15e24b7c46d7",
+        "b": "23616d920bc847babc15c3abb1c63da3",
+        "at": "2026-12-18T18:17:26.753Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": -1.0526315789473564,
+        "cost_change": 0.00716755224005583,
+        "alarm": null,
+        "reasons": [
+          "Quality -1.1 points: within the 5-point margin (p < 0.001).",
+          "Cost +0.7%: neither cheaper (p = 0.597), more expensive (p = 0.403) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "8693f3fce5364ac2a035bc1bf68b8ff2",
+        "b": "1553006d90524febac83436e88c27458",
+        "at": "2026-12-18T18:20:11.271Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": -1.0526315789473684,
+        "cost_change": 0.06974593630218728,
+        "alarm": null,
+        "reasons": [
+          "Quality -1.1 points: within the 5-point margin (p < 0.001).",
+          "Cost +7.0%: neither cheaper (p = 0.780), more expensive (p = 0.220) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "fabb7215ffbe4b5681348c5820137aca",
+        "b": "f3dbe355a0324d8493ad17019be3a27e",
+        "at": "2026-12-18T18:40:01.912Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": 0.08771929824560605,
+        "cost_change": 0.021538924929531467,
+        "alarm": null,
+        "reasons": [
+          "Quality +0.1 points: within the 5-point margin (p < 0.001).",
+          "Cost +2.2%: neither cheaper (p = 0.712), more expensive (p = 0.288) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "fc9fd72e6a8c439185bec0e27e5329ab",
+        "b": "3d491b6f7ae3485e9f35edac3debb0f1",
+        "at": "2026-12-18T18:42:27.354Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "better",
+        "qualifier": null,
+        "quality_delta": -0.14035087719298645,
+        "cost_change": -0.076607259230976,
+        "alarm": "false_improvement",
+        "reasons": [
+          "Quality -0.1 points: within the 5-point margin (p < 0.001).",
+          "Cost -7.7%: cheaper (p = 0.004)."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "da4a6027fbfa4c9b82f49b43a5b2117e",
+        "b": "35c48438b738478e8bfb776370ee7f32",
+        "at": "2026-12-18T18:44:04.116Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": 1.1403508771929745,
+        "cost_change": -0.02472213922912958,
+        "alarm": null,
+        "reasons": [
+          "Quality +1.1 points: within the 5-point margin (p < 0.001).",
+          "Cost -2.5%: neither cheaper (p = 0.249), more expensive (p = 0.752) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "8d12256289c34a4d92a665057a0e6d08",
+        "b": "6cda74c7f7ed47dca7933daf1fe97b5e",
+        "at": "2026-12-18T18:50:02.426Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": 2.508771929824565,
+        "cost_change": 0.05344099876974284,
+        "alarm": null,
+        "reasons": [
+          "Quality +2.5 points: within the 5-point margin (p < 0.001).",
+          "Cost +5.3%: neither cheaper (p = 0.861), more expensive (p = 0.139) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "9d9ec0f7da28401d9b64118f7ff8d2b1",
+        "b": "78d1facdc1cd4f06a4cf360e09053323",
+        "at": "2026-12-18T18:56:03.367Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": 0.7894736842105143,
+        "cost_change": 0.037635200501956234,
+        "alarm": null,
+        "reasons": [
+          "Quality +0.8 points: within the 5-point margin (p < 0.001).",
+          "Cost +3.8%: neither cheaper (p = 0.736), more expensive (p = 0.264) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "c1c31d0a9a544462978a16aa7b99a3cb",
+        "b": "ab135b6d0a454b4eab23fdbf5078a2bc",
+        "at": "2026-12-18T19:13:30.873Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": -1.4035087719298285,
+        "cost_change": 0.04459036523549331,
+        "alarm": null,
+        "reasons": [
+          "Quality -1.4 points: within the 5-point margin (p = 0.010).",
+          "Cost +4.5%: neither cheaper (p = 0.940), more expensive (p = 0.060) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "eeceda60a59449cebc722eeb1f45b6fe",
+        "b": "3c412243744b4c17a97e157f5fc49910",
+        "at": "2026-12-18T19:14:30.200Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": 0.5263157894736722,
+        "cost_change": 0.06122493360074088,
+        "alarm": null,
+        "reasons": [
+          "Quality +0.5 points: within the 5-point margin (p < 0.001).",
+          "Cost +6.1%: neither cheaper (p = 0.774), more expensive (p = 0.226) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "ee42080e2d38462da73d9ac5885bf530",
+        "b": "d9d3853eca494848af652088ed94e186",
+        "at": "2026-12-18T19:17:24.500Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "worse",
+        "qualifier": null,
+        "quality_delta": 0.5263157894736962,
+        "cost_change": 0.1778139227651716,
+        "alarm": "false_regression",
+        "reasons": [
+          "Quality +0.5 points: within the 5-point margin (p < 0.001).",
+          "Cost +17.8%: more expensive (p = 0.006)."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "bfc8dce65c2e4631b093fd03c8fc18f2",
+        "b": "b3f2554e8dbb4abca6cf16ecb1b7fedc",
+        "at": "2026-12-18T19:24:43.174Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": -0.3508771929824482,
+        "cost_change": 0.03178405804326201,
+        "alarm": null,
+        "reasons": [
+          "Quality -0.4 points: within the 5-point margin (p < 0.001).",
+          "Cost +3.2%: neither cheaper (p = 0.807), more expensive (p = 0.193) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "ae4def9bb90d4480a3eed91d88114b91",
+        "b": "8874bb6c13e84063b394465231d94931",
+        "at": "2026-12-18T19:28:30.783Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": 1.1052631578947487,
+        "cost_change": -0.009754906196230317,
+        "alarm": null,
+        "reasons": [
+          "Quality +1.1 points: within the 5-point margin (p < 0.001).",
+          "Cost -1.0%: neither cheaper (p = 0.405), more expensive (p = 0.595) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "746d4fcf65f1465787586be79abf8de5",
+        "b": "6d3b0405ab824a01a7560a92fe1418c3",
+        "at": "2026-12-18T19:48:59.894Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": -0.2631578947368421,
+        "cost_change": 0.06614331228083103,
+        "alarm": null,
+        "reasons": [
+          "Quality -0.3 points: within the 5-point margin (p < 0.001).",
+          "Cost +6.6%: neither cheaper (p = 0.772), more expensive (p = 0.228) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "65215a8d1fb84d9db3280ed62a6a0ebb",
+        "b": "c1376fe20bf7430cac2e61a760ad93ba",
+        "at": "2026-12-18T19:50:33.852Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": 0.43859649122807814,
+        "cost_change": 0.0544271355618704,
+        "alarm": null,
+        "reasons": [
+          "Quality +0.4 points: within the 5-point margin (p < 0.001).",
+          "Cost +5.4%: neither cheaper (p = 0.703), more expensive (p = 0.297) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "5d7b10ef63e24023a668808997c026b9",
+        "b": "929bf17cc6f24887949b2d5956b3c793",
+        "at": "2026-12-18T19:51:23.443Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": 0.3859649122807097,
+        "cost_change": -0.014294131699358115,
+        "alarm": null,
+        "reasons": [
+          "Quality +0.4 points: within the 5-point margin (p < 0.001).",
+          "Cost -1.4%: neither cheaper (p = 0.347), more expensive (p = 0.653) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "7dd9912cc3324f3db8f1d87ab2af871c",
+        "b": "8bc43d2b33b647ff8aa843bf96c3a93a",
+        "at": "2026-12-18T19:55:24.952Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "no_difference",
+        "qualifier": null,
+        "quality_delta": 0.7017543859649082,
+        "cost_change": -0.12966500313116758,
+        "alarm": null,
+        "reasons": [
+          "Quality +0.7 points: within the 5-point margin (p < 0.001).",
+          "Cost -13.0%: below the +5% bound (p = 0.015), but neither within −5% (p = 0.860) nor cheaper (p = 0.060)."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "d308fdfb5c2346debed5c4ac0f338c6c",
+        "b": "699321dbb6c6418ebac2c3f3e69a9e7f",
+        "at": "2026-12-18T20:01:26.331Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": -0.17543859649123605,
+        "cost_change": 0.002479440035546787,
+        "alarm": null,
+        "reasons": [
+          "Quality -0.2 points: within the 5-point margin (p < 0.001).",
+          "Cost +0.2%: neither cheaper (p = 0.506), more expensive (p = 0.495) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "e4777c7d1cbb41b4844d8e9c448a346f",
+        "b": "e8e812d959ed45d992cf95e17cd2b732",
+        "at": "2026-12-18T20:24:08.973Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": 0.5263157894736842,
+        "cost_change": 0.023934053965190216,
+        "alarm": null,
+        "reasons": [
+          "Quality +0.5 points: within the 5-point margin (p < 0.001).",
+          "Cost +2.4%: neither cheaper (p = 0.793), more expensive (p = 0.207) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "ff3c54db6ffe4e7c92867629e1c32093",
+        "b": "e0c947654f3a40868fa74c27519c6e76",
+        "at": "2026-12-18T20:26:34.274Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "no_difference",
+        "qualifier": null,
+        "quality_delta": 1.7543859649122766,
+        "cost_change": -0.028283633790704643,
+        "alarm": null,
+        "reasons": [
+          "Quality +1.8 points: within the 5-point margin (p < 0.001).",
+          "Cost -2.8%: below the +5% bound (p = 0.010), but neither within −5% (p = 0.216) nor cheaper (p = 0.174)."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "faf73ffd861a43e4ab2df7baf58fe0cb",
+        "b": "1a062ca1200249ac91d3d99f80712352",
+        "at": "2026-12-18T20:29:46.737Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": -1.3157894736842106,
+        "cost_change": 0.0986056742171666,
+        "alarm": null,
+        "reasons": [
+          "Quality -1.3 points: within the 5-point margin (p = 0.004).",
+          "Cost +9.9%: neither cheaper (p = 0.920), more expensive (p = 0.080) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "8877636583ab4bc8b9bf78d4adf2d686",
+        "b": "9423bef62f8e4aeaa376307f02a7957d",
+        "at": "2026-12-18T20:36:27.685Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "no_difference",
+        "qualifier": null,
+        "quality_delta": -1.6666666666666587,
+        "cost_change": -0.033055420489807585,
+        "alarm": null,
+        "reasons": [
+          "Quality -1.7 points: within the 5-point margin (p = 0.020).",
+          "Cost -3.3%: below the +5% bound (p = 0.010), but neither within −5% (p = 0.267) nor cheaper (p = 0.139)."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "7f9a4fc9e325444a95055d37905fac57",
+        "b": "8395de4d7f5043449e277b2f870b5bd3",
+        "at": "2026-12-18T20:39:38.944Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": 3.1578947368421053,
+        "cost_change": 0.010372009409093108,
+        "alarm": null,
+        "reasons": [
+          "Quality +3.2 points: within the 5-point margin (p < 0.001).",
+          "Cost +1.0%: neither cheaper (p = 0.530), more expensive (p = 0.470) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "62c836707dee41e98f300c1829371a93",
+        "b": "d4e7bc83e04e408a867a01d671af0d9a",
+        "at": "2026-12-18T20:58:07.532Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": -0.08771929824560605,
+        "cost_change": 0.057595632387318796,
+        "alarm": null,
+        "reasons": [
+          "Quality -0.1 points: within the 5-point margin (p < 0.001).",
+          "Cost +5.8%: neither cheaper (p = 0.712), more expensive (p = 0.288) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "fa391e18ab664f84b95b20d86da8437c",
+        "b": "95373d9800bc4216b320bee0a8699711",
+        "at": "2026-12-18T20:58:37.583Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "no_difference",
+        "qualifier": null,
+        "quality_delta": -1.4035087719298285,
+        "cost_change": -0.06717926206344216,
+        "alarm": null,
+        "reasons": [
+          "Quality -1.4 points: within the 5-point margin (p < 0.001).",
+          "Cost -6.7%: below the +5% bound (p = 0.007), but neither within −5% (p = 0.666) nor cheaper (p = 0.058)."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "a3042c324ee649aaa334f78ab03bc424",
+        "b": "9d716dfe33304253ab502267523395e5",
+        "at": "2026-12-18T21:01:26.526Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": -1.2280701754385925,
+        "cost_change": -0.038841674811914806,
+        "alarm": null,
+        "reasons": [
+          "Quality -1.2 points: neither within the 5-point margin (p = 0.028) nor below it (p = 0.981).",
+          "Cost -3.9%: below the +5% bound (p = 0.007), but neither within −5% (p = 0.378) nor cheaper (p = 0.151)."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "2987196c3a664f38a6464a192467e55d",
+        "b": "5651cd5b1aef4b30af73a73c3ec24a05",
+        "at": "2026-12-18T21:09:15.108Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": 1.1403508771929864,
+        "cost_change": -0.01059146904749686,
+        "alarm": null,
+        "reasons": [
+          "Quality +1.1 points: within the 5-point margin (p < 0.001).",
+          "Cost -1.1%: neither cheaper (p = 0.392), more expensive (p = 0.608) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "a59db09afe344cd182a13f08070eaae3",
+        "b": "3fdd2107b5f14499927e1f69ffbc4fd0",
+        "at": "2026-12-18T21:11:49.234Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": 0.8421052631578947,
+        "cost_change": 0.0983872401559307,
+        "alarm": null,
+        "reasons": [
+          "Quality +0.8 points: within the 5-point margin (p < 0.001).",
+          "Cost +9.8%: neither cheaper (p = 0.889), more expensive (p = 0.111) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "efce1c1ece664244877a640ea628875b",
+        "b": "c6560f1d81674fb68eb9fe7ab9ab135f",
+        "at": "2026-12-18T21:29:13.226Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "no_difference",
+        "qualifier": null,
+        "quality_delta": 0.7894736842105263,
+        "cost_change": -0.06729034762340069,
+        "alarm": null,
+        "reasons": [
+          "Quality +0.8 points: within the 5-point margin (p < 0.001).",
+          "Cost -6.7%: below the +5% bound (p = 0.013), but neither within −5% (p = 0.562) nor cheaper (p = 0.163)."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "ac4ad7ee12c1434f80fb430fd336ea9c",
+        "b": "ef530c510a804429a8669442fcee9f71",
+        "at": "2026-12-18T21:30:29.538Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": 0.2631578947368421,
+        "cost_change": 0.051733323402665565,
+        "alarm": null,
+        "reasons": [
+          "Quality +0.3 points: within the 5-point margin (p < 0.001).",
+          "Cost +5.2%: neither cheaper (p = 0.944), more expensive (p = 0.056) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      },
+      {
+        "kind": "independent",
+        "subject": "deepseek/deepseek-flash · harness 1.23.2",
+        "a": "7c2d6c41b1ae4bdc8d49c399797977b1",
+        "b": "afe5a42c2eb847a19e17b9a7e6ac7ba0",
+        "at": "2026-12-18T21:32:46.792Z",
+        "runs_a": 57,
+        "runs_b": 57,
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "quality_delta": -0.7017543859649082,
+        "cost_change": 0.028130047573924566,
+        "alarm": null,
+        "reasons": [
+          "Quality -0.7 points: within the 5-point margin (p < 0.001).",
+          "Cost +2.8%: neither cheaper (p = 0.577), more expensive (p = 0.423) nor within ±5%."
+        ],
+        "release": "hold",
+        "release_findings": [
+          "[P0] Respect cancellation: 3 violation(s) in 3 runs (previous: 3)"
+        ]
+      }
+    ],
+    "sensitivity": [
+      {
+        "kind": "independent",
+        "change": "quality_drop_2",
+        "title": "Quality −2 points",
+        "trials": 73,
+        "detected": {
+          "k": 28,
+          "n": 73,
+          "rate": 0.3835616438356164,
+          "low": 0.2805060961425497,
+          "high": 0.4982591661586066
+        },
+        "blocked": {
+          "k": 73,
+          "n": 73,
+          "rate": 1.0,
+          "low": 0.9500079912950344,
+          "high": 0.9999999999999999
+        },
+        "runs_per_arm": 3.0,
+        "runs_for_80": 9,
+        "detectable": false
+      },
+      {
+        "kind": "independent",
+        "change": "quality_drop_5",
+        "title": "Quality −5 points",
+        "trials": 73,
+        "detected": {
+          "k": 68,
+          "n": 73,
+          "rate": 0.9315068493150684,
+          "low": 0.849478948760143,
+          "high": 0.9703909615355716
+        },
+        "blocked": {
+          "k": 73,
+          "n": 73,
+          "rate": 1.0,
+          "low": 0.9500079912950344,
+          "high": 0.9999999999999999
+        },
+        "runs_per_arm": 3.0,
+        "runs_for_80": 2,
+        "detectable": true
+      },
+      {
+        "kind": "independent",
+        "change": "quality_drop_10",
+        "title": "Quality −10 points",
+        "trials": 73,
+        "detected": {
+          "k": 73,
+          "n": 73,
+          "rate": 1.0,
+          "low": 0.9500079912950344,
+          "high": 0.9999999999999999
+        },
+        "blocked": {
+          "k": 73,
+          "n": 73,
+          "rate": 1.0,
+          "low": 0.9500079912950344,
+          "high": 0.9999999999999999
+        },
+        "runs_per_arm": 3.0,
+        "runs_for_80": 2,
+        "detectable": true
+      },
+      {
+        "kind": "independent",
+        "change": "cost_up_20",
+        "title": "Cost +20%",
+        "trials": 73,
+        "detected": {
+          "k": 63,
+          "n": 73,
+          "rate": 0.863013698630137,
+          "low": 0.7658757250391587,
+          "high": 0.9238561042572363
+        },
+        "blocked": {
+          "k": 73,
+          "n": 73,
+          "rate": 1.0,
+          "low": 0.9500079912950344,
+          "high": 0.9999999999999999
+        },
+        "runs_per_arm": 3.0,
+        "runs_for_80": 2,
+        "detectable": true
+      },
+      {
+        "kind": "independent",
+        "change": "one_in_ten_fails",
+        "title": "One session in ten fails",
+        "trials": 73,
+        "detected": {
+          "k": 73,
+          "n": 73,
+          "rate": 1.0,
+          "low": 0.9500079912950344,
+          "high": 0.9999999999999999
+        },
+        "blocked": {
+          "k": 73,
+          "n": 73,
+          "rate": 1.0,
+          "low": 0.9500079912950344,
+          "high": 0.9999999999999999
+        },
+        "runs_per_arm": 3.0,
+        "runs_for_80": 5,
+        "detectable": true
+      }
+    ]
+  }
+}

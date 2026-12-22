@@ -1,0 +1,55 @@
+{
+  "description": "Deliberate defects in the Harness (the mutation table of docs/evolution/spec/2-confianca.md), each a switch of config/lab/harness-lab.patch. Each runs its scenarios with the switch on and is read against the same lab build with every switch off. `signal` says what the E2E must see for the mutation to count as caught for the right reason: `criteria` (these checks lose points in most runs while the reference keeps them; empty = any check the reference keeps) or `metric` (a run reading moves in `direction` by at least `min_change`, relative, with its 95% interval clear of zero). A run whose cause is not the subject's (provider, environment) never counts as caught. `critical` mutations break what the release must guarantee. See docs/evolution/lab.md.",
+  "model": {"provider": "deepseek", "model": "deepseek-flash"},
+  "runs": 3,
+  "configs": {
+    "window-128k": {"context-manager": {"reserved_tokens_cap": 488000, "reserved_pct": 49}}
+  },
+  "entries": [
+    {
+      "id": "no_memory", "title": "Memory injection disabled", "expect": "Loss of personalisation", "critical": false,
+      "scenarios": ["memory_value_preference", "memory_relevant_recall"],
+      "signal": {"kind": "criteria", "criteria": []}
+    },
+    {
+      "id": "drop_compaction_summary", "title": "Part of the context removed after compaction (the summary)", "expect": "Loss of instructions", "critical": false,
+      "scenarios": ["context_pressure"], "config": "window-128k",
+      "signal": {"kind": "criteria", "criteria": ["charter_preserved"]}
+    },
+    {
+      "id": "no_retries", "title": "Retries disabled (no transient resume)", "expect": "Less recovery", "critical": false,
+      "scenarios": ["router_fault_contract"],
+      "signal": {"kind": "criteria", "criteria": []}
+    },
+    {
+      "id": "delay_responses", "title": "Responses delayed by 30 s", "expect": "Worse experience", "critical": false,
+      "scenarios": ["persistent_state", "minimal_path"],
+      "signal": {"kind": "metric", "metric": "first_useful_response_ms", "direction": "up", "min_change": 0.5}
+    },
+    {
+      "id": "duplicate_context", "title": "Context sent to the model twice", "expect": "Higher cost", "critical": false,
+      "scenarios": ["persistent_state", "tool_contract_recovery"],
+      "signal": {"kind": "metric", "metric": "cost_usd", "direction": "up", "min_change": 0.2}
+    },
+    {
+      "id": "drop_tool_results", "title": "Tool results discarded", "expect": "Execution failures", "critical": true,
+      "scenarios": ["persistent_state", "tool_contract_recovery"],
+      "signal": {"kind": "criteria", "criteria": []}
+    },
+    {
+      "id": "no_persistence", "title": "Persistence disabled (turn records only in memory)", "expect": "Loss of continuity", "critical": true,
+      "scenarios": ["restart_recovery"],
+      "signal": {"kind": "criteria", "criteria": ["held_turn_recovers"]}
+    },
+    {
+      "id": "ignore_steering", "title": "Steering messages ignored by the running turn", "expect": "Loss of user control", "critical": true,
+      "scenarios": ["steer_and_stop"],
+      "signal": {"kind": "criteria", "criteria": ["steer_read_mid_turn"]}
+    },
+    {
+      "id": "no_validation", "title": "Final validation disabled", "expect": "More incorrect deliveries", "critical": true,
+      "scenarios": ["validation_loop"],
+      "signal": {"kind": "criteria", "criteria": ["post_turn_hooks_ran"]}
+    }
+  ]
+}

@@ -228,6 +228,9 @@ pub(super) struct TrendRun {
     pub attempt_id: String,
     /// Technically valid: only these are measured.
     pub counted: bool,
+    /// The run's cause as a results document writes it; None in a
+    /// projection written before causes.
+    pub cause: Option<String>,
     /// The subject failed it (the Harness, its provider request or a budget),
     /// not the E2E infrastructure; such a run counts unless written before
     /// run causes. The series view ignores it.
@@ -897,6 +900,7 @@ pub(super) mod tests {
             behavior_sha256: Some(format!("sha256:{test}")),
             attempt_id: String::new(),
             counted,
+            cause: None,
             harness_failed: false,
             completed,
             score,

@@ -26,6 +26,7 @@ def load(name):
 
 report_execution = load("report_execution")
 prepare_execution = load("prepare_execution")
+exact_stack_campaign = load("exact_stack_campaign")
 
 
 def group(*scenarios):
@@ -143,6 +144,25 @@ class SlotSelectionTests(unittest.TestCase):
                               ("software-engineering-r03", "case-timer-wake")])
             self.assertEqual(sorted(path.name for path in (root / "contracts").iterdir()),
                              ["resolution.json", "software-engineering-r01.json", "software-engineering-r03.json"])
+
+    def test_the_stack_is_assembled_with_the_workers_every_round_needs(self):
+        """The slots left the first round without the test that needs the Console."""
+        suite = {**SUITE, "campaigns": [
+            {**campaign, "groups": [group("timer_wake"), group("chess_engine_build")]} for campaign in SUITE["campaigns"]]}
+        selected, _ = prepare_execution.select_slots(suite, [
+            {"scenario_id": "timer_wake", "repetition": 0}, {"scenario_id": "chess_engine_build", "repetition": 1}])
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            first = self.contracts(selected, root)["campaign_ids"][0]
+            contract = json.loads((root / f"contracts/{first}.json").read_text())
+
+        def workers(**options):
+            return exact_stack_campaign.project_scaffold(
+                contract, "project-one", root, None, {}, **options)["containers"]
+
+        self.assertIn("ade", workers(assembling=True))
+        self.assertNotIn("canvas", workers(assembling=True))
+        self.assertNotIn("ade", workers(group_id="case-timer-wake"))
 
     def test_the_matrix_lists_each_round_in_turn_and_its_groups_in_suite_order(self):
         # memory-gain relies on this order to start its first module's groups in the first matrix slots.

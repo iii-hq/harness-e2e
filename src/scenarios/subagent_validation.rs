@@ -69,6 +69,11 @@ impl Scenario for SubagentValidation {
         Some("Scopes a validator to a child session and wakes the parent when the child reaches an accepted result.")
     }
 
+    // Revision 1: the grader reads the calls an fp::batch carried.
+    fn grader_revision(&self) -> u32 {
+        1
+    }
+
     fn case(&self, seed: u64) -> anyhow::Result<ScenarioCase> {
         ScenarioCase::new(
             ID,

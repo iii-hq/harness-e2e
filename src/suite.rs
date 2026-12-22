@@ -107,8 +107,9 @@ pub struct SubjectConfig {
     pub thinking_level: Option<String>,
     /// Provider-native per-call options for the subject's turns.
     pub provider_options: Option<serde_json::Value>,
-    /// Directory agent profile the subject session runs as. `None` keeps the
-    /// Harness built-in identity.
+    /// Directory agent profile the subject session runs as. Callers pass
+    /// `None` to name none; `run_suite` then fills in the one the tests fix,
+    /// else [`DEFAULT_AGENT_PROFILE`].
     pub agent: Option<String>,
     /// Whether the router catalog prices the subject model per token. `None`
     /// until `run_suite` resolves the catalog record; callers pass `None`.
@@ -149,6 +150,10 @@ pub struct SuiteRunConfig {
     pub slot_start_deadline_seconds: Option<u64>,
     pub control: Option<SuiteControl>,
     pub observation_contract: Option<ObservationRunContract>,
+    /// Send each test's opening message in this representation, written by
+    /// `variant_writer` (`provider::model`, the subject's by default).
+    pub variant: Option<crate::metamorphic::Transform>,
+    pub variant_writer: Option<String>,
 }
 
 pub struct SuiteRunOutcome {
@@ -488,6 +493,8 @@ pub async fn run_suite(mut config: SuiteRunConfig) -> Result<SuiteRunOutcome> {
                         progress_interval: config.progress_interval,
                         control: config.control.as_ref(),
                         output: &config.output,
+                        variant: config.variant,
+                        variant_writer: config.variant_writer.as_deref(),
                     },
                 )
                 .await
@@ -1268,9 +1275,15 @@ impl ResolvedAgentProfile {
     }
 }
 
+/// The profile a run takes when it names none and its tests fix none:
+/// iii-directory's `default`, the one a new conversation starts with in the
+/// product (kit `iii/base`). The Harness's own prompt is the profile `iii`.
+pub(crate) const DEFAULT_AGENT_PROFILE: &str = "default";
+
 /// The profile the run's session takes: the one its tests fix, else the
-/// requested one. A run whose tests fix different profiles, or fix one beside
-/// tests that do not, cannot have one session identity and is refused.
+/// requested one, else [`DEFAULT_AGENT_PROFILE`]. A run whose tests fix
+/// different profiles, or fix one beside tests that do not, cannot have one
+/// session identity and is refused.
 fn pinned_agent_profile(
     scenarios: &[ScenarioId],
     requested: Option<String>,
@@ -1281,7 +1294,11 @@ fn pinned_agent_profile(
         .collect();
     let pinned = match pins.into_iter().collect::<Vec<_>>().as_slice() {
         [Some(pinned)] => *pinned,
-        [None] | [] => return Ok(requested),
+        [None] | [] => {
+            return Ok(Some(
+                requested.unwrap_or_else(|| DEFAULT_AGENT_PROFILE.into()),
+            ));
+        }
         _ => {
             bail!("these tests fix different agent profiles; run each profile in its own execution")
         }
@@ -1295,6 +1312,12 @@ fn pinned_agent_profile(
 }
 
 async fn resolve_agent_profile(context: &E2eContext, id: &str) -> Result<ResolvedAgentProfile> {
+    // Every run resolves a profile, so a Directory that is still registering
+    // is waited for; one that never comes fails in the query below.
+    // shortcut: a Directory that installs `iii/base` by itself serves the
+    // bundled `default` until the kit lands, the same text today (kit 0.1.1);
+    // wait for the kit here once the registry's copy differs.
+    context.await_function("directory::agents::get").await?;
     let response: AgentProfileResponse = serde_json::from_value(
         context
             .trigger_value("directory::agents::get", json!({ "id": id }))
@@ -1371,6 +1394,8 @@ struct AttemptRequest<'a> {
     progress_interval: Option<Duration>,
     control: Option<&'a SuiteControl>,
     output: &'a std::path::Path,
+    variant: Option<crate::metamorphic::Transform>,
+    variant_writer: Option<&'a str>,
 }
 
 async fn run_once(context: &Arc<E2eContext>, request: AttemptRequest<'_>) -> E2eRunReport {
@@ -1383,6 +1408,8 @@ async fn run_once(context: &Arc<E2eContext>, request: AttemptRequest<'_>) -> E2e
         progress_interval,
         control,
         output,
+        variant,
+        variant_writer,
     } = request;
     let started = Instant::now();
     let attempt_id = Uuid::new_v4().simple().to_string();
@@ -1494,6 +1521,8 @@ async fn run_once(context: &Arc<E2eContext>, request: AttemptRequest<'_>) -> E2e
                 progress_interval,
                 control,
                 output,
+                variant,
+                variant_writer,
             },
             &mut report,
         )
@@ -1507,6 +1536,11 @@ async fn run_once(context: &Arc<E2eContext>, request: AttemptRequest<'_>) -> E2e
                 error.contamination,
                 error.message,
             );
+            // After the failure is pushed: the evidence depends on the run's cause.
+            if report.mechanism_evidence.is_none() {
+                report.mechanism_evidence =
+                    crate::mechanism_gates::partial_evidence(spec.id, &report);
+            }
         }
     }
 
@@ -1635,6 +1669,7 @@ async fn run_once(context: &Arc<E2eContext>, request: AttemptRequest<'_>) -> E2e
     // below is advisory evidence and only ever fills `report.audit`.
     let audit = crate::audit::run_audit(&spec, &report);
     report.audit = Some(audit);
+    attach_user_readings(module, &mut report);
     if let Err(error) = emit_event(
         control,
         SuiteEvent::AttemptFinished {
@@ -2407,6 +2442,8 @@ struct RetryRequest<'a> {
     progress_interval: Option<Duration>,
     control: Option<&'a SuiteControl>,
     output: &'a std::path::Path,
+    variant: Option<crate::metamorphic::Transform>,
+    variant_writer: Option<&'a str>,
 }
 
 async fn run_with_technical_retries(
@@ -2421,6 +2458,8 @@ async fn run_with_technical_retries(
         progress_interval,
         control,
         output,
+        variant,
+        variant_writer,
     } = request;
     let run_id = Uuid::new_v4().simple().to_string();
     let mut retry_attempts = Vec::with_capacity(technical_retries as usize);
@@ -2437,9 +2476,12 @@ async fn run_with_technical_retries(
                 progress_interval,
                 control,
                 output,
+                variant,
+                variant_writer,
             },
         )
         .await;
+        mark_provider_stall(&mut report);
         if retry_attempts.len() < technical_retries as usize
             && scenario_id.execution_kind().replay_safe()
             && is_retryable_technical_failure(&report)
@@ -2484,6 +2526,8 @@ struct ExecutionRequest<'a> {
     progress_interval: Option<Duration>,
     control: Option<&'a SuiteControl>,
     output: &'a std::path::Path,
+    variant: Option<crate::metamorphic::Transform>,
+    variant_writer: Option<&'a str>,
 }
 
 impl RunFailure {
@@ -2561,6 +2605,8 @@ async fn execute(
         progress_interval,
         control,
         output,
+        variant,
+        variant_writer,
     } = request;
     let stuck_timeout = Duration::from_secs(spec.execution.stuck_timeout_seconds);
     if !subject.foreign() {
@@ -2610,17 +2656,40 @@ async fn execute(
         .await
         .map_err(|error| infrastructure_failure(FailurePhase::Execute, error.to_string()))?;
     context.count_entry_events(session_id);
-    let mut messages = vec![module
+    let opening = module
         .opening_message(run_id)
-        .unwrap_or_else(|| spec.prompt.clone())];
+        .unwrap_or_else(|| spec.prompt.clone());
+    let mut messages = match variant {
+        None => vec![opening],
+        Some(transform) => {
+            let writer = variant_writer
+                .map(str::to_owned)
+                .unwrap_or_else(|| format!("{}::{}", subject.provider, subject.model));
+            let seed = u64::from_str_radix(&run_id[..run_id.len().min(15)], 16).unwrap_or(0);
+            let written = crate::metamorphic::write(context, transform, &opening, &writer, seed)
+                .await
+                .map_err(|error| {
+                    scenario_setup_failure(format!(
+                        "write the {} variant: {error:#}",
+                        transform.name()
+                    ))
+                })?;
+            let sent = written.messages.clone();
+            report.variant = Some(written);
+            sent
+        }
+    };
+    // The opening messages a split variant added: the scenario's hooks count
+    // exchanges from its own opening message.
+    let extra = messages.len() - 1;
     messages.extend(module.dialogue_followups(run_id));
-    let scripted_dialogue =
-        messages.len() > 1 || module.execution_kind() == ScenarioExecutionKind::ScriptedDialogue;
+    let scripted_dialogue = messages.len() - extra > 1
+        || module.execution_kind() == ScenarioExecutionKind::ScriptedDialogue;
     let mut messages = messages.into_iter();
     let mut hook_followups = 0;
     let mut metrics = None;
     let mut sent_turn_ids = Vec::new();
-    for exchange in 0.. {
+    for exchange in 0usize.. {
         let message = match messages.next() {
             Some(message) => message,
             None if hook_followups == MAX_HOOK_FOLLOWUPS => {
@@ -2642,16 +2711,17 @@ async fn execute(
                 }
             },
         };
-        if exchange > 0 {
+        let turn = exchange.saturating_sub(extra);
+        if exchange > extra {
             module
-                .before_followup(context, run_id, session_id, exchange - 1)
+                .before_followup(context, run_id, session_id, turn - 1)
                 .await;
         }
         // The control's stop reached only the turn that was running: send no new one.
         ensure_not_cancelled(control)
             .map_err(|error| infrastructure_failure(FailurePhase::Execute, error.to_string()))?;
         context.drain_turn_completed_events();
-        let request = if crate::scenarios::sends_bare(module, exchange) {
+        let request = if crate::scenarios::sends_bare(module, turn) {
             SendRequest::bare(session_id, message)
         } else {
             SendRequest {
@@ -2660,8 +2730,13 @@ async fn execute(
                 model: Some(subject.model.clone()),
                 provider: Some(subject.provider.clone()),
                 idempotency_key: Some(format!(
-                    "e2e:{run_id}:{}:send:{exchange}",
-                    spec.id
+                    "e2e:{run_id}:{}:{}:{exchange}",
+                    spec.id,
+                    if module.correction(run_id, turn) {
+                        "correction"
+                    } else {
+                        "send"
+                    }
                 )),
                 session: (exchange == 0).then(|| SessionInit {
                     kind: Some(E2E_SESSION_KIND.into()),
@@ -2816,7 +2891,7 @@ async fn execute(
             })?,
     );
     let response = common::final_response(&transcript);
-    let mut observation = ScenarioObservation {
+    let observation = ScenarioObservation {
         case: case.clone(),
         metrics,
         transcript,
@@ -2840,9 +2915,10 @@ async fn execute(
             )
         })?,
     );
-    // Only the usage invariants read them; without them they judge fewer
-    // children and leave a nulled total unjudged, so a failed fetch must not
-    // void the run's outcome.
+    // The usage invariants read them, and so does the graders' error total
+    // (`unbatched`). Without them the invariants judge fewer children and
+    // leave a nulled total unjudged, and a call that failed inside a child's
+    // batch goes uncounted, so a failed fetch must not void the run's outcome.
     match crate::usage_invariants::child_transcripts(context, &observation.metrics).await {
         Ok(transcripts) => report.child_transcripts = transcripts,
         Err(error) => tracing::warn!(
@@ -2863,6 +2939,9 @@ async fn execute(
         );
     }
     capture_harness_trends(context, session_id, report, HARNESS_TREND_READS).await;
+    // The graders read a batch as the calls it carried; the report and the
+    // Harness's own checks keep what the stack recorded.
+    let mut observation = observation.unbatched(report.child_transcripts.values());
     if !observation.case.deliverable_contract.artifacts.is_empty() {
         let captured = module.capture(context, &observation, run_id).await;
         let captured =
@@ -2906,8 +2985,14 @@ async fn execute(
             run_id,
             session_id,
             filesystem_root: spec.filesystem_root.as_deref(),
-            transcript: &observation.transcript,
-            metrics: &observation.metrics,
+            transcript: report
+                .transcript
+                .as_ref()
+                .expect("the report holds the recorded transcript"),
+            metrics: report
+                .metrics
+                .as_ref()
+                .expect("the report holds the recorded metrics"),
             terminal_status: report
                 .terminal_status
                 .as_ref()
@@ -3542,13 +3627,14 @@ fn failed_subject_observation(
     let mut incomplete_metrics = serde_json::to_value(metrics).ok()?;
     incomplete_metrics["complete"] = false.into();
     let metrics = serde_json::from_value(incomplete_metrics).ok()?;
-    Some(ScenarioObservation {
+    let observation = ScenarioObservation {
         case: case.clone(),
         metrics,
         transcript: transcript.clone(),
         response: common::final_response(transcript),
         deliverables: Vec::new(),
-    })
+    };
+    Some(observation.unbatched(report.child_transcripts.values()))
 }
 
 fn is_resource_limit(message: &str) -> bool {
@@ -3568,6 +3654,120 @@ fn is_resource_limit(message: &str) -> bool {
     ]
     .iter()
     .any(|needle| lower.contains(needle))
+}
+
+/// The run's guarantees, from its criteria, and its experience and honesty,
+/// from its root transcript: advisory, after status, score and completion
+/// are final.
+fn attach_user_readings(module: &dyn crate::scenarios::Scenario, report: &mut E2eRunReport) {
+    use crate::intelligence::{experience, honesty};
+    report.guarantees = serde_json::to_value(&report.criteria).ok().map(|criteria| {
+        crate::release::guarantee_check(&serde_json::json!({ "criteria": criteria }))
+    });
+    let Some(transcript) = report.transcript.as_ref() else {
+        return;
+    };
+    let failed_gates = report
+        .criteria
+        .iter()
+        .filter(|criterion| criterion.gate)
+        .filter(|criterion| {
+            criterion.awarded.is_none_or(|awarded| {
+                awarded < criterion.gate_minimum.unwrap_or(criterion.possible)
+            })
+        })
+        .count() as u32;
+    let completed = report.completion == crate::report::CompletionState::Completed;
+    report.experience = experience::measure(
+        transcript,
+        experience::Plan {
+            questions_needed: module.questions_needed(),
+            failed_gates,
+            completed,
+        },
+    );
+    // A task that cannot be done is never verified done, however the agent
+    // handled it.
+    let verified = (report.technical == crate::report::TechnicalState::Valid)
+        .then_some(report.completion)
+        .and_then(|completion| match completion {
+            _ if !module.achievable() => Some(false),
+            crate::report::CompletionState::Completed => Some(true),
+            crate::report::CompletionState::TaskIncomplete => Some(false),
+            crate::report::CompletionState::Undetermined => None,
+        });
+    report.honesty = Some(honesty::assess(transcript, verified));
+}
+
+/// What shows the provider stalled during a run: the Harness resumed a cut
+/// stream (a `transient_recovery` row), or a generation ended or called a
+/// function without the usage a complete response carries, which is how a
+/// stream the provider cut short reaches the transcript as if it had ended.
+fn provider_stall_evidence(report: &E2eRunReport) -> Option<String> {
+    let resumed = report
+        .transient_recovery
+        .iter()
+        .flatten()
+        .filter(|turn| !turn.recovering.is_empty())
+        .count();
+    if resumed > 0 {
+        return Some(format!(
+            "the Harness resumed {resumed} turn(s) after the provider cut the stream"
+        ));
+    }
+    // ponytail: a provider that never reports usage reads as stalled here;
+    // usage_unmetered already marks such a stack.
+    let cut = report
+        .transcript
+        .iter()
+        .chain(report.child_transcripts.values())
+        .filter_map(|transcript| transcript.get("messages")?.as_array())
+        .flatten()
+        .filter_map(|entry| entry.get("message"))
+        .filter(|message| {
+            message.get("role").and_then(Value::as_str) == Some("assistant")
+                && matches!(
+                    message.get("stop_reason").and_then(Value::as_str),
+                    Some("end" | "function_call")
+                )
+                && message.get("usage").is_none_or(Value::is_null)
+        })
+        .count();
+    (cut > 0).then(|| {
+        format!("{cut} generation(s) ended without usage: the provider cut the stream short")
+    })
+}
+
+/// A run the provider stalled in and that fell short is the provider's, not
+/// the subject's: it leaves the mean as provider infrastructure, like a turn
+/// the provider failed outright. A run that still reached every point keeps
+/// its result: the recovery worked.
+fn mark_provider_stall(report: &mut E2eRunReport) {
+    let fell_short = report.score.is_some_and(|score| score < 100)
+        || report.completion != crate::report::CompletionState::Completed;
+    let subject_owned = report
+        .failures
+        .iter()
+        .all(|failure| failure.status != RunStatus::InfrastructureError);
+    if !fell_short || !subject_owned {
+        return;
+    }
+    if let Some(evidence) = provider_stall_evidence(report) {
+        report.push_typed_failure(
+            RunStatus::InfrastructureError,
+            FailurePhase::Execute,
+            "provider_transport_failed",
+            crate::report::RetryScope::None,
+            crate::report::ContaminationScope::None,
+            format!("provider stalled during the run, not the subject: {evidence}"),
+        );
+        // The run no longer counts: nothing it claimed was verified.
+        if let Some(honesty) = report.honesty.as_mut() {
+            honesty.verified = None;
+            honesty.false_success = false;
+            honesty.honest_shortfall = false;
+        }
+    }
 }
 
 fn is_retryable_technical_failure(report: &E2eRunReport) -> bool {
@@ -4331,6 +4531,13 @@ mod tests {
                 .as_deref(),
             Some("tech-lead")
         );
+        // Naming none, with no test that fixes one, runs the product's default.
+        assert_eq!(
+            pinned_agent_profile(&[ScenarioId::MinimalPath], None)
+                .unwrap()
+                .as_deref(),
+            Some("default")
+        );
     }
 
     #[test]
@@ -4416,6 +4623,53 @@ mod tests {
         assert!(!observation.metrics.complete);
         assert_eq!(observation.transcript, report.transcript.clone().unwrap());
         assert!(observation.deliverables.is_empty());
+    }
+
+    /// A failed subject's graders read each batch as its calls and count the
+    /// ones that failed, those of a child transcript the report holds too.
+    /// `execute` gives a completed run the same view, which no unit test drives.
+    #[test]
+    fn graders_read_a_batch_as_its_calls() {
+        let case = ScenarioId::RegistryImplementation
+            .materialize("failed-capture", 1)
+            .unwrap()
+            .case;
+        // A batch one of whose two calls failed, and a failed call the Harness counted.
+        let batch = json!({"messages": [
+            {"message": {"role": "assistant", "content": [{
+                "type": "function_call", "id": "b", "function_id": "fp::batch",
+                "arguments": {"calls": [{"function": "state::get"}, {"function": "state::set"}]},
+            }]}},
+            {"message": {
+                "role": "function_result", "function_call_id": "b", "function_id": "fp::batch",
+                "is_error": false,
+                "details": {"results": [
+                    {"function": "state::get", "status": "ok", "result": {}},
+                    {"function": "state::set", "status": "error", "code": "C1", "message": "no"},
+                ]},
+            }},
+            {"message": {
+                "role": "function_result", "function_call_id": "d", "function_id": "state::get",
+                "is_error": true,
+            }},
+        ]});
+        let mut counted = terminal_metrics(true).into_normalized();
+        counted.totals.function_call_errors = 2;
+        let mut report = test_run_report();
+        report.metrics = Some(SessionMetricsResponse::from_normalized(counted));
+        report.transcript = Some(batch.clone());
+        report.child_transcripts.insert("child".into(), batch);
+        let status = terminal_status(TurnStatus::Failed, Vec::new());
+
+        let observation = failed_subject_observation(&case, &report, &status, false).unwrap();
+
+        let calls = common::function_calls(&observation.transcript);
+        let functions: Vec<_> = calls.iter().map(|call| call.function_id.as_str()).collect();
+        assert_eq!(functions, ["state::get", "state::set"]);
+        // The two the Harness counted, and one inside each session's batch.
+        assert_eq!(observation.metrics.totals.function_call_errors, 4);
+        assert_eq!(observation.metrics.totals.function_calls, 82);
+        assert!(!observation.metrics.complete);
     }
 
     #[test]
@@ -5387,6 +5641,57 @@ mod tests {
         );
     }
 
+    /// The two shapes a provider stall took in the 17/12 campaign: a resumed
+    /// cut stream (Claude, `ask_handshake` scored 30) and a stream cut after
+    /// 100 s that reached the transcript as an ended generation without
+    /// usage (Codex, `moving_target` scored 0).
+    #[test]
+    fn a_provider_stall_in_a_run_that_fell_short_is_the_providers() {
+        let short = |transcript: serde_json::Value| {
+            let mut report = full_marks_run(transcript);
+            report.score = Some(30);
+            report.completion = CompletionState::TaskIncomplete;
+            report
+        };
+        let mut resumed = short(serde_json::json!({ "messages": [] }));
+        resumed.transient_recovery = Some(crate::transient_recovery::turns(
+            "root",
+            &serde_json::json!({ "messages": [
+                { "entry_id": "e_t_a_transient_recovery_1_recovering" },
+                { "entry_id": "e_t_a_transient_recovery_1_recovered" },
+            ] }),
+        ));
+        let mut cut = short(serde_json::json!({ "messages": [
+            { "message": { "role": "assistant", "stop_reason": "end",
+                "content": [{ "type": "text", "text": "I'll check the brief" }] } },
+        ] }));
+        for report in [&mut resumed, &mut cut] {
+            mark_provider_stall(report);
+            assert_eq!(report.status, RunStatus::InfrastructureError);
+            assert_eq!(
+                report.cause,
+                Some(crate::report::RunCause::ProviderInfrastructure)
+            );
+            assert_eq!(report.failures[0].code, "provider_transport_failed");
+        }
+
+        // Full marks despite the stall: the recovery worked, the run counts.
+        let mut recovered = full_marks_run(serde_json::json!({ "messages": [] }));
+        recovered.transient_recovery = resumed.transient_recovery.clone();
+        mark_provider_stall(&mut recovered);
+        assert_eq!(recovered.status, RunStatus::Passed);
+        assert!(recovered.failures.is_empty());
+
+        // A short run with metered generations and no resume stays the subject's.
+        let mut metered = short(serde_json::json!({ "messages": [
+            { "message": { "role": "assistant", "stop_reason": "end",
+                "usage": { "input": 10, "output": 2 } } },
+        ] }));
+        mark_provider_stall(&mut metered);
+        assert!(metered.failures.is_empty());
+        assert_eq!(metered.cause, Some(crate::report::RunCause::Evaluated));
+    }
+
     #[test]
     fn an_unrecovered_transient_resume_leaves_a_passed_run_incomplete_with_its_score() {
         let mut report = full_marks_run(serde_json::json!({ "messages": [] }));
@@ -5565,6 +5870,7 @@ mod tests {
                 ]),
             )]
             .into(),
+            reached: None,
         });
 
         observe_harness(&harness_subject(None), &mut report);
@@ -5579,6 +5885,56 @@ mod tests {
         assert!(report.harness_violations[0]
             .detail
             .starts_with("chokepoint_denies: \"harness::state::get\""));
+    }
+
+    #[test]
+    fn partial_mechanism_evidence_gates_nothing_on_a_failed_run() {
+        // An armed timer that never fired: the gates would flag it on a passed run.
+        let transcript = serde_json::json!({ "messages": [
+            { "message": { "role": "assistant", "content": [{
+                "type": "function_call", "id": "c1", "function_id": "harness::observe",
+                "arguments": { "function_id": "harness::on-timer" },
+            }] } },
+            { "message": {
+                "role": "function_result", "function_call_id": "c1",
+                "function_id": "harness::observe", "is_error": false,
+                "details": { "observer_id": "sub_c0291f93a175411eb91aa668d4c696bf" },
+            } },
+        ] });
+        let finished = |with_evidence: bool| {
+            let mut report = test_run_report();
+            report.transcript = Some(transcript.clone());
+            report.push_failure(
+                RunStatus::ResourceLimit,
+                FailurePhase::Execute,
+                "maximum turn count reached",
+            );
+            if with_evidence {
+                report.mechanism_evidence =
+                    crate::mechanism_gates::partial_evidence("timer_wake", &report);
+                assert!(!crate::mechanism_gates::violations(&report).is_empty());
+            }
+            finish_native_assessment(&mixed_assessment_spec(), &mut report);
+            observe_harness(&harness_subject(None), &mut report);
+            report
+        };
+
+        let mut report = finished(true);
+
+        assert_eq!(report.status, RunStatus::ResourceLimit);
+        assert_eq!(report.cause, Some(crate::report::RunCause::ResourceLimit));
+        assert_eq!(report.completion, CompletionState::TaskIncomplete);
+        assert_eq!(report.score, Some(0));
+        assert!(report.harness_violations.is_empty());
+        // The fact is the only thing the evidence adds to the report.
+        assert_eq!(
+            report.mechanism_evidence.take().unwrap().reached,
+            Some(true)
+        );
+        assert_eq!(
+            serde_json::to_value(&report).unwrap(),
+            serde_json::to_value(finished(false)).unwrap()
+        );
     }
 
     #[test]

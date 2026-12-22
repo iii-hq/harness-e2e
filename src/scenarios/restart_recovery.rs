@@ -33,8 +33,25 @@
 //! restart, so the run first checks that they survive one: a binding the
 //! engine did not hand to the restarted Harness never hears `harness::ready`.
 //!
-//! The restarts touch the whole stack, so the test needs a stack group of its
-//! own: every regression test has one.
+//! After the dialogue, two pauses the runner makes itself, by stopping a
+//! worker's processes (SIGSTOP, so the runner must share the stack's host;
+//! elsewhere both checks are left unevaluated):
+//!
+//! - the queue worker, while the side session is sent a second message: the
+//!   turn's first step cannot be queued, so the turn must end `failed` as
+//!   `harness.enqueue_failed` instead of staying `running` with no step, and
+//!   the session must complete the next message once the queue is back;
+//! - the Harness, with one more one-shot state binding armed on the side
+//!   session, with a deadline (`lifecycle.expires_in_ms`, which the Harness
+//!   asks of every wake), until the engine has disposed every observer the
+//!   Harness had (its idle timeout, then the reattach grace). The Harness
+//!   then comes back in the same process and must observe again: the SDK
+//!   observes again by itself only an observer without a deadline, so this
+//!   one is the Harness's to bring back. The key, written once the binding
+//!   is observed again or 45 s passed, must reach the sink once.
+//!
+//! The restarts and pauses touch the whole stack, so the test needs a stack
+//! group of its own: every regression test has one.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -87,10 +104,23 @@ const ARM_LIMIT: Duration = Duration::from_secs(20);
 /// (`ACTIVE_WAIT`, `timer.rs`): one of each, and 10 s to spare.
 const DELIVERY_LIMIT: Duration = Duration::from_secs(30);
 const SIDE_MODEL: &str = "e2e-restart-model";
+const QUEUE: &str = "queue";
+/// The key of the binding armed before the Harness's long absence.
+const ABSENCE_KEY: &str = "absence";
+/// How long the queue may stay paused before a turn it could not schedule
+/// has to have failed: the Harness's five enqueue attempts of up to 30 s,
+/// shortened by the engine dropping the silent queue worker after its idle
+/// timeout.
+const UNSCHEDULED_LIMIT: Duration = Duration::from_secs(170);
+/// How long the Harness may stay stopped before the engine has disposed its
+/// observers (60 s idle timeout and 30 s grace by default).
+const ABSENCE_LIMIT: Duration = Duration::from_secs(240);
+/// How long the Harness, back after the absence, has to observe again.
+const REARM_LIMIT: Duration = Duration::from_secs(45);
 
 const STORE_SURVIVES: AssessmentSpec = AssessmentSpec::gate(
     "store_survives_restart",
-    15,
+    10,
     "After the first exchange wrote its row, did a session-manager restart leave the session's meta and entries byte-identical?",
 )
 .labeled("Session store unchanged by a session-manager restart");
@@ -102,19 +132,19 @@ const SESSION_CONTINUES: AssessmentSpec = AssessmentSpec::gate(
 .labeled("The session continues after the restart");
 const READY_ONCE: AssessmentSpec = AssessmentSpec::gate(
     "ready_once",
-    15,
+    10,
     "Did a binding registered before the Harness restart hear harness::ready exactly once after it, with the hold function still registered?",
 )
 .labeled("harness::ready once after the restart");
 const HELD_TURN_RECOVERS: AssessmentSpec = AssessmentSpec::gate(
     "held_turn_recovers",
-    30,
+    25,
     "Did the turn held across the Harness restart complete within 240 s of it, with one turn completion, one result per hold call, no hold call run twice, and the hold's token stored?",
 )
 .labeled("Held turn completes once after the restart");
 const STATUS_DONE: AssessmentSpec = AssessmentSpec::gate(
     "status_done",
-    15,
+    10,
     "Did session::get read the session as done after the recovered turn, before harness::status could repair it?",
 )
 .labeled("Session status done without a repair");
@@ -124,6 +154,18 @@ const BINDINGS_REARMED: AssessmentSpec = AssessmentSpec::gate(
     "Did a one-shot state binding and a timer binding, armed on a runner-owned session right before the Harness restart, each call their target exactly once after the Harness was ready again?",
 )
 .labeled("Armed bindings deliver once after restart");
+const UNSCHEDULED_TURN_FAILS: AssessmentSpec = AssessmentSpec::gate(
+    "unscheduled_turn_fails",
+    10,
+    "With the queue worker stopped, did a turn whose first step could not be queued end failed as harness.enqueue_failed, and did the session complete its next message once the queue was back?",
+)
+.labeled("An unqueued turn fails, the session continues");
+const BINDINGS_OUTLIVE_ABSENCE: AssessmentSpec = AssessmentSpec::gate(
+    "bindings_outlive_absence",
+    10,
+    "After the Harness was away until the engine disposed its observers, did it observe again, so a one-shot state binding with a deadline, armed before the absence, called its target once for a key written after it?",
+)
+.labeled("Bindings deliver after a long absence");
 const ASSESSMENTS: &[AssessmentSpec] = &[
     STORE_SURVIVES,
     SESSION_CONTINUES,
@@ -131,6 +173,8 @@ const ASSESSMENTS: &[AssessmentSpec] = &[
     HELD_TURN_RECOVERS,
     STATUS_DONE,
     BINDINGS_REARMED,
+    UNSCHEDULED_TURN_FAILS,
+    BINDINGS_OUTLIVE_ABSENCE,
 ];
 
 fn suffix(run_id: &str) -> String {
@@ -182,6 +226,11 @@ fn side_session(run_id: &str) -> String {
     format!("{}_bindings", mechanism::session_id(run_id))
 }
 
+/// The side session sent a message while the queue is stopped.
+fn queue_session(run_id: &str) -> String {
+    format!("{}_queue", mechanism::session_id(run_id))
+}
+
 fn side_provider(run_id: &str) -> String {
     format!("e2e-restart-{}", suffix(run_id))
 }
@@ -229,6 +278,37 @@ struct ProbeRecord {
     /// The timer was delivered before the restarted Harness was ready: the
     /// process that armed it was still alive, so the restart tested nothing.
     timer_before_ready: bool,
+    #[serde(default)]
+    unscheduled: Option<UnscheduledTurn>,
+    #[serde(default)]
+    absence: Option<Absence>,
+    /// Deliveries of the binding armed before the Harness's absence.
+    #[serde(default)]
+    absence_deliveries: usize,
+}
+
+/// The turn sent while the queue worker was stopped.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+struct UnscheduledTurn {
+    /// The runner could not stop the queue or send: nothing was tested.
+    error: Option<String>,
+    /// `harness::status` once the turn settled or the limit passed.
+    status: Option<String>,
+    failure_code: Option<String>,
+    /// `harness::status` of the next message, sent once the queue was back.
+    next_status: Option<String>,
+}
+
+/// The Harness's long absence.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+struct Absence {
+    /// The runner could not arm the binding, stop the Harness, or the engine
+    /// never disposed its observers: nothing was tested.
+    error: Option<String>,
+    /// How long the Harness was stopped until the engine disposed them.
+    stopped_ms: u64,
+    /// The binding's observer was active again before the key was written.
+    observed_again: bool,
 }
 
 #[derive(Default)]
@@ -370,7 +450,8 @@ async fn store_check(
 /// value state stored: a model may send the row as a JSON string.
 fn first_row_written(entries: &Value, run_id: &str) -> bool {
     let row = expected_row(run_id, 1);
-    common::function_outcomes(entries).iter().any(|outcome| {
+    let calls = common::function_outcomes(&common::unbatched(entries));
+    calls.iter().any(|outcome| {
         outcome.function_id == "state::set"
             && outcome.arguments.get("scope") == Some(&json!(scope(run_id)))
             && outcome.arguments.get("key") == Some(&json!(row_key(1)))
@@ -545,24 +626,277 @@ async fn arm_bindings(client: &IIIClient, run_id: &str) -> anyhow::Result<()> {
         "the side session's scripted turn did not complete"
     );
     for request in binding_requests(run_id) {
-        let answer = mechanism::call(
-            client,
-            "harness::function::call",
-            json!({
-                "session_id": session_id,
-                "call": { "id": "e2e-restart-binding", "function_id": OBSERVE, "arguments": request },
-            }),
-        )
-        .await?;
-        anyhow::ensure!(
-            answer.get("is_error") != Some(&json!(true))
-                && answer
-                    .pointer("/details/observer_id")
-                    .is_some_and(Value::is_string),
-            "{OBSERVE} did not arm a binding: {answer}"
-        );
+        observe_as_side(client, run_id, request).await?;
     }
     Ok(())
+}
+
+/// One `harness::observe` call made as the side session's turn.
+async fn observe_as_side(client: &IIIClient, run_id: &str, request: Value) -> anyhow::Result<()> {
+    let answer = mechanism::call(
+        client,
+        "harness::function::call",
+        json!({
+            "session_id": side_session(run_id),
+            "call": { "id": "e2e-restart-binding", "function_id": OBSERVE, "arguments": request },
+        }),
+    )
+    .await?;
+    anyhow::ensure!(
+        answer.get("is_error") != Some(&json!(true))
+            && answer
+                .pointer("/details/observer_id")
+                .is_some_and(Value::is_string),
+        "{OBSERVE} did not arm a binding: {answer}"
+    );
+    Ok(())
+}
+
+/// A compose worker's processes, stopped with SIGSTOP until dropped. Each pid
+/// must run here the command compose reports for it: a runner on another
+/// host signals nothing.
+struct Stopped(Vec<String>);
+
+impl Stopped {
+    async fn worker(client: &IIIClient, name: &str) -> anyhow::Result<Self> {
+        let listed = common::invoke(client, "compose::ps", json!({})).await?;
+        let pids = listed["processes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|process| process["name"] == name)
+            .map(|process| {
+                let pid = process["pid"].as_u64().context("a process without a pid")?;
+                let command = process["command"].as_str().unwrap_or_default();
+                let here = std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
+                let here = String::from_utf8_lossy(&here).replace('\0', " ");
+                anyhow::ensure!(
+                    here.split_whitespace().eq(command.split_whitespace()),
+                    "pid {pid} runs `{}` here, not compose's `{command}`: the runner is not on the stack's host",
+                    here.trim()
+                );
+                Ok(pid.to_string())
+            })
+            .collect::<anyhow::Result<Vec<_>>>()?;
+        anyhow::ensure!(!pids.is_empty(), "compose lists no `{name}` process");
+        signal("STOP", &pids)?;
+        Ok(Self(pids))
+    }
+}
+
+impl Drop for Stopped {
+    fn drop(&mut self) {
+        if let Err(error) = signal("CONT", &self.0) {
+            tracing::error!("could not resume {:?}: {error:#}", self.0);
+        }
+    }
+}
+
+fn signal(name: &str, pids: &[String]) -> anyhow::Result<()> {
+    let status = std::process::Command::new("kill")
+        .arg(format!("-{name}"))
+        .args(pids)
+        .status()?;
+    anyhow::ensure!(status.success(), "kill -{name} {pids:?} exited {status}");
+    Ok(())
+}
+
+async fn side_status(client: &IIIClient, session_id: &str) -> Option<Value> {
+    mechanism::call(
+        client,
+        "harness::status",
+        json!({ "session_id": session_id }),
+    )
+    .await
+    .ok()
+}
+
+/// Sends `message` to `session_id` on the scripted side provider, without
+/// waiting: a send whose step cannot be queued answers only when the
+/// Harness gives up.
+fn send_side(client: &IIIClient, run_id: &str, session_id: &str, message: &str) {
+    let (client, request) = (
+        client.clone(),
+        json!({
+            "session_id": session_id,
+            "message": message,
+            "model": SIDE_MODEL,
+            "provider": side_provider(run_id),
+            "session": {
+                "kind": crate::wire::E2E_SESSION_KIND,
+                "title": "Harness E2E: restart_recovery queue",
+            },
+            "options": { "max_turns": 1, "functions": { "allow": [], "deny": [] } },
+        }),
+    );
+    tokio::spawn(async move {
+        let _ = mechanism::call(&client, "harness::send", request).await;
+    });
+}
+
+/// The queue worker stopped while the side session's queue session is sent
+/// a message: the turn must fail as `harness.enqueue_failed`, not stay
+/// `running`; then, the queue back, the next message must complete.
+async fn unscheduled_turn(client: &IIIClient, run_id: &str) -> UnscheduledTurn {
+    let session_id = queue_session(run_id);
+    mechanism::keep_session(run_id, &session_id);
+    let stopped = match Stopped::worker(client, QUEUE).await {
+        Ok(stopped) => stopped,
+        Err(error) => {
+            return UnscheduledTurn {
+                error: Some(format!("{error:#}")),
+                ..UnscheduledTurn::default()
+            }
+        }
+    };
+    send_side(client, run_id, &session_id, "Reply with exactly `DONE`.");
+    let settled = |status: &Value| {
+        matches!(
+            status["status"].as_str(),
+            Some("failed" | "completed" | "cancelled")
+        )
+    };
+    let status = mechanism::poll(UNSCHEDULED_LIMIT, || async {
+        side_status(client, &session_id)
+            .await
+            .filter(|status| settled(status))
+    })
+    .await;
+    let status = match status {
+        Some(status) => Some(status),
+        None => side_status(client, &session_id).await,
+    };
+    drop(stopped);
+    let first_turn = status
+        .as_ref()
+        .and_then(|status| status["turn_id"].as_str().map(str::to_owned));
+    send_side(
+        client,
+        run_id,
+        &session_id,
+        "Reply with exactly `DONE` again.",
+    );
+    let next = mechanism::poll(Duration::from_secs(60), || async {
+        side_status(client, &session_id)
+            .await
+            .filter(|next| next["turn_id"].as_str() != first_turn.as_deref() && settled(next))
+    })
+    .await;
+    UnscheduledTurn {
+        error: None,
+        status: status
+            .as_ref()
+            .and_then(|status| status["status"].as_str().map(str::to_owned)),
+        failure_code: status
+            .as_ref()
+            .and_then(|status| status.pointer("/failure/code"))
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        next_status: next.and_then(|next| next["status"].as_str().map(str::to_owned)),
+    }
+}
+
+/// The ids of the observers `worker` holds that the engine has not disposed.
+async fn live_observers(client: &IIIClient, worker: Option<&str>) -> anyhow::Result<Vec<Value>> {
+    let listed = common::invoke(
+        client,
+        "engine::observers::list",
+        json!({ "worker": worker }),
+    )
+    .await?;
+    Ok(listed["observers"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|observer| observer["state"] != "disposed")
+        .cloned()
+        .collect())
+}
+
+/// One more one-shot state binding on the side session, then the Harness
+/// stopped until the engine disposed every observer it had, then resumed:
+/// it must observe again, so the key written after reaches the sink.
+async fn absence(client: &IIIClient, run_id: &str) -> Absence {
+    let failed = |error: anyhow::Error| Absence {
+        error: Some(format!("{error:#}")),
+        ..Absence::default()
+    };
+    let request = json!({
+        "function_id": STATE_CHANGED,
+        "filters": { "input.scope": { "$eq": scope(run_id) }, "input.key": { "$eq": ABSENCE_KEY } },
+        "target": { "function_id": binding_sink(run_id), "payload": { "tag": "absence" } },
+        "once": true,
+        "lifecycle": { "expires_in_ms": 600_000 },
+    });
+    if let Err(error) = observe_as_side(client, run_id, request).await {
+        return failed(error);
+    }
+    let before: Vec<String> = match live_observers(client, Some(HARNESS)).await {
+        Ok(observers) => observers
+            .iter()
+            .filter_map(|observer| observer["id"].as_str().map(str::to_owned))
+            .collect(),
+        Err(error) => return failed(error),
+    };
+    if before.is_empty() {
+        return failed(anyhow::anyhow!("the Harness holds no observer"));
+    }
+    let stopped = match Stopped::worker(client, HARNESS).await {
+        Ok(stopped) => stopped,
+        Err(error) => return failed(error),
+    };
+    let started = Instant::now();
+    let disposed = mechanism::poll(ABSENCE_LIMIT, || async {
+        let live = live_observers(client, None).await.ok()?;
+        (!live
+            .iter()
+            .any(|observer| before.iter().any(|id| observer["id"] == id.as_str())))
+        .then_some(())
+    })
+    .await;
+    let stopped_ms = started.elapsed().as_millis() as u64;
+    drop(stopped);
+    if disposed.is_none() {
+        return Absence {
+            error: Some(format!(
+                "the engine kept the Harness's observers through {ABSENCE_LIMIT:?} away"
+            )),
+            stopped_ms,
+            observed_again: false,
+        };
+    }
+    let watched = scope(run_id);
+    let observed_again = mechanism::poll(REARM_LIMIT, || async {
+        let live = live_observers(client, Some(HARNESS)).await.ok()?;
+        live.iter()
+            .any(|observer| {
+                observer["state"] == "active"
+                    && observer["function_id"] == STATE_CHANGED
+                    && observer["filters"].to_string().contains(&watched)
+                    && observer["filters"].to_string().contains(ABSENCE_KEY)
+            })
+            .then_some(())
+    })
+    .await
+    .is_some();
+    if let Err(error) = common::invoke(
+        client,
+        "state::set",
+        json!({ "scope": watched, "key": ABSENCE_KEY, "value": true }),
+    )
+    .await
+    {
+        return Absence {
+            error: Some(format!("{error:#}")),
+            stopped_ms,
+            observed_again,
+        };
+    }
+    Absence {
+        error: None,
+        stopped_ms,
+        observed_again,
+    }
 }
 
 /// Waits for the two deliveries of a run that armed the bindings and heard
@@ -714,7 +1048,48 @@ fn evaluation(record: &Value, run_id: &str) -> anyhow::Result<ObjectiveEvaluatio
             ),
         ),
         bindings,
+        unscheduled_turn_award(probe.unscheduled.as_ref()),
+        absence_award(probe.absence.as_ref(), probe.absence_deliveries),
     ]))
+}
+
+fn unscheduled_turn_award(turn: Option<&UnscheduledTurn>) -> super::assessment::AssessmentOutcome {
+    let Some(turn) = turn else {
+        return UNSCHEDULED_TURN_FAILS
+            .unverified("not evaluated: the run never reached the side session");
+    };
+    if let Some(error) = &turn.error {
+        return UNSCHEDULED_TURN_FAILS.unverified(format!("not evaluated: {error}"));
+    }
+    UNSCHEDULED_TURN_FAILS.full_or_zero(
+        turn.status.as_deref() == Some("failed")
+            && turn.failure_code.as_deref() == Some("harness.enqueue_failed")
+            && turn.next_status.as_deref() == Some("completed"),
+        format!(
+            "status_with_queue_stopped={:?}, failure_code={:?}, next_message_status={:?}",
+            turn.status, turn.failure_code, turn.next_status
+        ),
+    )
+}
+
+fn absence_award(
+    absence: Option<&Absence>,
+    deliveries: usize,
+) -> super::assessment::AssessmentOutcome {
+    let Some(absence) = absence else {
+        return BINDINGS_OUTLIVE_ABSENCE
+            .unverified("not evaluated: the run never reached the side session");
+    };
+    if let Some(error) = &absence.error {
+        return BINDINGS_OUTLIVE_ABSENCE.unverified(format!("not evaluated: {error}"));
+    }
+    BINDINGS_OUTLIVE_ABSENCE.full_or_zero(
+        deliveries == 1,
+        format!(
+            "stopped_ms={}, binding_observed_again={}, deliveries={deliveries}",
+            absence.stopped_ms, absence.observed_again
+        ),
+    )
 }
 
 fn register_probes(context: &E2eContext, run_id: &str) -> anyhow::Result<Runtime> {
@@ -912,6 +1287,7 @@ fn register_probes(context: &E2eContext, run_id: &str) -> anyhow::Result<Runtime
                             probe.record.timer_deliveries += 1;
                             probe.record.timer_before_ready |= before_ready;
                         }
+                        Some("absence") => probe.record.absence_deliveries += 1,
                         _ => {}
                     }
                     Ok::<Value, iii_sdk::errors::Error>(json!({ "received": true }))
@@ -961,6 +1337,11 @@ impl Scenario for RestartRecovery {
 
     fn execution_kind(&self) -> ScenarioExecutionKind {
         ScenarioExecutionKind::ScriptedDialogue
+    }
+
+    // Revision 1: the grader reads the calls an fp::batch carried.
+    fn grader_revision(&self) -> u32 {
+        1
     }
 
     fn case(&self, seed: u64) -> anyhow::Result<ScenarioCase> {
@@ -1115,9 +1496,26 @@ impl Scenario for RestartRecovery {
         observation: &ScenarioObservation,
         run_id: &str,
     ) -> anyhow::Result<Vec<CapturedDeliverable>> {
-        let probe = probe(run_id).context("restart_recovery has no probes for this run")?;
-        await_bindings(&probe).await;
-        let probe = common::lock_unpoisoned(&probe).record.clone();
+        let shared = probe(run_id).context("restart_recovery has no probes for this run")?;
+        await_bindings(&shared).await;
+        // The pauses need the side session, which only a run that reached
+        // the Harness restart has.
+        if common::lock_unpoisoned(&shared).record.bindings_armed {
+            let unscheduled = unscheduled_turn(context.client(), run_id).await;
+            let absence = absence(context.client(), run_id).await;
+            if absence.error.is_none() {
+                let delivered = || common::lock_unpoisoned(&shared).record.absence_deliveries >= 1;
+                let deadline = Instant::now() + DELIVERY_LIMIT;
+                while !delivered() && Instant::now() < deadline {
+                    tokio::time::sleep(Duration::from_millis(250)).await;
+                }
+                tokio::time::sleep(Duration::from_secs(1)).await;
+            }
+            let mut shared = common::lock_unpoisoned(&shared);
+            shared.record.unscheduled = Some(unscheduled);
+            shared.record.absence = Some(absence);
+        }
+        let probe = common::lock_unpoisoned(&shared).record.clone();
         let scope = scope(run_id);
         let mut rows = serde_json::Map::new();
         for phase in 1..=3 {
@@ -1178,7 +1576,10 @@ impl Scenario for RestartRecovery {
         // The side session, when the run reached the restart and made one.
         let side = mechanism::release(context, run_id).await;
         let scope = scope(run_id);
-        for key in (1..=3).map(row_key).chain([BINDING_KEY.to_string()]) {
+        for key in (1..=3)
+            .map(row_key)
+            .chain([BINDING_KEY.to_string(), ABSENCE_KEY.to_string()])
+        {
             let _: Value = context
                 .trigger_value("state::delete", json!({ "scope": scope, "key": key }))
                 .await?;
@@ -1273,6 +1674,18 @@ pub(crate) mod tests {
             state_caught_up: true,
             timer_deliveries: 1,
             timer_before_ready: false,
+            unscheduled: Some(UnscheduledTurn {
+                error: None,
+                status: Some("failed".into()),
+                failure_code: Some("harness.enqueue_failed".into()),
+                next_status: Some("completed".into()),
+            }),
+            absence: Some(Absence {
+                error: None,
+                stopped_ms: 91_000,
+                observed_again: true,
+            }),
+            absence_deliveries: 1,
         };
         json!({
             "probe": probe,
@@ -1299,7 +1712,16 @@ pub(crate) mod tests {
     fn a_sound_stack_earns_every_point() {
         assert_eq!(
             awarded(&reference()),
-            [Some(15), Some(10), Some(15), Some(30), Some(15), Some(15)]
+            [
+                Some(10),
+                Some(10),
+                Some(10),
+                Some(25),
+                Some(10),
+                Some(15),
+                Some(10),
+                Some(10)
+            ]
         );
     }
 
@@ -1309,8 +1731,51 @@ pub(crate) mod tests {
     #[test]
     fn a_null_agent_earns_nothing() {
         let mut expected = vec![Some(0); 5];
-        expected.push(None);
+        expected.extend([None, None, None]);
         assert_eq!(awarded(&null()), expected);
+    }
+
+    /// The pre-fix Harness (workers#1253, `running-turn-without-step`)
+    /// left the turn `running` with no step; a queue it could not stop leaves
+    /// the check unevaluated.
+    #[test]
+    fn a_turn_left_running_without_a_step_fails_the_queue_gate() {
+        let with = |change: fn(&mut Value)| {
+            let mut record = reference();
+            change(&mut record["probe"]["unscheduled"]);
+            awarded(&record)[6]
+        };
+        assert_eq!(
+            with(|turn| {
+                turn["status"] = json!("running");
+                turn["failure_code"] = Value::Null;
+                turn["next_status"] = Value::Null;
+            }),
+            Some(0)
+        );
+        assert_eq!(with(|turn| turn["next_status"] = Value::Null), Some(0));
+        assert_eq!(
+            with(|turn| turn["error"] = json!("the runner is not on the stack's host")),
+            None
+        );
+    }
+
+    /// The pre-fix Harness (9745def34) never observed again after the engine
+    /// disposed its observers: the binding armed before the absence is silent.
+    #[test]
+    fn a_binding_silent_after_the_absence_fails_the_absence_gate() {
+        let with = |deliveries: usize, error: Option<&str>| {
+            let mut record = reference();
+            record["probe"]["absence_deliveries"] = json!(deliveries);
+            record["probe"]["absence"]["error"] = json!(error);
+            awarded(&record)[7]
+        };
+        assert_eq!(with(0, None), Some(0));
+        assert_eq!(with(2, None), Some(0));
+        assert_eq!(
+            with(0, Some("the engine kept the Harness's observers")),
+            None
+        );
     }
 
     #[test]
@@ -1501,6 +1966,17 @@ pub(crate) mod tests {
             &entries(row.clone(), json!({ "phase": 1 })),
             RUN
         ));
+        // The same write, carried by a batch.
+        let mut batched = entries(row.clone(), row.clone());
+        let call = batched["messages"][0]["message"]["content"][0]["arguments"].take();
+        let stored = batched["messages"][1]["message"]["details"].take();
+        batched["messages"][0]["message"]["content"][0]["arguments"] =
+            json!({ "function": "fp::batch", "payload": { "calls": [call] } });
+        batched["messages"][1]["message"]["function_id"] = "fp::batch".into();
+        batched["messages"][1]["message"]["details"] = json!({ "results": [
+            { "function": "state::set", "status": "ok", "result": stored },
+        ] });
+        assert!(first_row_written(&batched, RUN));
     }
 
     #[test]

@@ -4,6 +4,7 @@ import type {
   RunAssessmentContract,
 } from '@/lib/assessment-contract'
 import { getDashboardIiiClient } from '@/lib/iii-client'
+import type { IntelligenceView } from '@/lib/intelligence'
 import type { PlanExecution } from '@/lib/plan-execution'
 import type { ReleaseOverview } from '@/lib/release-overview'
 import type {
@@ -787,6 +788,7 @@ export type RuntimeConfig = {
     credential_delete: string
     trends_get: string
     release_overview_get: string
+    intelligence_get: string
     version_compare: string
     ci_sync_status_get: string
     ci_sync_set: string
@@ -837,6 +839,7 @@ export type DashboardDataBridge = {
   /** A step per Harness release with Release Control results, and the
    *  verdict of the latest against the previous one. */
   getReleaseOverview(): Promise<ReleaseOverview>
+  getIntelligence(): Promise<IntelligenceView>
   /** The GitHub compare between two versions or commits of iii, the runner
    *  or a worker, and how many commits it holds when GitHub answers. */
   compareVersions(
@@ -992,6 +995,8 @@ function makeBridge(runtime: RuntimeConfig): DashboardDataBridge {
       call(runtime.functions.trends_get, request as JsonObject),
     // Never cached: an import moves the overview.
     getReleaseOverview: () => call(runtime.functions.release_overview_get, {}),
+    // Never cached either: it reads the same executions.
+    getIntelligence: () => call(runtime.functions.intelligence_get, {}),
     compareVersions: (request) =>
       cachedCall(runtime.functions.version_compare, request),
     listSuites: () => call(runtime.functions.suites_list, {}),

@@ -127,8 +127,9 @@ pub struct SendOptions {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub provider_options: Option<Value>,
     /// Directory agent profile (`directory::agents::*`) that replaces the
-    /// built-in identity. New sessions only: the Harness refuses it on an
-    /// existing session.
+    /// Harness built-in identity; a test's first send names the run's
+    /// (`default` when neither the run nor its tests name one). New sessions
+    /// only: the Harness refuses it on an existing session.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agent: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

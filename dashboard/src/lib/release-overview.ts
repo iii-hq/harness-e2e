@@ -95,7 +95,8 @@ export type CombinationDelta = {
   also_changed: VersionChange[]
   tests_left_out: LeftOutTest[]
   /** The latest against the previous over the tests compared, as
-   *  `harness-e2e compare` reads them; only on the latest step. */
+   *  `harness-e2e compare` reads them; its lost-runs guard also reads a test
+   *  one side never counted. Only on the latest step. */
   calibrated?: VerdictSummary | null
 }
 
