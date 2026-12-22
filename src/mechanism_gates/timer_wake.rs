@@ -33,6 +33,14 @@ fn called_at(transcript: &Value, call_id: &str) -> Option<i64> {
         .as_i64()
 }
 
+/// Whether the run asked for a timer, whatever the registration's outcome.
+pub(super) fn reached(transcript: &Value) -> bool {
+    function_outcomes(transcript).iter().any(|outcome| {
+        outcome.function_id == "harness::observe"
+            && outcome.arguments["function_id"] == "harness::on-timer"
+    })
+}
+
 pub(super) fn gates(run: &Run<'_>) -> Vec<Broken> {
     let mut broken = Vec::new();
     let Some(timer) = function_outcomes(run.transcript)
@@ -299,5 +307,23 @@ mod tests {
     #[test]
     fn a_run_that_armed_no_timer_is_left_to_the_criteria() {
         assert!(gates_of(Vec::new()).is_empty());
+    }
+
+    #[test]
+    fn a_run_reached_the_timer_when_it_asked_for_one_whatever_the_outcome() {
+        let reached = crate::mechanism_gates::reached;
+        let woke = woken(SUB, 7_001, "deepseek-flash");
+        assert_eq!(
+            reached(ID, &json!({"messages": woke.clone()}), None),
+            Some(true)
+        );
+        let mut refused = woke;
+        refused[2]["message"]["is_error"] = json!(true);
+        assert_eq!(reached(ID, &json!({"messages": refused}), None), Some(true));
+        assert_eq!(reached(ID, &json!({"messages": []}), None), Some(false));
+        assert_eq!(
+            reached("persistent_state", &json!({"messages": []}), None),
+            None
+        );
     }
 }

@@ -258,12 +258,14 @@ both sides' measures over the compared tests, their counted runs,
 `score_delta` and `completed_delta` (completed over counted runs, in
 percentage points), each rounded to 0.1, `also_changed` (the iii engine and the
 runner between the two executions) and, on the latest step only, its
-`calibrated` verdict. A combination left out says why: `only_in_one_release`,
-`nothing_alike`, `no_completed_execution`, or `all_runs_infra_failed` with the
-other release's runs of it. A local or Docker execution sits beside its release
-(the Harness it ran, else the release current when it started) with its
-combination and point, and never counts; other CI runs are only counted, as
-`outside_release_control`.
+`calibrated` verdict, which also reads the runs of a test one side never
+counted, for its lost-runs share and its no-cause warning, never for a score or
+a cost. A combination left out says why:
+`only_in_one_release`, `nothing_alike`, `no_completed_execution`, or
+`all_runs_infra_failed` with the other release's runs of it. A local or Docker
+execution sits beside its release (the Harness it ran, else the release current
+when it started) with its combination and point, and never counts; other CI runs
+are only counted, as `outside_release_control`.
 
 **Group by** (`&group=execution|day|release` in the hash; release is the default
 and is named only when asked for) draws one point per day, on the reader's

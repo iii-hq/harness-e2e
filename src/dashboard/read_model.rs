@@ -1240,6 +1240,10 @@ impl DashboardReadModel {
                         counted: run
                             .technical
                             .map_or(run.score.is_some(), |t| t == TechnicalState::Valid),
+                        cause: run
+                            .cause
+                            .and_then(|cause| serde_json::to_value(cause).ok())
+                            .and_then(|word| word.as_str().map(str::to_owned)),
                         harness_failed: run.harness_failed(),
                         completed: run.completion == CompletionState::Completed,
                         score: run.score,
@@ -2453,6 +2457,7 @@ mod tests {
         run.transcript = Some(json!({ "messages": [
             { "custom": { "custom_type": "model_notice", "data": { "kind": "registry-changed" } } },
         ] }));
+        run.cause = Some(RunCause::InvalidProviderRequest);
         run.update_efficiency();
         run.efficiency.as_mut().unwrap().technical_attempts = 3;
         let efficiency = run.efficiency.as_mut().unwrap();
@@ -2502,6 +2507,8 @@ mod tests {
             (2.0, 1.0, 0.0)
         );
         assert_eq!(run.prefix_divergences, Some(2.0));
+        // The cause as a results document writes it.
+        assert_eq!(run.cause.as_deref(), Some("invalid_provider_request"));
     }
 
     /// A completed record of the test report, started at `started_at`.

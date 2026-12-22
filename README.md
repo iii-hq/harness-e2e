@@ -311,7 +311,15 @@ for it), so while one of these attempts runs, every step on the stack makes one
 extra round trip to the runner. `persistent_state`'s observer also appends one
 line to the prompt, which its behavior digest covers, and its gate requires
 each step's messages to begin with the messages of the step before: the
-Harness never rewrites what it already sent.
+Harness never rewrites what it already sent. `mechanism_evidence.reached` says
+whether the run reached the mechanism at all. For `context_pressure` it is true
+when the run compacted, else it compares the last billed prompt with the usable
+window (at or past it is reached), and it is absent when that cannot be read:
+the window is unknown, no step recorded its usage, or the context overflowed
+without a compaction after a last billed prompt under the window. For
+`timer_wake` it is a `harness::on-timer` observe call. It is absent for any
+other scenario. No gate reads it, and `compare` warns when the base arm rarely
+did.
 
 Each criterion has a `description`, the question the subject is scored on, and
 a `label`, a 3–8 word statement the test card shows ("Stored record matches
@@ -1535,17 +1543,22 @@ about US$45.
 
 A/A, to check the calibration: dispatch the same stack of
 `stacks/harness-ab/` twice as both arms, the same suite and model, and compare
-them as below. "Cannot tell" or "no difference" is the expected result. By
-design a version against itself reads better, worse or a qualifier at most
-about 2α = 5% of the time: quality moves either way at α/2, the cost either
-way at α/2, and a test falls beyond the margin on its own at α over all the
-tests together. Drawing both arms with replacement from one arm of the pair
-below, the four arms in turn (SplitMix64 seed 5 for the draws, each
-comparison seeded with its index), 3,000 comparisons each at the default
-rule, it did in 3.6%, 3.7% and 3.5% of them at 5, 9 and 11 runs per test
-(better or worse alone, 2.8%, 2.9% and 3.1%); with every compared test in
-Holm's count, as before tests whose runs all score the same left it, 3.5%,
-3.7% and 3.5%.
+them as below. "Cannot tell" or "no difference" is the expected result;
+better, worse or a qualifier is a false signal. Each part of it is bounded by
+design, without a claim that the parts sum to 5%: quality moves either way at
+α/2, the cost either way at α/2, a test falls beyond the margin on its own at
+α over all the tests together, and B completes fewer at α/2. What is enforced
+is measured: the calibration test holds the rate at which a version against
+itself gives a false signal under 5% on the golden arms. The calibration draws
+counted runs only, so the lost-runs guard never fires in it, and a verdict held
+for lost runs is outside the calibration. Drawing both arms with replacement
+from one arm of the pair below, the four arms in turn (SplitMix64 seed 5 for
+the draws, each comparison seeded with its index), 3,000 comparisons each at
+the default rule, a version against itself gave one in 3.6%, 3.7% and 3.4%
+of them at 5, 9 and 11 runs per test (better or worse alone, 2.8%, 3.0% and
+2.9%; held by the completion guard, 0.0% at each size); with every compared
+test in Holm's count, as before tests whose runs all score the same left it,
+3.5%, 3.7% and 3.5% (measured before the completion guard).
 
 A/B: dispatch the suite once with each stack (for example
 `1.8.44.yaml` and `1.8.50.yaml`), pass the YAML as `stack`:
@@ -1572,15 +1585,36 @@ has no `scenarios` list, and a scenario without a `scenario_id`, are skipped
 with a warning that names the file. `--margin` (5 points, a finite number
 above 0), `--equivalence` (0.05, between 0 and 1), `--permutations` (10,000,
 at least 1) and `--seed` (0) change the rule; `--json` prints the comparison
-whole. The Console's comparison of two executions shows the same verdict,
+whole.
+
+`--fail-on` makes CI fail on chosen verdicts: it takes verdict words,
+comma-separated or repeated, `better`, `no_difference`, `worse`,
+`cannot_tell`, and `unavailable` for no calibrated verdict (no test both arms
+ran, or a single run per test on a side). It matches the
+verdict, never its qualifier. Without it compare exits 0 whatever the verdict,
+which `scripts/harness_ab.py` and `scripts/memory_gain.py` rely on.
+
+| Exit | When |
+|---|---|
+| 0 | the comparison printed, its verdict not listed in `--fail-on` (always, without it) |
+| 1 | an error: an arm with no run or that cannot be read, a rule value out of range |
+| 2 | a usage error, an unknown `--fail-on` word among them |
+| 3 | the comparison printed, its verdict listed in `--fail-on` |
+
+A held verdict reads `cannot_tell`, so a gate that must catch a regression
+whose arm also lost runs lists `worse,cannot_tell`.
+
+The Console's comparison of two executions shows the same verdict,
 read by the worker (`e2e::dashboard::execution-verdict`) once both have
 finished, and the Trends overview shows it, with its warnings, for each
 combination of the latest release against the previous one, or says there is
-none when a side ran one run per test. `python3 scripts/harness_ab.py A_DIR
-B_DIR` keeps its tables per metric and per scenario, whose intervals only
-describe the spread, and ends with this verdict; it exits 1 when the runner is
-missing or fails, and arms that share no test print empty tables and the
-runner's answer that there is no verdict.
+none when a side ran one run per test. A Trends projection written before run
+causes names none, so, as an old report is not, it is never held for lost
+runs. `python3 scripts/harness_ab.py A_DIR B_DIR` keeps its tables per metric
+and per scenario, whose intervals only describe the spread, and ends with
+this verdict; it exits 1 when the runner is missing or fails, and arms that
+share no test print empty tables and the runner's answer that there is no
+verdict.
 
 Only counted runs enter, those whose cause is the subject's (a run without a
 cause, or with a cause this version does not know, falls back to `technical`,
@@ -1597,9 +1631,10 @@ over tests of each test's mean, with a margin of 5 points. Cost is the
 efficiency that decides, set before looking: `cost.subject_usd`, the sum over
 tests of each test's mean, shown as a relative change and tested as the
 difference of the sums (a ratio of the sums let one run made 5% cheaper turn
-"cannot tell" into "worse" when the arms had uneven runs). Completion, time,
-the processed prompt, the context per turn and its peak are shown beside it
-and decide nothing. Each question is a permutation test that exchanges the A
+"cannot tell" into "worse" when the arms had uneven runs). Completion shown
+to fall holds back better and no difference (below); time, the processed
+prompt, the context per turn and its peak are supporting figures that decide
+nothing. Each question is a permutation test that exchanges the A
 and B labels within each test, one-sided: quality improved (B ahead) and fell
 (B behind) at α/2 = 0.0125, non-inferior (B shifted up by the margin, B ahead)
 and inferior beyond the margin (shifted, B behind) at α = 0.025; cost within
@@ -1620,7 +1655,7 @@ below.
 | better | quality improved, and cost within ±5%, below +5% or cheaper; or quality non-inferior and cost cheaper |
 | no difference | quality non-inferior, and cost within ±5% or below +5% |
 | worse | quality inferior beyond the margin, or cost more expensive unless quality improved |
-| cannot tell | anything else; and better or no difference while a test fell beyond the margin on its own |
+| cannot tell | anything else; and better or no difference while a test fell beyond the margin on its own; better, no difference or worse while more than 5% of an arm's runs of the tests both ran were lost to causes other than the subject; better or no difference while B completed fewer of its runs than A by a margin the runs show |
 
 "Below +5%" is a cost shown under A + 5% that is neither shown within −5% nor
 cheaper: lower than A, by an amount the runs cannot place. It ranks between
@@ -1629,18 +1664,38 @@ expensive, inconclusive, within ±5%, below +5% and cheaper, in that order and
 never back; with "within ±5%" alone in between, B 2% cheaper read no
 difference, 3% cheaper cannot tell and 3.5% cheaper better.
 
-"Cannot tell" adds "a test fell beyond the margin" when one test's own fall
-beyond the margin holds after Holm's adjustment (so steady tests added to
-both sides, whose runs all score the same, are not counted and cannot dilute
-a test that lost 22 points into "better"), "quality fell" when quality fell
-by an amount the runs cannot bound, and "trade-off" when quality improved and
-the cost rose. A test whose observed fall merely passes the margin is no
-warning: at nine runs a version against itself shows one in nearly every
-comparison. Raising a B score or lowering a B cost never
-makes a p-value, a state or the verdict worse, but for Holm's count: a raise
-that leaves every run of a test at one score takes that test out of the
-count, which can bring another test's adjusted p under α. Property tests
-check it with uneven runs per test and with a sweep of B's cost.
+"Cannot tell" adds "runs lost" when more than 5% of an arm's runs of the tests
+both arms ran were not counted, lost to the provider, the stack, the
+evaluator, the runner, the operator, or undetermined (runs the subject did not
+lose may not be lost at random; a verdict that already cannot tell is left as
+it is), "a test fell beyond the margin" when one test's own fall beyond the
+margin holds after Holm's adjustment (so steady tests added to both sides,
+whose runs all score the same, are not counted and cannot dilute a test that
+lost 22 points into "better"), "B completed fewer" when B completed a
+smaller share of its counted runs than A by a fall the runs show (a
+permutation test of each run's 0/1 completion at α/2: a hard gate a score
+cannot buy back), "quality fell" when quality fell by an amount
+the runs cannot bound, and "trade-off" when quality improved and the cost
+rose. Only a run whose report names a cause other than the subject is lost: a
+report older than causes names none, so it never holds a verdict this way. A
+test whose observed fall merely passes the margin is no warning: at nine runs
+a version against itself shows one in nearly every comparison. Raising a B
+score or lowering a B cost never makes a p-value, a state or the verdict
+worse, but for Holm's count: a raise that leaves every run of a test at one
+score takes that test out of the count, which can bring another test's
+adjusted p under α. Neither guard reads a score or a cost: the runs-lost hold
+turns every verdict into cannot tell, and the completion hold everything above
+worse, so both keep that order. Property tests check
+it with uneven runs per test and with a sweep of B's cost.
+
+When fewer than half of the base arm's (A's) counted runs of a compared
+scenario, its compared definitions read together, reached the scenario's
+mechanism (`mechanism_evidence.reached`: a compaction or a prompt at or past
+the usable window for `context_pressure`, a `harness::on-timer` observe call
+for `timer_wake`), the comparison warns that the mechanism does not bind.
+The verdict stands, but it does not measure that mechanism. Runs that do not
+report the fact are left out of the share. The Trends overview verdict does
+not read the fact, so it never shows this warning.
 
 When the runs cannot tell, it says how many runs per test each arm would
 need, the runs made kept, to settle what is undecided: quality at the margin
@@ -1722,7 +1777,10 @@ comparison lists the groups whose points moved, largest first, over the
 scored runs the test's Δ reads, grouping criteria by the runs they fall short
 in and the runs that did not evaluate them, so the points a criterion left
 unevaluated cost are a change of their own and the changes add up to the
-test's Δ. All of it warns; nothing is hidden or held back.
+test's Δ. A criterion that is never full in any counted run that evaluated
+it, in every configuration of both arms (each from 9 such runs), gets a
+warning: likely a broken test or grader, not a Harness regression. All of it
+warns; nothing is hidden or held back.
 
 ### Large work
 
