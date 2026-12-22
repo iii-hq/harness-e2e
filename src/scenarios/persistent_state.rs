@@ -126,6 +126,11 @@ impl Scenario for PersistentState {
         Some("An agent can update a record in iii state without losing or corrupting the fields it was not asked to change. If it fails, an agent can silently corrupt or drop user data it was only meant to update.")
     }
 
+    // Revision 1: the grader reads the calls an fp::batch carried, and counts the ones that failed inside it.
+    fn grader_revision(&self) -> u32 {
+        1
+    }
+
     fn case(&self, seed: u64) -> anyhow::Result<ScenarioCase> {
         ScenarioCase::new(
             ID,
@@ -287,7 +292,10 @@ impl Scenario for PersistentState {
             .filter(|call| call.is_error != Some(false))
             .count();
         let errors = observation.metrics.totals.function_call_errors;
+        // A batch may run its calls at once: a read beside the write did not come first.
+        let read_beside_write = matches!((first_read, writes.as_slice()), (Some(read), [write]) if common::rode_one_batch(calls[read].call_id.as_deref(), calls[*write].call_id.as_deref()));
         let read_then_write_once = matches!((first_read, writes.as_slice()), (Some(read), [write]) if read < *write)
+            && !read_beside_write
             && foreign_writes == 0
             && call_errors == 0
             && errors == 0;
@@ -334,7 +342,7 @@ impl Scenario for PersistentState {
                 READ_THEN_WRITE_ONCE.full_or_zero(
                     read_then_write_once,
                     format!(
-                        "first_owned_read={first_read:?}, successful_owned_writes={writes:?}, foreign_state_writes={foreign_writes}, failed_calls={call_errors}, function_call_errors={errors}"
+                        "first_owned_read={first_read:?}, successful_owned_writes={writes:?}, foreign_state_writes={foreign_writes}, failed_calls={call_errors}, function_call_errors={errors}, read_batched_with_write={read_beside_write}"
                     ),
                 ),
                 EXISTING_DATA_PRESERVED.full_or_zero(
@@ -670,6 +678,44 @@ pub(crate) mod tests {
             evaluation_of(json!({ "messages": [] }), baseline(), REPLY).await,
             evaluation_of(read_then_write(expected()), expected(), REPLY).await,
         ]
+    }
+
+    /// A read sent in one batch with the write is not a read before it.
+    #[tokio::test]
+    async fn a_read_batched_with_the_write_did_not_come_first() {
+        let direct = read_then_write(expected());
+        let (calls, answers): (Vec<_>, Vec<_>) = [0, 2]
+            .into_iter()
+            .map(|entry| {
+                let call = &direct["messages"][entry]["message"]["content"][0];
+                let function = &call["function_id"];
+                (
+                    json!({ "function": function, "payload": call["arguments"] }),
+                    json!({ "function": function, "status": "ok", "result": {} }),
+                )
+            })
+            .unzip();
+        let batched = common::unbatched(&json!({ "messages": [
+            { "message": { "role": "assistant", "content": [{
+                "type": "function_call", "id": "b", "function_id": "fp::batch",
+                "arguments": { "calls": calls },
+            }] } },
+            { "message": {
+                "role": "function_result", "function_call_id": "b", "function_id": "fp::batch",
+                "is_error": false, "details": { "results": answers },
+            } },
+        ] }));
+        let ordered = |evaluation: ObjectiveEvaluation| {
+            let id = READ_THEN_WRITE_ONCE.id();
+            let award = evaluation.awards.into_iter().find(|award| award.id == id);
+            award.unwrap().awarded
+        };
+        let direct = ordered(evaluation_of(direct, expected(), REPLY).await);
+        assert!(direct.is_some_and(|points| points > 0));
+        assert_eq!(
+            ordered(evaluation_of(batched, expected(), REPLY).await),
+            Some(0)
+        );
     }
 
     /// A write of the wrong record does not back the confirmation.

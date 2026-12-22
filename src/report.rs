@@ -902,7 +902,8 @@ pub struct E2eRunReport {
     #[schemars(skip)]
     pub terminal_status: Option<StatusReport>,
     /// Transcripts of the descendant sessions `metrics.by_session` names, by
-    /// session id, for the usage invariants; never persisted.
+    /// session id, for the usage invariants and the graders' error total;
+    /// never persisted.
     #[serde(skip)]
     #[schemars(skip)]
     pub child_transcripts: BTreeMap<String, Value>,

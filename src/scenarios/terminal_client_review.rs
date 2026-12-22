@@ -92,6 +92,11 @@ impl Scenario for TerminalClientReview {
         true
     }
 
+    // Revision 1: the grader reads the calls an fp::batch carried.
+    fn grader_revision(&self) -> u32 {
+        1
+    }
+
     fn case(&self, _seed: u64) -> Result<ScenarioCase> {
         ScenarioCase::new(
             ID,
@@ -326,7 +331,7 @@ static LOOKUP: LazyLock<Regex> = LazyLock::new(|| {
 /// refused looked up nothing.
 fn lookups<'a>(transcripts: impl IntoIterator<Item = &'a Value>) -> Vec<String> {
     (transcripts.into_iter())
-        .flat_map(common::function_outcomes)
+        .flat_map(|transcript| common::function_outcomes(&common::unbatched(transcript)))
         .filter(|outcome| outcome.is_error != Some(true))
         .filter(|outcome| {
             outcome.function_id.starts_with("shell::")
@@ -724,6 +729,24 @@ mod tests {
             found.len() == 1 && found[0].contains("harness-tui"),
             "{found:?}"
         );
+        // A lookup a batch carried is a lookup too.
+        let batched = json!({"messages": [
+            {"message": {"role": "assistant", "content": [{
+                "type": "function_call", "id": "b", "function_id": "fp::batch",
+                "arguments": {"calls": [{
+                    "function": "shell::exec",
+                    "payload": {"command": "gh repo clone iii-hq/harness-tui"},
+                }]},
+            }]}},
+            {"message": {
+                "role": "function_result", "function_call_id": "b",
+                "function_id": "fp::batch", "is_error": false,
+                "details": {"results": [
+                    {"function": "shell::exec", "status": "ok", "result": {}},
+                ]},
+            }},
+        ]});
+        assert_eq!(lookups([&root, &batched]).len(), 1);
     }
 
     #[test]

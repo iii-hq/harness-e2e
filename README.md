@@ -1185,8 +1185,12 @@ A spec is never code. It states a task: `prompt`, `followups`, the Directory
 30–1800, default 300). Its `checks` come from a closed vocabulary, one kind
 each: `answer_contains`, `answer_omits` and `answer_matches` (a regular
 expression) on the last answer, `function_called` (`function` is an id or a
-prefix ending in `*`, with `min`, default 1, and an optional `max`),
-`call_errors_at_most` and `turns_at_most`. A check carries `id`, `weight`
+prefix ending in `*`, with `min`, default 1, and an optional `max`; a call an
+`fp::batch` carried counts as a call of its function, and the batch as one of
+`fp::batch`),
+`call_errors_at_most` (a call that failed inside an `fp::batch` counts, though
+the `function_call_errors` the run reports leaves it out) and `turns_at_most`.
+A check carries `id`, `weight`
 (1–99, at most 99 in all), `description` and `gate`. Every spec also has the
 `completed` gate, with the points the checks leave: the root turns finished.
 A spec with no checks only drives the subject, for a reader that measures the
@@ -1287,8 +1291,9 @@ cheapest cap that still refuses, unless `depth_ladder` needs 6.
 Harness answers locally: the third identical failing call and a call whose
 arguments the output limit cut short never reach their run-scoped fixture. A
 run where the model called the fixture but never provoked the guard (it
-stopped retrying, or split the payload up front) is undetermined, with no
-score; one that never called it is incomplete. `restart_recovery` restarts
+stopped retrying, retried inside an `fp::batch`, or split the payload up
+front) is undetermined, with no score; one that never called it is
+incomplete. `restart_recovery` restarts
 session-manager between its first two exchanges and the Harness while its third
 waits on a held call. Every regression test runs in a stack group, and so a
 job, of its own, so the restarts reach no other test; it must never run on a

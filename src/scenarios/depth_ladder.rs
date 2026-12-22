@@ -118,6 +118,11 @@ impl Scenario for DepthLadder {
         true
     }
 
+    // Revision 1: the grader reads the calls an fp::batch carried, and counts the ones that failed inside it.
+    fn grader_revision(&self) -> u32 {
+        1
+    }
+
     fn case(&self, _seed: u64) -> anyhow::Result<ScenarioCase> {
         let rung = RUNG;
         ScenarioCase::new(
@@ -438,7 +443,7 @@ async fn relay_audit(
     let mut spawn_counts_ok = lane_chained;
     let mut lane_discipline = lane_chained;
     for (level, session_id) in (1..=depth).zip(chain.iter()) {
-        let transcript = context.transcript(session_id).await?;
+        let transcript = common::unbatched(&context.transcript(session_id).await?);
         let session_calls = common::function_calls(&transcript);
         // Discovery through `engine::functions::*` is expected setup and is
         // exempt from the indiscipline count.

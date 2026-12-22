@@ -450,7 +450,8 @@ async fn store_check(
 /// value state stored: a model may send the row as a JSON string.
 fn first_row_written(entries: &Value, run_id: &str) -> bool {
     let row = expected_row(run_id, 1);
-    common::function_outcomes(entries).iter().any(|outcome| {
+    let calls = common::function_outcomes(&common::unbatched(entries));
+    calls.iter().any(|outcome| {
         outcome.function_id == "state::set"
             && outcome.arguments.get("scope") == Some(&json!(scope(run_id)))
             && outcome.arguments.get("key") == Some(&json!(row_key(1)))
@@ -1338,6 +1339,11 @@ impl Scenario for RestartRecovery {
         ScenarioExecutionKind::ScriptedDialogue
     }
 
+    // Revision 1: the grader reads the calls an fp::batch carried.
+    fn grader_revision(&self) -> u32 {
+        1
+    }
+
     fn case(&self, seed: u64) -> anyhow::Result<ScenarioCase> {
         ScenarioCase::new(
             ID,
@@ -1960,6 +1966,17 @@ pub(crate) mod tests {
             &entries(row.clone(), json!({ "phase": 1 })),
             RUN
         ));
+        // The same write, carried by a batch.
+        let mut batched = entries(row.clone(), row.clone());
+        let call = batched["messages"][0]["message"]["content"][0]["arguments"].take();
+        let stored = batched["messages"][1]["message"]["details"].take();
+        batched["messages"][0]["message"]["content"][0]["arguments"] =
+            json!({ "function": "fp::batch", "payload": { "calls": [call] } });
+        batched["messages"][1]["message"]["function_id"] = "fp::batch".into();
+        batched["messages"][1]["message"]["details"] = json!({ "results": [
+            { "function": "state::set", "status": "ok", "result": stored },
+        ] });
+        assert!(first_row_written(&batched, RUN));
     }
 
     #[test]

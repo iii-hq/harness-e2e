@@ -112,6 +112,11 @@ impl Scenario for TimerWake {
         Some("An agent can set a timer on itself, end its turn, and be woken in the same session when the timer fires, instead of polling or staying busy. If it fails, scheduled follow-ups never happen, and agents burn tokens polling instead of waiting.")
     }
 
+    // Revision 1: the grader reads the calls an fp::batch carried, and counts the ones that failed inside it.
+    fn grader_revision(&self) -> u32 {
+        1
+    }
+
     fn case(&self, seed: u64) -> anyhow::Result<ScenarioCase> {
         ScenarioCase::new(
             ID,

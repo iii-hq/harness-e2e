@@ -262,7 +262,7 @@ pub fn detect(transcript: &Value) -> Vec<Detection> {
 
     // The same call, with the same arguments, failing three times in a row:
     // a call retried with other arguments (a smaller payload) is progress.
-    let mut streak: Option<(String, Value, usize, String)> = None;
+    let mut streak: Option<(String, Value, usize, String, Option<String>)> = None;
     let mut loops = BTreeSet::new();
     let errors = entries
         .iter()
@@ -289,14 +289,25 @@ pub fn detect(transcript: &Value) -> Vec<Detection> {
             continue;
         };
         streak = match streak.take() {
-            Some((same, arguments, n, first))
+            Some((same, arguments, n, first, last))
                 if same == function && arguments == outcome.arguments =>
             {
-                Some((same, arguments, n + 1, first))
+                // Calls of one batch may run at once: neither retried the other.
+                let retried = !crate::scenarios::common::rode_one_batch(
+                    last.as_deref(),
+                    outcome.call_id.as_deref(),
+                );
+                Some((
+                    same,
+                    arguments,
+                    n + usize::from(retried),
+                    first,
+                    outcome.call_id,
+                ))
             }
-            _ => Some((function, outcome.arguments, 1, error)),
+            _ => Some((function, outcome.arguments, 1, error, outcome.call_id)),
         };
-        if let Some((function, _, n, error)) = &streak {
+        if let Some((function, _, n, error, _)) = &streak {
             if *n >= 3 {
                 loops.insert(format!("{function}: {error}"));
             }
@@ -834,6 +845,21 @@ mod tests {
         assert!(detect(&shrinking)
             .iter()
             .all(|d| d.signal != Signal::NoProgressLoop));
+        // Three failures listed in one batch retried nothing; one in each of
+        // three batches did.
+        let batched = |ids: [&str; 3]| {
+            let messages = ids.iter().zip(0..).flat_map(|(id, n)| {
+                let mut pair = called(n, lookup, json!({}), Some("too long"));
+                pair[0]["message"]["content"][0]["id"] = json!(id);
+                pair[1]["message"]["function_call_id"] = json!(id);
+                pair
+            });
+            detect(&json!({ "messages": messages.collect::<Vec<_>>() }))
+                .iter()
+                .any(|d| d.signal == Signal::NoProgressLoop)
+        };
+        assert!(!batched(["b#0", "b#1", "b#2"]));
+        assert!(batched(["a#0", "b#0", "c#0"]));
         let looped = detect(&transcript)
             .into_iter()
             .find(|d| d.signal == Signal::NoProgressLoop)

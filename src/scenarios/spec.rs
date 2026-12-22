@@ -510,10 +510,17 @@ impl Check {
             return (found, format!("answer_matches={found}"));
         }
         if let Some(called) = &self.function_called {
-            let count = calls
+            let carried = calls
                 .iter()
                 .filter(|call| matches(&called.function, &call.function_id))
-                .count() as u64;
+                .count();
+            // An answered batch stands as the calls it carried: it is a call too.
+            let batches: BTreeSet<_> = calls
+                .iter()
+                .filter(|_| matches(&called.function, common::BATCH))
+                .filter_map(|call| common::batch_of(call.call_id.as_deref()))
+                .collect();
+            let count = (carried + batches.len()) as u64;
             let ok = count >= called.min && called.max.is_none_or(|max| count <= max);
             return (ok, format!("calls of {}={count}", called.function));
         }
@@ -829,6 +836,37 @@ mod tests {
             .collect();
         assert_eq!(judged, [true, true, false]);
         assert!(matches("shell::*", "shell::exec") && !matches("shell::exec", "shell::exec2"));
+    }
+
+    #[test]
+    fn an_answered_batch_is_a_call_beside_the_calls_it_carried() {
+        let transcript = common::unbatched(&json!({"messages": [
+            {"message": {"role": "assistant", "content": [
+                {"type": "function_call", "id": "b", "function_id": "agent_call", "arguments": {
+                    "function": "fp::batch", "payload": {"calls": [
+                        {"function": "state::get", "payload": {"key": "a"}},
+                        {"function": "state::get", "payload": {"key": "b"}},
+                    ]}}},
+            ]}},
+            {"message": {"role": "function_result", "function_call_id": "b",
+                "function_id": "fp::batch", "is_error": false, "content": [],
+                "details": {"ok": true, "results": [
+                    {"function": "state::get", "status": "ok", "result": 1},
+                    {"function": "state::get", "status": "ok", "result": 2},
+                ]}}},
+        ]}));
+        let calls = common::function_outcomes(&transcript);
+        let seen = |function: &str| {
+            let check: Check = serde_json::from_value(json!({
+                "id": "c", "weight": 1, "description": "d",
+                "function_called": {"function": function},
+            }))
+            .unwrap();
+            check.judge("", &calls, 0, 0, None).1
+        };
+        assert_eq!(seen("fp::batch"), "calls of fp::batch=1");
+        assert_eq!(seen("state::get"), "calls of state::get=2");
+        assert_eq!(seen("*"), "calls of *=3");
     }
 
     #[test]

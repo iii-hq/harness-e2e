@@ -201,6 +201,11 @@ impl Scenario for ContextPressure {
         true
     }
 
+    // Revision 1: the grader reads the calls an fp::batch carried, and counts the ones that failed inside it.
+    fn grader_revision(&self) -> u32 {
+        1
+    }
+
     fn case(&self, _seed: u64) -> anyhow::Result<ScenarioCase> {
         ScenarioCase::new(
             ID,
@@ -429,6 +434,8 @@ fn ingestion_audit(run_id: &str, segments: u32, calls: &[ObservedFunctionCall]) 
                 && !common::is_contract_discovery(&call.function_id)
         })
         .count();
+    // The reads are pure, so nothing depends on which ran first: the calls of
+    // one batch count in the order the subject listed them.
     let charter_before_documents = !charter_positions.is_empty()
         && segment_calls.first().is_none_or(|(first_segment, _)| {
             charter_positions
@@ -787,6 +794,33 @@ pub(crate) mod tests {
         let mut with_extra = calls.clone();
         with_extra.push(call("state::set".to_string(), json!({ "key": "extra" })));
         assert_eq!(ingestion_audit(run_id, 4, &with_extra).other_calls, 1);
+
+        // Sent in one batch, the reads count in the order the batch lists them.
+        let batched = |calls: &[ObservedFunctionCall]| {
+            let (listed, answers): (Vec<_>, Vec<_>) = calls
+                .iter()
+                .map(|call| {
+                    (
+                        json!({ "function": call.function_id, "payload": call.arguments }),
+                        json!({ "function": call.function_id, "status": "ok", "result": {} }),
+                    )
+                })
+                .unzip();
+            common::function_calls(&common::unbatched(&json!({ "messages": [
+                { "message": { "role": "assistant", "content": [{
+                    "type": "function_call", "id": "b", "function_id": "fp::batch",
+                    "arguments": { "calls": listed },
+                }] } },
+                { "message": {
+                    "role": "function_result", "function_call_id": "b", "function_id": "fp::batch",
+                    "is_error": false, "details": { "results": answers },
+                } },
+            ] })))
+        };
+        let audit = ingestion_audit(run_id, 4, &batched(&calls));
+        assert!(audit.charter_first && audit.segments_exact);
+        assert_eq!(audit.other_calls, 0);
+        assert!(!ingestion_audit(run_id, 4, &batched(&reordered)).segments_exact);
 
         let mut with_discovery = calls;
         with_discovery.insert(

@@ -92,6 +92,11 @@ impl Scenario for ValidationLoop {
         Some("A validator an agent registers on its own turns (a Harness post-turn hook over a live check) runs on every result, and the Harness sends the turn back with the validator's retry prompt until the goal holds. If it fails, the validator an agent set up never runs or never sends the turn back, and the agent stops short of its goal believing it done.")
     }
 
+    // Revision 1: the function errors the grader reads count the calls that failed inside an fp::batch.
+    fn grader_revision(&self) -> u32 {
+        1
+    }
+
     fn case(&self, seed: u64) -> anyhow::Result<ScenarioCase> {
         ScenarioCase::new(
             ID,

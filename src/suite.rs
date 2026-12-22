@@ -2763,7 +2763,7 @@ async fn execute(
             })?,
     );
     let response = common::final_response(&transcript);
-    let mut observation = ScenarioObservation {
+    let observation = ScenarioObservation {
         case: case.clone(),
         metrics,
         transcript,
@@ -2787,9 +2787,10 @@ async fn execute(
             )
         })?,
     );
-    // Only the usage invariants read them; without them they judge fewer
-    // children and leave a nulled total unjudged, so a failed fetch must not
-    // void the run's outcome.
+    // The usage invariants read them, and so does the graders' error total
+    // (`unbatched`). Without them the invariants judge fewer children and
+    // leave a nulled total unjudged, and a call that failed inside a child's
+    // batch goes uncounted, so a failed fetch must not void the run's outcome.
     match crate::usage_invariants::child_transcripts(context, &observation.metrics).await {
         Ok(transcripts) => report.child_transcripts = transcripts,
         Err(error) => tracing::warn!(
@@ -2808,6 +2809,9 @@ async fn execute(
             .map_err(prompt_surface_failure)?,
     );
     capture_harness_trends(context, session_id, report, HARNESS_TREND_READS).await;
+    // The graders read a batch as the calls it carried; the report and the
+    // Harness's own checks keep what the stack recorded.
+    let mut observation = observation.unbatched(report.child_transcripts.values());
     if !observation.case.deliverable_contract.artifacts.is_empty() {
         let captured = module.capture(context, &observation, run_id).await;
         let captured =
@@ -2851,8 +2855,14 @@ async fn execute(
             run_id,
             session_id,
             filesystem_root: spec.filesystem_root.as_deref(),
-            transcript: &observation.transcript,
-            metrics: &observation.metrics,
+            transcript: report
+                .transcript
+                .as_ref()
+                .expect("the report holds the recorded transcript"),
+            metrics: report
+                .metrics
+                .as_ref()
+                .expect("the report holds the recorded metrics"),
             terminal_status: report
                 .terminal_status
                 .as_ref()
@@ -3487,13 +3497,14 @@ fn failed_subject_observation(
     let mut incomplete_metrics = serde_json::to_value(metrics).ok()?;
     incomplete_metrics["complete"] = false.into();
     let metrics = serde_json::from_value(incomplete_metrics).ok()?;
-    Some(ScenarioObservation {
+    let observation = ScenarioObservation {
         case: case.clone(),
         metrics,
         transcript: transcript.clone(),
         response: common::final_response(transcript),
         deliverables: Vec::new(),
-    })
+    };
+    Some(observation.unbatched(report.child_transcripts.values()))
 }
 
 fn is_resource_limit(message: &str) -> bool {
@@ -4422,6 +4433,53 @@ mod tests {
         assert!(!observation.metrics.complete);
         assert_eq!(observation.transcript, report.transcript.clone().unwrap());
         assert!(observation.deliverables.is_empty());
+    }
+
+    /// A failed subject's graders read each batch as its calls and count the
+    /// ones that failed, those of a child transcript the report holds too.
+    /// `execute` gives a completed run the same view, which no unit test drives.
+    #[test]
+    fn graders_read_a_batch_as_its_calls() {
+        let case = ScenarioId::RegistryImplementation
+            .materialize("failed-capture", 1)
+            .unwrap()
+            .case;
+        // A batch one of whose two calls failed, and a failed call the Harness counted.
+        let batch = json!({"messages": [
+            {"message": {"role": "assistant", "content": [{
+                "type": "function_call", "id": "b", "function_id": "fp::batch",
+                "arguments": {"calls": [{"function": "state::get"}, {"function": "state::set"}]},
+            }]}},
+            {"message": {
+                "role": "function_result", "function_call_id": "b", "function_id": "fp::batch",
+                "is_error": false,
+                "details": {"results": [
+                    {"function": "state::get", "status": "ok", "result": {}},
+                    {"function": "state::set", "status": "error", "code": "C1", "message": "no"},
+                ]},
+            }},
+            {"message": {
+                "role": "function_result", "function_call_id": "d", "function_id": "state::get",
+                "is_error": true,
+            }},
+        ]});
+        let mut counted = terminal_metrics(true).into_normalized();
+        counted.totals.function_call_errors = 2;
+        let mut report = test_run_report();
+        report.metrics = Some(SessionMetricsResponse::from_normalized(counted));
+        report.transcript = Some(batch.clone());
+        report.child_transcripts.insert("child".into(), batch);
+        let status = terminal_status(TurnStatus::Failed, Vec::new());
+
+        let observation = failed_subject_observation(&case, &report, &status, false).unwrap();
+
+        let calls = common::function_calls(&observation.transcript);
+        let functions: Vec<_> = calls.iter().map(|call| call.function_id.as_str()).collect();
+        assert_eq!(functions, ["state::get", "state::set"]);
+        // The two the Harness counted, and one inside each session's batch.
+        assert_eq!(observation.metrics.totals.function_call_errors, 4);
+        assert_eq!(observation.metrics.totals.function_calls, 82);
+        assert!(!observation.metrics.complete);
     }
 
     #[test]

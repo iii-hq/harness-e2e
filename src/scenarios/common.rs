@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::future::Future;
 use std::path::Path;
@@ -189,6 +189,243 @@ pub fn function_outcomes(transcript: &Value) -> Vec<ObservedFunctionOutcome> {
             }
         })
         .collect()
+}
+
+/// The function that runs several calls in one request.
+pub(super) const BATCH: &str = "fp::batch";
+
+/// The transcript as its graders read it: an `fp::batch` that answered call
+/// by call stands as the calls it carried, each under the id
+/// `<batch call>#<position>` and each with its own result, where the batch
+/// and its one result stood. The stack records a batch as one call to
+/// `fp::batch`, so a reader that looks for a function would not see it run
+/// inside one.
+///
+/// The calls stand in the order the subject listed them, which is the order
+/// the batch answers them in, though a batch without `stop_on_error` may run
+/// them at once: a criterion that needs one call to have run before another
+/// asks [`rode_one_batch`]. With `stop_on_error`, a call reported as
+/// `SKIPPED` never ran and is no call. A result cut to fit the batch keeps
+/// its text and no `details`.
+///
+/// A batch stays as it is when nothing says which of its calls ran: refused
+/// whole, answered by the Harness's result cap, or answered in any shape but
+/// one entry per call.
+// shortcut: a batch whose arguments the Harness repaired before the dispatch
+// (a `payload` or `calls` sent as JSON text, `calls` beside `function`) stays
+// folded; read its request as `harness_metrics::planned` does when a
+// transcript brings one.
+pub fn unbatched(transcript: &Value) -> Value {
+    let recorded = || {
+        transcript
+            .get("messages")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| entry.get("message"))
+    };
+    let blocks = || {
+        recorded()
+            .filter_map(|message| message.get("content")?.as_array())
+            .flatten()
+    };
+    // What each answered batch becomes, by the batch's call id.
+    let answered: BTreeMap<&str, Vec<(Value, Value)>> = blocks()
+        .filter_map(|block| {
+            let (id, ..) = batch_request(block)?;
+            // An id two calls or two results carry does not say which answers which.
+            only(blocks().filter(|other| other.get("id").and_then(Value::as_str) == Some(id)))?;
+            let result = only(recorded().filter(|message| {
+                message.get("role").and_then(Value::as_str) == Some("function_result")
+                    && message.get("function_call_id").and_then(Value::as_str) == Some(id)
+            }))?;
+            Some((id, batch_entries(block, result)?))
+        })
+        .collect();
+    let mut view = transcript.clone();
+    let Some(messages) = view.get_mut("messages").and_then(Value::as_array_mut) else {
+        return view;
+    };
+    *messages = std::mem::take(messages)
+        .into_iter()
+        .flat_map(|mut entry| {
+            let message = &entry["message"];
+            let answers = message
+                .get("function_call_id")
+                .and_then(Value::as_str)
+                .filter(|_| message["role"] == "function_result")
+                .and_then(|id| answered.get(id));
+            if let Some(answers) = answers {
+                // The batch's result leaves; each answer keeps its entry's other fields.
+                entry["message"] = Value::Null;
+                return answers
+                    .iter()
+                    .map(|(_, answer)| {
+                        let mut entry = entry.clone();
+                        entry["message"] = answer.clone();
+                        entry
+                    })
+                    .collect();
+            }
+            if let Some(content) = entry
+                .pointer_mut("/message/content")
+                .and_then(Value::as_array_mut)
+            {
+                *content = std::mem::take(content)
+                    .into_iter()
+                    .flat_map(|block| {
+                        let calls = batch_request(&block).and_then(|(id, ..)| answered.get(id));
+                        match calls {
+                            Some(calls) => calls.iter().map(|(call, _)| call.clone()).collect(),
+                            None => vec![block],
+                        }
+                    })
+                    .collect();
+            }
+            vec![entry]
+        })
+        .collect();
+    view
+}
+
+/// The batch a call rode, by the id [`unbatched`] gave the call.
+pub(super) fn batch_of(call_id: Option<&str>) -> Option<&str> {
+    let (batch, position) = call_id?.rsplit_once('#')?;
+    let counted = !position.is_empty() && position.bytes().all(|byte| byte.is_ascii_digit());
+    counted.then_some(batch)
+}
+
+/// Whether `call_id` names a call [`unbatched`] took out of a batch: the
+/// Harness's guards judged the batch, never that call, and the batch may
+/// have cut its result.
+pub fn rode_a_batch(call_id: Option<&str>) -> bool {
+    batch_of(call_id).is_some()
+}
+
+/// Whether the two calls rode one batch. A batch may run its calls at once,
+/// so neither is known to have followed the other.
+// shortcut: a `stop_on_error` batch runs its calls in order and still reads
+// as unordered, keep the flag in the view when a grader must tell them apart.
+pub fn rode_one_batch(first: Option<&str>, second: Option<&str>) -> bool {
+    batch_of(first).is_some() && batch_of(first) == batch_of(second)
+}
+
+/// The one item of `items`, when it is the only one.
+fn only<T>(mut items: impl Iterator<Item = T>) -> Option<T> {
+    items.next().filter(|_| items.next().is_none())
+}
+
+/// The id and the request of a `function_call` block that calls `fp::batch`,
+/// and whether it names the batch through the `agent_call` wrapper.
+fn batch_request(block: &Value) -> Option<(&str, bool, &Value)> {
+    if block.get("type")?.as_str()? != "function_call" {
+        return None;
+    }
+    let id = block.get("id")?.as_str()?;
+    let arguments = block.get("arguments")?;
+    match block.get("function_id")?.as_str()? {
+        BATCH => Some((id, false, arguments)),
+        "agent_call" | "agent_trigger" if arguments.get("function")?.as_str()? == BATCH => {
+            Some((id, true, arguments.get("payload")?))
+        }
+        _ => None,
+    }
+}
+
+/// For each call of the batch in `block` that ran, its own call block and the
+/// message that answers it, shaped as the Harness records a direct call. A
+/// failed call keeps the code and the message the batch reported: called
+/// directly, the Harness names the function in the message and reads a
+/// worker's own code out of it. `None` unless `result` answers the batch one
+/// entry per call.
+fn batch_entries(block: &Value, result: &Value) -> Option<Vec<(Value, Value)>> {
+    let (id, wrapped, request) = batch_request(block)?;
+    let calls = request.get("calls")?.as_array()?;
+    let outcomes = result.pointer("/details/results")?.as_array()?;
+    if result.get("function_id")?.as_str()? != BATCH
+        || result.get("is_error")?.as_bool()?
+        || calls.len() != outcomes.len()
+    {
+        return None;
+    }
+    let stops = request.get("stop_on_error").and_then(Value::as_bool) == Some(true);
+    // What the batch's result says of every call: its role and its time.
+    let shared: serde_json::Map<String, Value> = result
+        .as_object()?
+        .iter()
+        .filter(|(field, _)| !matches!(field.as_str(), "content" | "details"))
+        .map(|(field, value)| (field.clone(), value.clone()))
+        .collect();
+    let mut entries = Vec::new();
+    for (index, (call, outcome)) in calls.iter().zip(outcomes).enumerate() {
+        let function = call.get("function")?.as_str()?;
+        if outcome.get("function")?.as_str()? != function {
+            return None;
+        }
+        let failed = match outcome.get("status")?.as_str()? {
+            "ok" => false,
+            "error" => true,
+            _ => return None,
+        };
+        // The batch stopped at its first failure: this call never ran.
+        if failed && stops && outcome.get("code").and_then(Value::as_str) == Some("SKIPPED") {
+            continue;
+        }
+        let call_id = format!("{id}#{index}");
+        let payload = call.get("payload").cloned().unwrap_or_else(|| json!({}));
+        let mut one = json!({ "type": "function_call", "id": call_id });
+        if wrapped {
+            one["function_id"] = block["function_id"].clone();
+            one["arguments"] = json!({ "function": function, "payload": payload });
+            // The subject's own words about the batch, and where the call ran.
+            if let Some(description) = block.pointer("/arguments/description") {
+                one["arguments"]["description"] = description.clone();
+            }
+            let namespace = call
+                .get("namespace")
+                .or_else(|| block.pointer("/arguments/namespace"));
+            if let Some(namespace) = namespace {
+                one["arguments"]["namespace"] = namespace.clone();
+            }
+        } else {
+            one["function_id"] = function.into();
+            one["arguments"] = payload;
+        }
+        let mut answer = Value::Object(shared.clone());
+        answer["function_call_id"] = call_id.into();
+        answer["function_id"] = function.into();
+        let text = |text: &str| json!([{ "type": "text", "text": text }]);
+        answer["content"] = if failed {
+            let message = outcome.get("message");
+            answer["is_error"] = true.into();
+            answer["details"] = json!({ "error": {
+                "code": outcome.get("code"), "message": message,
+            } });
+            text(message.and_then(Value::as_str).unwrap_or_default())
+        } else {
+            let value = outcome.get("result").unwrap_or(&Value::Null);
+            // A value that reports its own failure is an error, called directly too.
+            answer["is_error"] = (value.get("is_error") == Some(&Value::Bool(true))).into();
+            // A result cut to fit the batch is the first bytes of its text.
+            if outcome.get("truncated") != Some(&Value::Bool(true)) {
+                answer["details"] = value.clone();
+            }
+            // Its own content blocks, its text, or its JSON.
+            let blocks = value.get("content").filter(|blocks| {
+                let typed = |block: &Value| block.get("type").is_some_and(Value::is_string);
+                (blocks.as_array())
+                    .is_some_and(|blocks| !blocks.is_empty() && blocks.iter().all(typed))
+            });
+            match (blocks, value.as_str()) {
+                (Some(blocks), _) => blocks.clone(),
+                (None, Some(string)) => text(string),
+                (None, None) => text(&value.to_string()),
+            }
+        };
+        entries.push((one, answer));
+    }
+    // A batch none of whose calls ran stays the one call the subject made.
+    (!entries.is_empty()).then_some(entries)
 }
 
 /// Failed trigger-info probes against the fallback namespace are discovery,
@@ -1031,6 +1268,250 @@ mod tests {
         assert_eq!(outcomes[0].is_error, Some(false));
         assert_eq!(outcomes[1].error_code.as_deref(), Some("version_conflict"));
         assert_eq!(outcomes[2].is_error, None);
+    }
+
+    /// One `fp::batch` as the stack records it: the model's wrapped call and
+    /// the batch's one result.
+    fn batch(request: Value, details: Value) -> Value {
+        json!({"messages": [
+            {"entry_id": "e_call", "message": {"role": "assistant", "content": [
+                {"type": "text", "text": "Checking."},
+                {"type": "function_call", "id": "b", "function_id": "agent_call", "arguments": {
+                    "description": "check", "function": "fp::batch", "payload": request}},
+            ]}},
+            {"entry_id": "e_result", "origin": {"turn_id": "t"}, "message": {
+                "role": "function_result", "function_call_id": "b", "function_id": "fp::batch",
+                "is_error": false, "timestamp": 7, "details": details,
+                "content": [{"type": "text", "text": "the whole batch"}]}},
+        ]})
+    }
+
+    #[test]
+    fn a_batch_reads_as_the_calls_it_carried() {
+        let transcript = batch(
+            json!({"calls": [
+                {"function": "shell::exec", "payload": {"command": "true"}},
+                {"function": "coder::read-file", "payload": {"path": "a"}, "namespace": "other"},
+                {"id": "mine", "function": "state::get"},
+                {"id": "mine", "function": "state::set", "payload": {"key": "k"}},
+            ]}),
+            json!({"ok": false, "results": [
+                {"id": "0", "function": "shell::exec", "status": "ok", "chars": 15,
+                 "result": {"exit_code": 0}},
+                {"id": "1", "function": "coder::read-file", "status": "ok", "chars": 99,
+                 "truncated": true, "result": "{\"content\":\"cut"},
+                {"id": "mine", "function": "state::get", "status": "error",
+                 "code": "NOT_FOUND", "message": "no such key"},
+                {"id": "mine", "function": "state::set", "status": "ok", "chars": 17,
+                 "result": {"is_error": true}},
+            ]}),
+        );
+        let view = unbatched(&transcript);
+
+        let outcomes = function_outcomes(&view);
+        let read: Vec<_> = outcomes
+            .iter()
+            .map(|call| {
+                (
+                    call.call_id.as_deref(),
+                    call.function_id.as_str(),
+                    call.is_error,
+                )
+            })
+            .collect();
+        assert_eq!(
+            read,
+            [
+                (Some("b#0"), "shell::exec", Some(false)),
+                (Some("b#1"), "coder::read-file", Some(false)),
+                (Some("b#2"), "state::get", Some(true)),
+                (Some("b#3"), "state::set", Some(true)),
+            ]
+        );
+        assert_eq!(outcomes[0].arguments, json!({"command": "true"}));
+        assert_eq!(outcomes[0].details, Some(json!({"exit_code": 0})));
+        // A cut result is text, not a structure to read fields from.
+        assert_eq!(outcomes[1].details, None);
+        assert_eq!(outcomes[2].arguments, json!({}));
+        assert_eq!(outcomes[2].error_code.as_deref(), Some("NOT_FOUND"));
+        assert!(outcomes
+            .iter()
+            .all(|call| rode_a_batch(call.call_id.as_deref())));
+        let ran = function_result(&view, &function_invocations(&view)[0]).unwrap();
+        assert_eq!(ran.pointer("/details/exit_code"), Some(&json!(0)));
+
+        // Each call and each answer stands where the batch and its result stood.
+        let messages = view["messages"].as_array().unwrap();
+        assert_eq!(messages.len(), 5);
+        let content = &messages[0]["message"]["content"];
+        assert_eq!(content[0]["text"], "Checking.");
+        assert_eq!(
+            content[2],
+            json!({"type": "function_call", "id": "b#1", "function_id": "agent_call", "arguments": {
+                "description": "check", "function": "coder::read-file",
+                "payload": {"path": "a"}, "namespace": "other"}})
+        );
+        let texts: Vec<_> = messages[1..]
+            .iter()
+            .map(|entry| entry["message"]["content"][0]["text"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            texts,
+            [
+                "{\"exit_code\":0}",
+                "{\"content\":\"cut",
+                "no such key",
+                "{\"is_error\":true}"
+            ]
+        );
+        assert_eq!(messages[2]["origin"]["turn_id"], "t");
+        assert_eq!(messages[2]["message"]["timestamp"], 7);
+        // Read again, the view is the same view.
+        assert_eq!(unbatched(&view), view);
+    }
+
+    #[test]
+    fn a_batch_called_by_its_own_name_carries_calls_by_their_own_name() {
+        let blocks = json!([{"type": "text", "text": "kept"}]);
+        let fetched = |content: Value| json!({"function": "web::fetch", "status": "ok", "result": {"content": content}});
+        let mut transcript = batch(
+            json!({}),
+            json!({"results": [
+                {"id": "0", "function": "state::get", "status": "ok", "chars": 2, "result": "v"},
+                fetched(blocks.clone()), fetched(json!([])), fetched(json!(["a"])),
+            ]}),
+        );
+        let fetch = json!({"function": "web::fetch", "payload": {"url": "u"}});
+        transcript["messages"][0]["message"]["content"][1] = json!({
+        "type": "function_call", "id": "b", "function_id": "fp::batch",
+        "arguments": {"calls": [
+            {"function": "state::get", "payload": {"key": "k"}}, fetch, fetch, fetch,
+        ]}});
+        let view = unbatched(&transcript);
+        assert_eq!(
+            view["messages"][0]["message"]["content"][1],
+            json!({"type": "function_call", "id": "b#0", "function_id": "state::get",
+                   "arguments": {"key": "k"}})
+        );
+        assert_eq!(function_outcomes(&view)[0].details, Some(json!("v")));
+        // A value's own content blocks are the result's content, as in a direct call.
+        assert_eq!(view["messages"][2]["message"]["content"], blocks);
+        assert_eq!(view["messages"][2]["message"]["details"]["content"], blocks);
+        // No block, or one that is none, leaves the value's JSON as the text.
+        let text = |entry: usize| view["messages"][entry]["message"]["content"][0]["text"].clone();
+        assert_eq!(text(3), r#"{"content":[]}"#);
+        assert_eq!(text(4), r#"{"content":["a"]}"#);
+    }
+
+    #[test]
+    fn calls_of_one_batch_are_not_known_to_follow_one_another() {
+        assert!(rode_a_batch(Some("b#0")));
+        assert!(rode_one_batch(Some("b#0"), Some("b#11")));
+        assert!(!rode_one_batch(Some("b#0"), Some("c#1")));
+        // A direct call, with or without a `#` of its provider's own.
+        for direct in [None, Some("b"), Some("b#"), Some("b#x1")] {
+            assert!(!rode_a_batch(direct));
+            assert!(!rode_one_batch(direct, direct));
+            assert!(!rode_one_batch(Some("b#0"), direct));
+        }
+    }
+
+    #[test]
+    fn a_call_a_batch_stopped_before_never_ran() {
+        let ids = |stops: bool| {
+            let transcript = batch(
+                json!({"stop_on_error": stops, "calls": [
+                    {"function": "state::get"}, {"function": "state::set"},
+                ]}),
+                json!({"results": [
+                    {"id": "0", "function": "state::get", "status": "error",
+                     "code": "NOT_FOUND", "message": "no such key"},
+                    {"id": "1", "function": "state::set", "status": "error",
+                     "code": "SKIPPED", "message": "not run"},
+                ]}),
+            );
+            let view = unbatched(&transcript);
+            assert_eq!(
+                view["messages"].as_array().unwrap().len(),
+                1 + function_calls(&view).len()
+            );
+            function_invocations(&view)
+                .into_iter()
+                .filter_map(|invocation| invocation.call_id)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ids(true), ["b#0"]);
+        // A batch that does not stop ran every call: the code is the function's own.
+        assert_eq!(ids(false), ["b#0", "b#1"]);
+    }
+
+    #[test]
+    fn a_batch_that_does_not_answer_each_call_stays_as_recorded() {
+        let calls = json!({"calls": [{"function": "state::get"}, {"function": "state::set"}]});
+        let answer = |function: &str, status: &str| json!({"id": "0", "function": function, "status": status, "result": {}});
+        let whole = json!({"results": [answer("state::get", "ok"), answer("state::set", "ok")]});
+        assert_eq!(
+            function_calls(&unbatched(&batch(calls.clone(), whole.clone()))).len(),
+            2
+        );
+
+        let mut refused = batch(calls.clone(), json!({"error": {"code": "FORBIDDEN"}}));
+        refused["messages"][1]["message"]["is_error"] = true.into();
+        let mut failed_whole = batch(calls.clone(), whole.clone());
+        failed_whole["messages"][1]["message"]["is_error"] = true.into();
+        let mut answered_twice = batch(calls.clone(), whole.clone());
+        let again = answered_twice["messages"][1].clone();
+        answered_twice["messages"]
+            .as_array_mut()
+            .unwrap()
+            .push(again);
+        let mut called_twice = batch(calls.clone(), whole.clone());
+        let again = called_twice["messages"][0].clone();
+        called_twice["messages"].as_array_mut().unwrap().push(again);
+        let folded = [
+            refused,
+            failed_whole,
+            answered_twice,
+            called_twice,
+            // The Harness's result cap, one answer too few, another function, another status.
+            batch(
+                calls.clone(),
+                json!({"result_capped": {"original_bytes": 300_000}}),
+            ),
+            batch(
+                calls.clone(),
+                json!({"results": [answer("state::get", "ok")]}),
+            ),
+            batch(
+                calls.clone(),
+                json!({"results": [answer("state::get", "ok"), answer("state::get", "ok")]}),
+            ),
+            batch(
+                calls.clone(),
+                json!({"results": [answer("state::get", "ok"), answer("state::set", "late")]}),
+            ),
+            // No call, a call with no function, and a request the Harness had to repair.
+            batch(json!({"calls": []}), json!({"results": []})),
+            batch(
+                json!({"calls": [{"payload": {}}]}),
+                json!({"results": [answer("state::get", "ok")]}),
+            ),
+            batch(json!(calls.to_string()), whole),
+            // Stopped before its only call.
+            batch(
+                json!({"stop_on_error": true, "calls": [{"function": "state::get"}]}),
+                json!({"results": [{"function": "state::get", "status": "error", "code": "SKIPPED"}]}),
+            ),
+        ];
+        for transcript in folded {
+            assert_eq!(unbatched(&transcript), transcript);
+            assert_eq!(function_calls(&transcript)[0].function_id, "fp::batch");
+        }
+        // Not a transcript at all.
+        assert_eq!(
+            unbatched(&json!([{"role": "assistant"}])),
+            json!([{"role": "assistant"}])
+        );
     }
 
     #[test]
