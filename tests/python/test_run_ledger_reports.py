@@ -445,7 +445,9 @@ class DispatchTests(unittest.TestCase):
             self.assertEqual(prepare_execution.stack_withheld(stack), ["OPENAI_API_KEY"], name)
             self.assertNotIn("withhold_credentials", prepare_execution.compose_of(stack))
         self.assertEqual(prepare_execution.stack_withheld(prepare_execution.load_stack("default")[1]), [])
-        for wrong, said in (("OPENAI_API_KEY", "must be a list"), (["OPENAI_KEY"], "names OPENAI_KEY")):
+        self.assertEqual(prepare_execution.stack_withheld({"withhold_credentials": None}), [])
+        for wrong, said in (("OPENAI_API_KEY", "must be a list"), (False, "must be a list"), ("", "must be a list"),
+                            ({}, "must be a list"), (["OPENAI_KEY"], "names OPENAI_KEY")):
             with self.assertRaisesRegex(prepare_execution.ResolutionError, said):
                 prepare_execution.stack_withheld({"withhold_credentials": wrong})
 
