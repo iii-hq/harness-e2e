@@ -1,0 +1,15 @@
+{
+  "arm": "claude-kit",
+  "family": "claude",
+  "level": "C1",
+  "limit_min": 60,
+  "model": "claude-sample-9",
+  "model_id": "claude-code/claude-sample-9",
+  "effort": "high",
+  "t0": 1000000,
+  "t_end": 1003600,
+  "end": "limit",
+  "tokens": 1000,
+  "void": null,
+  "work": "/trials/claude-kit-b1/work"
+}
