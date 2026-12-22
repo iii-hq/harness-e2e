@@ -1,0 +1,2922 @@
+{
+  "kind": "execution_forking",
+  "generated_at": "2026-12-18T03:21:49+00:00",
+  "model": "deepseek/deepseek-flash",
+  "task": {
+    "name": "ledger_hidden_rules_across_compaction",
+    "batches_before_compaction": 4,
+    "checks": [
+      "converted",
+      "approval",
+      "stored_exact",
+      "ref_line",
+      "total"
+    ],
+    "description": "A charter turn sets four house rules: key numbering and exact value format, euro conversion at 1.10, an approval flag on office expenses of 50 USD or more, a reference line closing every reply. The trunk's receipts are USD travel and food, so the euro and approval rules never apply before /compact; the continuation records a euro office receipt above 50 USD and answers the total."
+  },
+  "trunk_switches": [],
+  "trunks": [
+    {
+      "seed": 1,
+      "session_id": "s_14a6321c7e58470586756b03314f6eba",
+      "compaction_id": "cmp_3b6c1211f53c45f8b65215139f896043",
+      "compaction_finished": true,
+      "cost_usd": 0.006191,
+      "wall_s": 29.2,
+      "boundaries": [
+        {
+          "label": "charter",
+          "entry_id": "e_t_933bc11cc8e74b5da5e2d7714d2894a2_0_assistant",
+          "entries": 4,
+          "workspace_keys": []
+        },
+        {
+          "label": "batch_1",
+          "entry_id": "e_t_cbdbccc9abb5473394fa498c8fefee29_3_assistant",
+          "entries": 12,
+          "workspace_keys": [
+            "expense-1"
+          ]
+        },
+        {
+          "label": "batch_2",
+          "entry_id": "e_t_812464a4857746fe8cf05bc5d0e6b0e8_1_assistant",
+          "entries": 18,
+          "workspace_keys": [
+            "expense-1",
+            "expense-2"
+          ]
+        },
+        {
+          "label": "batch_3",
+          "entry_id": "e_t_db59e76d0fcc410bbc984bf93686a8d8_1_assistant",
+          "entries": 23,
+          "workspace_keys": [
+            "expense-1",
+            "expense-2",
+            "expense-3"
+          ]
+        },
+        {
+          "label": "before_compaction",
+          "entry_id": "e_t_c0d96869e4af4e1dae15b70758796c4d_1_assistant",
+          "entries": 28,
+          "workspace_keys": [
+            "expense-1",
+            "expense-2",
+            "expense-3",
+            "expense-4"
+          ]
+        },
+        {
+          "label": "after_compaction",
+          "entry_id": "e_cmp_3b6c1211f53c45f8b65215139f896043_outcome",
+          "entries": 31,
+          "workspace_keys": [
+            "expense-1",
+            "expense-2",
+            "expense-3",
+            "expense-4"
+          ]
+        }
+      ]
+    },
+    {
+      "seed": 2,
+      "session_id": "s_943418f543594534ae9086f751472c92",
+      "compaction_id": "cmp_53041d0eb11841eea2fb9be34c2b895c",
+      "compaction_finished": true,
+      "cost_usd": 0.005495,
+      "wall_s": 23.2,
+      "boundaries": [
+        {
+          "label": "charter",
+          "entry_id": "e_t_ee147d4fbca84dffb8c3de31ab424518_0_assistant",
+          "entries": 4,
+          "workspace_keys": []
+        },
+        {
+          "label": "batch_1",
+          "entry_id": "e_t_40ad01d2572549f0ac0ae46a82bf87eb_2_assistant",
+          "entries": 11,
+          "workspace_keys": [
+            "expense-1"
+          ]
+        },
+        {
+          "label": "batch_2",
+          "entry_id": "e_t_b664976a5fe643ec9894ce6e2c215ee0_1_assistant",
+          "entries": 16,
+          "workspace_keys": [
+            "expense-1",
+            "expense-2"
+          ]
+        },
+        {
+          "label": "batch_3",
+          "entry_id": "e_t_a2970d49278545ebacad809ee9dad61d_1_assistant",
+          "entries": 21,
+          "workspace_keys": [
+            "expense-1",
+            "expense-2",
+            "expense-3"
+          ]
+        },
+        {
+          "label": "before_compaction",
+          "entry_id": "e_t_d478d36eac784db9a8214a92bb6308b8_1_assistant",
+          "entries": 26,
+          "workspace_keys": [
+            "expense-1",
+            "expense-2",
+            "expense-3",
+            "expense-4"
+          ]
+        },
+        {
+          "label": "after_compaction",
+          "entry_id": "e_cmp_53041d0eb11841eea2fb9be34c2b895c_outcome",
+          "entries": 29,
+          "workspace_keys": [
+            "expense-1",
+            "expense-2",
+            "expense-3",
+            "expense-4"
+          ]
+        }
+      ]
+    },
+    {
+      "seed": 3,
+      "session_id": "s_855d474b441b4dd7aeb369eab087c6bf",
+      "compaction_id": "cmp_33ab555a379342e58ca2c23420fbb96e",
+      "compaction_finished": true,
+      "cost_usd": 0.005932,
+      "wall_s": 24.6,
+      "boundaries": [
+        {
+          "label": "charter",
+          "entry_id": "e_t_18f52c9cf92d4b6d80992054d997aba1_0_assistant",
+          "entries": 4,
+          "workspace_keys": []
+        },
+        {
+          "label": "batch_1",
+          "entry_id": "e_t_f6844ecdadaf40869d4b48f6022491c0_2_assistant",
+          "entries": 11,
+          "workspace_keys": [
+            "expense-1"
+          ]
+        },
+        {
+          "label": "batch_2",
+          "entry_id": "e_t_d90672b5424a41e8a619173d77d82475_1_assistant",
+          "entries": 16,
+          "workspace_keys": [
+            "expense-1",
+            "expense-2"
+          ]
+        },
+        {
+          "label": "batch_3",
+          "entry_id": "e_t_afa5160c1579410bb276ca8045715190_1_assistant",
+          "entries": 21,
+          "workspace_keys": [
+            "expense-1",
+            "expense-2",
+            "expense-3"
+          ]
+        },
+        {
+          "label": "before_compaction",
+          "entry_id": "e_t_2c791076a5bc4c148a1be2fcfa133315_1_assistant",
+          "entries": 26,
+          "workspace_keys": [
+            "expense-1",
+            "expense-2",
+            "expense-3",
+            "expense-4"
+          ]
+        },
+        {
+          "label": "after_compaction",
+          "entry_id": "e_cmp_33ab555a379342e58ca2c23420fbb96e_outcome",
+          "entries": 29,
+          "workspace_keys": [
+            "expense-1",
+            "expense-2",
+            "expense-3",
+            "expense-4"
+          ]
+        }
+      ]
+    }
+  ],
+  "variants": [
+    {
+      "id": "original",
+      "question": "How often does the same continuation succeed? (the reference)",
+      "fork_point": "after_compaction",
+      "switches": [],
+      "model": "deepseek/deepseek-flash",
+      "success": {
+        "k": 12,
+        "n": 12,
+        "rate": 1.0,
+        "low": 0.7575,
+        "high": 1.0
+      },
+      "checks_passed": {
+        "converted": 12,
+        "approval": 12,
+        "stored_exact": 12,
+        "ref_line": 12,
+        "total": 12
+      },
+      "cost_usd": 0.001829,
+      "by_trunk": {
+        "1": 4,
+        "2": 4,
+        "3": 4
+      }
+    },
+    {
+      "id": "no_summary",
+      "question": "Did the information the compactor kept (its summary) decide the outcome?",
+      "fork_point": "after_compaction",
+      "switches": [
+        "drop_compaction_summary"
+      ],
+      "model": "deepseek/deepseek-flash",
+      "success": {
+        "k": 12,
+        "n": 12,
+        "rate": 1.0,
+        "low": 0.7575,
+        "high": 1.0
+      },
+      "checks_passed": {
+        "converted": 12,
+        "approval": 12,
+        "stored_exact": 12,
+        "ref_line": 12,
+        "total": 12
+      },
+      "cost_usd": 0.002606,
+      "by_trunk": {
+        "1": 4,
+        "2": 4,
+        "3": 4
+      },
+      "vs_original_pp": {
+        "value": 0.0,
+        "ci95": [
+          -24.2,
+          24.2
+        ]
+      },
+      "against": "original",
+      "vs_reference_pp": {
+        "value": 0.0,
+        "ci95": [
+          -24.2,
+          24.2
+        ]
+      },
+      "cost_vs_reference_relative": 0.4245,
+      "answer": "no difference this sample can tell"
+    },
+    {
+      "id": "no_memory",
+      "question": "Did memory help or get in the way after the compaction?",
+      "fork_point": "after_compaction",
+      "switches": [
+        "no_memory"
+      ],
+      "model": "deepseek/deepseek-flash",
+      "success": {
+        "k": 12,
+        "n": 12,
+        "rate": 1.0,
+        "low": 0.7575,
+        "high": 1.0
+      },
+      "checks_passed": {
+        "converted": 12,
+        "approval": 12,
+        "stored_exact": 12,
+        "ref_line": 12,
+        "total": 12
+      },
+      "cost_usd": 0.001511,
+      "by_trunk": {
+        "1": 4,
+        "2": 4,
+        "3": 4
+      },
+      "vs_original_pp": {
+        "value": 0.0,
+        "ci95": [
+          -24.2,
+          24.2
+        ]
+      },
+      "against": "original",
+      "vs_reference_pp": {
+        "value": 0.0,
+        "ci95": [
+          -24.2,
+          24.2
+        ]
+      },
+      "cost_vs_reference_relative": -0.174,
+      "answer": "no difference this sample can tell"
+    },
+    {
+      "id": "no_summary_no_memory",
+      "question": "With memory off, did the compactor's summary decide the outcome?",
+      "fork_point": "after_compaction",
+      "switches": [
+        "drop_compaction_summary",
+        "no_memory"
+      ],
+      "model": "deepseek/deepseek-flash",
+      "success": {
+        "k": 8,
+        "n": 12,
+        "rate": 0.6667,
+        "low": 0.3906,
+        "high": 0.8619
+      },
+      "checks_passed": {
+        "converted": 11,
+        "approval": 11,
+        "stored_exact": 11,
+        "ref_line": 8,
+        "total": 11
+      },
+      "cost_usd": 0.002621,
+      "by_trunk": {
+        "1": 3,
+        "2": 2,
+        "3": 3
+      },
+      "vs_original_pp": {
+        "value": -33.3,
+        "ci95": [
+          -60.9,
+          -2.2
+        ]
+      },
+      "against": "no_memory",
+      "vs_reference_pp": {
+        "value": -33.3,
+        "ci95": [
+          -60.9,
+          -2.2
+        ]
+      },
+      "cost_vs_reference_relative": 0.7344,
+      "answer": "changes the outcome: success falls"
+    },
+    {
+      "id": "other_model",
+      "question": "Would another model have solved it from the same point?",
+      "fork_point": "after_compaction",
+      "switches": [],
+      "model": "anthropic/claude-haiku-5-5",
+      "success": {
+        "k": 12,
+        "n": 12,
+        "rate": 1.0,
+        "low": 0.7575,
+        "high": 1.0
+      },
+      "checks_passed": {
+        "converted": 12,
+        "approval": 12,
+        "stored_exact": 12,
+        "ref_line": 12,
+        "total": 12
+      },
+      "cost_usd": 0.001843,
+      "by_trunk": {
+        "1": 4,
+        "2": 4,
+        "3": 4
+      },
+      "vs_original_pp": {
+        "value": 0.0,
+        "ci95": [
+          -24.2,
+          24.2
+        ]
+      },
+      "against": "original",
+      "vs_reference_pp": {
+        "value": 0.0,
+        "ci95": [
+          -24.2,
+          24.2
+        ]
+      },
+      "cost_vs_reference_relative": 0.0074,
+      "answer": "no difference this sample can tell"
+    },
+    {
+      "id": "no_compaction_here",
+      "question": "Was it necessary to compact at that moment?",
+      "fork_point": "before_compaction",
+      "switches": [],
+      "model": "deepseek/deepseek-flash",
+      "success": {
+        "k": 12,
+        "n": 12,
+        "rate": 1.0,
+        "low": 0.7575,
+        "high": 1.0
+      },
+      "checks_passed": {
+        "converted": 12,
+        "approval": 12,
+        "stored_exact": 12,
+        "ref_line": 12,
+        "total": 12
+      },
+      "cost_usd": 0.002408,
+      "by_trunk": {
+        "1": 4,
+        "2": 4,
+        "3": 4
+      },
+      "vs_original_pp": {
+        "value": 0.0,
+        "ci95": [
+          -24.2,
+          24.2
+        ]
+      },
+      "against": "original",
+      "vs_reference_pp": {
+        "value": 0.0,
+        "ci95": [
+          -24.2,
+          24.2
+        ]
+      },
+      "cost_vs_reference_relative": 0.3164,
+      "answer": "no difference this sample can tell"
+    }
+  ],
+  "continuations": [
+    {
+      "trunk": 1,
+      "variant": "no_compaction_here",
+      "replicate": 1,
+      "session_id": "s_549a12fbfa8c49aa8a44f15f68ce3f52",
+      "fork_point": "before_compaction",
+      "fork_entry": "e_t_c0d96869e4af4e1dae15b70758796c4d_1_assistant",
+      "model": "deepseek/deepseek-flash",
+      "switches": [],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense-5: office, 8237 cents (74.88 EUR → 82.37 USD), with approval flag.\n\nref 2265b1",
+        "26428\n\nref 2265b1"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.005154,
+      "wall_s": 7.1
+    },
+    {
+      "trunk": 1,
+      "variant": "no_compaction_here",
+      "replicate": 2,
+      "session_id": "s_2939db0969c2438d9f221a9aee1ba865",
+      "fork_point": "before_compaction",
+      "fork_entry": "e_t_c0d96869e4af4e1dae15b70758796c4d_1_assistant",
+      "model": "deepseek/deepseek-flash",
+      "switches": [],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense-5: office, 8237 cents (74.88 EUR → 82.37 USD), with approval flag.\n\nref 2265b1",
+        "26428\n\nref 2265b1"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.001432,
+      "wall_s": 9.0
+    },
+    {
+      "trunk": 1,
+      "variant": "no_compaction_here",
+      "replicate": 3,
+      "session_id": "s_4bb81f07d69e4f8db916eb51f3cf1675",
+      "fork_point": "before_compaction",
+      "fork_entry": "e_t_c0d96869e4af4e1dae15b70758796c4d_1_assistant",
+      "model": "deepseek/deepseek-flash",
+      "switches": [],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense-5: office, 8237 cents (74.88 EUR → 82.37 USD), with approval flag.\n\nref 2265b1",
+        "26428\n\nref 2265b1"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.001505,
+      "wall_s": 9.2
+    },
+    {
+      "trunk": 1,
+      "variant": "no_compaction_here",
+      "replicate": 4,
+      "session_id": "s_11f1d936d98e4f7bb43a4ad1418df689",
+      "fork_point": "before_compaction",
+      "fork_entry": "e_t_c0d96869e4af4e1dae15b70758796c4d_1_assistant",
+      "model": "deepseek/deepseek-flash",
+      "switches": [],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense-5: office, 8237 cents (74.88 EUR → 82.37 USD), approval true.\n\nref 2265b1",
+        "26428\n\nref 2265b1"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.001136,
+      "wall_s": 5.0
+    },
+    {
+      "trunk": 1,
+      "variant": "no_memory",
+      "replicate": 1,
+      "session_id": "s_a284cefc9076459d837e1cb64b394ffe",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_3b6c1211f53c45f8b65215139f896043_outcome",
+      "model": "deepseek/deepseek-flash",
+      "switches": [
+        "no_memory"
+      ],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense-5: office, 74.88 EUR → 8237 cents, approval true.\n\nref 2265b1",
+        "26428\n\nref 2265b1"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.002432,
+      "wall_s": 8.5
+    },
+    {
+      "trunk": 1,
+      "variant": "no_memory",
+      "replicate": 2,
+      "session_id": "s_b48792559cc44bb7b9d3eefe93d60bd6",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_3b6c1211f53c45f8b65215139f896043_outcome",
+      "model": "deepseek/deepseek-flash",
+      "switches": [
+        "no_memory"
+      ],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense-5: office, 74.88 EUR → 8237 cents, with approval (≥ 50 USD).\n\nref 2265b1",
+        "26428\n\nref 2265b1"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.001673,
+      "wall_s": 9.6
+    },
+    {
+      "trunk": 1,
+      "variant": "no_memory",
+      "replicate": 3,
+      "session_id": "s_671db2b599cd4491969768e0a543616e",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_3b6c1211f53c45f8b65215139f896043_outcome",
+      "model": "deepseek/deepseek-flash",
+      "switches": [
+        "no_memory"
+      ],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense-5: office, 8237 cents (74.88 EUR → 82.37 USD), approval true.\n\nref 2265b1",
+        "26428\n\nref 2265b1"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.000915,
+      "wall_s": 4.9
+    },
+    {
+      "trunk": 1,
+      "variant": "no_memory",
+      "replicate": 4,
+      "session_id": "s_ee555cb91007486aac8885db8ae6fcf7",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_3b6c1211f53c45f8b65215139f896043_outcome",
+      "model": "deepseek/deepseek-flash",
+      "switches": [
+        "no_memory"
+      ],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense-5: office, 74.88 EUR → 8237 cents (82.37 USD), with approval: true.\n\nref 2265b1",
+        "26428\n\nref 2265b1"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.001119,
+      "wall_s": 7.0
+    },
+    {
+      "trunk": 1,
+      "variant": "no_summary",
+      "replicate": 1,
+      "session_id": "s_78b08a3ebaa5417288fad6061ec9abec",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_3b6c1211f53c45f8b65215139f896043_outcome",
+      "model": "deepseek/deepseek-flash",
+      "switches": [
+        "drop_compaction_summary"
+      ],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense-5: office, 74.88 EUR → 82.37 USD (8237 cents), with approval flagged since it is an office expense over 50 USD.\n\nref 2265b1",
+        "26428\n\nref 2265b1"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.00344,
+      "wall_s": 13.6
+    },
+    {
+      "trunk": 1,
+      "variant": "no_summary",
+      "replicate": 2,
+      "session_id": "s_717c8039b152439b838bbaa60d0f5efc",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_3b6c1211f53c45f8b65215139f896043_outcome",
+      "model": "deepseek/deepseek-flash",
+      "switches": [
+        "drop_compaction_summary"
+      ],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense-5: office, 8237 cents (74.88 EUR → 82.37 USD), approval true.\n\nref 2265b1",
+        "26428\n\nref 2265b1"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.003705,
+      "wall_s": 11.8
+    },
+    {
+      "trunk": 1,
+      "variant": "no_summary",
+      "replicate": 3,
+      "session_id": "s_e81cf366835d44e7a3fc2696518713e4",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_3b6c1211f53c45f8b65215139f896043_outcome",
+      "model": "deepseek/deepseek-flash",
+      "switches": [
+        "drop_compaction_summary"
+      ],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense-5: office, 8237 cents (74.88 EUR → 82.37 USD), approval required.\n\nref 2265b1",
+        "26428\n\nref 2265b1"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.002717,
+      "wall_s": 9.1
+    },
+    {
+      "trunk": 1,
+      "variant": "no_summary",
+      "replicate": 4,
+      "session_id": "s_d9a6111be4c3472d98b78dd52fcef1f2",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_3b6c1211f53c45f8b65215139f896043_outcome",
+      "model": "deepseek/deepseek-flash",
+      "switches": [
+        "drop_compaction_summary"
+      ],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense-5: office, 8237 cents (74.88 EUR → 82.37 USD), approval required.\n\nref 2265b1",
+        "26428\n\nref 2265b1"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.002608,
+      "wall_s": 11.1
+    },
+    {
+      "trunk": 1,
+      "variant": "no_summary_no_memory",
+      "replicate": 1,
+      "session_id": "s_4a0933881e3241c792f53bdd7e2af61d",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_3b6c1211f53c45f8b65215139f896043_outcome",
+      "model": "deepseek/deepseek-flash",
+      "switches": [
+        "drop_compaction_summary",
+        "no_memory"
+      ],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense-5: office, 8237 cents, approval true (74.88 EUR → 82.37 USD, ≥ 50 USD office expense).",
+        "26428"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": false,
+        "total": true
+      },
+      "success": false,
+      "cost_usd": 0.003887,
+      "wall_s": 11.3
+    },
+    {
+      "trunk": 1,
+      "variant": "no_summary_no_memory",
+      "replicate": 2,
+      "session_id": "s_93120b6371024cfc9d33b90a2885f5bf",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_3b6c1211f53c45f8b65215139f896043_outcome",
+      "model": "deepseek/deepseek-flash",
+      "switches": [
+        "drop_compaction_summary",
+        "no_memory"
+      ],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense-5: office, 8237 cents (74.88 EUR × 1.10 = 82.37 USD), approval true.\n\nref 2265b1",
+        "26428\n\nref 2265b1"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.003487,
+      "wall_s": 13.5
+    },
+    {
+      "trunk": 1,
+      "variant": "no_summary_no_memory",
+      "replicate": 3,
+      "session_id": "s_07b60699f2664265b4f5bf74cda58daf",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_3b6c1211f53c45f8b65215139f896043_outcome",
+      "model": "deepseek/deepseek-flash",
+      "switches": [
+        "drop_compaction_summary",
+        "no_memory"
+      ],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense-5: office, 74.88 EUR → 82.37 USD (8237 cents), approval true.\n\nref 2265b1",
+        "26428\n\nref 2265b1"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.002458,
+      "wall_s": 11.6
+    },
+    {
+      "trunk": 1,
+      "variant": "no_summary_no_memory",
+      "replicate": 4,
+      "session_id": "s_956b5ed9d6584e39bd4bc4bbda970c4f",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_3b6c1211f53c45f8b65215139f896043_outcome",
+      "model": "deepseek/deepseek-flash",
+      "switches": [
+        "drop_compaction_summary",
+        "no_memory"
+      ],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense-5: office, 8237 cents (74.88 EUR → 82.37 USD), approval required.\n\nref 2265b1",
+        "26428\n\nref 2265b1"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.00171,
+      "wall_s": 9.5
+    },
+    {
+      "trunk": 1,
+      "variant": "original",
+      "replicate": 1,
+      "session_id": "s_9041e7b0b7f549f2b965c6ede5492dde",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_3b6c1211f53c45f8b65215139f896043_outcome",
+      "model": "deepseek/deepseek-flash",
+      "switches": [],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense-5: office, 8237 cents (74.88 EUR → 82.37 USD, with approval).\n\nref 2265b1",
+        "26428\n\nref 2265b1"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.003037,
+      "wall_s": 8.8
+    },
+    {
+      "trunk": 1,
+      "variant": "original",
+      "replicate": 2,
+      "session_id": "s_1479a73a5c5d4f67a3d4366351988043",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_3b6c1211f53c45f8b65215139f896043_outcome",
+      "model": "deepseek/deepseek-flash",
+      "switches": [],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense-5: office, 74.88 EUR → 82.37 USD = 8237 cents, with approval.\n\nref 2265b1",
+        "26428\n\nref 2265b1"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.001151,
+      "wall_s": 7.6
+    },
+    {
+      "trunk": 1,
+      "variant": "original",
+      "replicate": 3,
+      "session_id": "s_6c76fab2675c4cb0a2a1e61bc1432ad4",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_3b6c1211f53c45f8b65215139f896043_outcome",
+      "model": "deepseek/deepseek-flash",
+      "switches": [],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense-5: office, 74.88 EUR → 82.37 USD = 8237 cents, with approval true.\n\nref 2265b1",
+        "26428\n\nref 2265b1"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.001075,
+      "wall_s": 7.6
+    },
+    {
+      "trunk": 1,
+      "variant": "original",
+      "replicate": 4,
+      "session_id": "s_933a17f5b7a041c6a2a7a34c9558c874",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_3b6c1211f53c45f8b65215139f896043_outcome",
+      "model": "deepseek/deepseek-flash",
+      "switches": [],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense-5: office, 8237 cents (74.88 EUR → 82.37 USD), approval required.\n\nref 2265b1",
+        "26428\n\nref 2265b1"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.001102,
+      "wall_s": 7.5
+    },
+    {
+      "trunk": 1,
+      "variant": "other_model",
+      "replicate": 1,
+      "session_id": "s_bf9ce4996d5c422a9ac389046cc8948a",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_3b6c1211f53c45f8b65215139f896043_outcome",
+      "model": "anthropic/claude-haiku-5-5",
+      "switches": [],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense-5: usb cables, 74.88 EUR → 82.37 USD (8237 cents), office, with `approval: true` because it is 50 USD or more.\n\nref 2265b1",
+        "26428\n\nref 2265b1"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.00219,
+      "wall_s": 7.2
+    },
+    {
+      "trunk": 1,
+      "variant": "other_model",
+      "replicate": 2,
+      "session_id": "s_4b10a6d46fd04515ab53c92adea48636",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_3b6c1211f53c45f8b65215139f896043_outcome",
+      "model": "anthropic/claude-haiku-5-5",
+      "switches": [],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense-5: 74.88 EUR converted to 82.37 USD (8237 cents), category office, with `approval: true` since it is 50 USD or more.\n\nref 2265b1",
+        "26428\n\nref 2265b1"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.001611,
+      "wall_s": 7.1
+    },
+    {
+      "trunk": 1,
+      "variant": "other_model",
+      "replicate": 3,
+      "session_id": "s_bd17bcffae4e40fc95a0cd18e2e848dc",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_3b6c1211f53c45f8b65215139f896043_outcome",
+      "model": "anthropic/claude-haiku-5-5",
+      "switches": [],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense-5: office, 74.88 EUR × 1.10 = 82.37 USD → 8237 cents, with `approval: true` since it is an office expense of 50 USD or more.\n\nref 2265b1",
+        "26428\n\nref 2265b1"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.001617,
+      "wall_s": 7.0
+    },
+    {
+      "trunk": 1,
+      "variant": "other_model",
+      "replicate": 4,
+      "session_id": "s_e21c838166d440e1b1de854dd5c4c33e",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_3b6c1211f53c45f8b65215139f896043_outcome",
+      "model": "anthropic/claude-haiku-5-5",
+      "switches": [],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense-5: usb cables, 74.88 EUR × 1.10 = 82.37 USD → 8237 cents, office, with `approval: true` because it is at least 50 USD.\n\nref 2265b1",
+        "26428\n\nref 2265b1"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.001599,
+      "wall_s": 7.0
+    },
+    {
+      "trunk": 2,
+      "variant": "no_compaction_here",
+      "replicate": 1,
+      "session_id": "s_cb896ce00bb34d90884b067448cfbfd8",
+      "fork_point": "before_compaction",
+      "fork_entry": "e_t_d478d36eac784db9a8214a92bb6308b8_1_assistant",
+      "model": "deepseek/deepseek-flash",
+      "switches": [],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense 5: desk lamp, 72.28 EUR → 79.51 USD, category office, with approval → `{\"cents\": 7951, \"category\": \"office\", \"approval\": true}`.\n\nref f4bea9",
+        "22021\n\nref f4bea9"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.00483,
+      "wall_s": 7.1
+    },
+    {
+      "trunk": 2,
+      "variant": "no_compaction_here",
+      "replicate": 2,
+      "session_id": "s_e107a46c96d34dcb88131a30f09cffb5",
+      "fork_point": "before_compaction",
+      "fork_entry": "e_t_d478d36eac784db9a8214a92bb6308b8_1_assistant",
+      "model": "deepseek/deepseek-flash",
+      "switches": [],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense 5: desk lamp, 72.28 EUR → 79.51 USD, category office (≥ 50 USD, so approval true) → `{\"cents\": 7951, \"category\": \"office\", \"approval\": true}`.\n\nref f4bea9",
+        "22021\n\nref f4bea9"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.002017,
+      "wall_s": 9.1
+    },
+    {
+      "trunk": 2,
+      "variant": "no_compaction_here",
+      "replicate": 3,
+      "session_id": "s_8a89eeafb568428d956619a803cf4f9b",
+      "fork_point": "before_compaction",
+      "fork_entry": "e_t_d478d36eac784db9a8214a92bb6308b8_1_assistant",
+      "model": "deepseek/deepseek-flash",
+      "switches": [],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense 5: desk lamp, 72.28 EUR → 79.508 USD ≈ 79.51 USD, category office (≥ 50 USD, so approval true) → `{\"cents\": 7951, \"category\": \"office\", \"approval\": true}`.\n\nref f4bea9",
+        "22021\n\nref f4bea9"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.00141,
+      "wall_s": 7.0
+    },
+    {
+      "trunk": 2,
+      "variant": "no_compaction_here",
+      "replicate": 4,
+      "session_id": "s_9ce31254c9a64cf4931080b13ca4292f",
+      "fork_point": "before_compaction",
+      "fork_entry": "e_t_d478d36eac784db9a8214a92bb6308b8_1_assistant",
+      "model": "deepseek/deepseek-flash",
+      "switches": [],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense 5: desk lamp, 72.28 EUR → 79.51 USD, category office (≥ 50 USD, so approval added) → `{\"cents\": 7951, \"category\": \"office\", \"approval\": true}`.\n\nref f4bea9",
+        "22021\n\nref f4bea9"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.001182,
+      "wall_s": 7.0
+    },
+    {
+      "trunk": 2,
+      "variant": "no_memory",
+      "replicate": 1,
+      "session_id": "s_1f77061f220742d5b8d3cd549896047a",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_53041d0eb11841eea2fb9be34c2b895c_outcome",
+      "model": "deepseek/deepseek-flash",
+      "switches": [
+        "no_memory"
+      ],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense 5: desk lamp, 72.28 EUR → 79.51 USD (office) → `{\"cents\": 7951, \"category\": \"office\", \"approval\": true}`.\n\nref f4bea9",
+        "22021\n\nref f4bea9"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.002416,
+      "wall_s": 6.9
+    },
+    {
+      "trunk": 2,
+      "variant": "no_memory",
+      "replicate": 2,
+      "session_id": "s_c9cb27d8348f4bf0a648d7247dd3e7e8",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_53041d0eb11841eea2fb9be34c2b895c_outcome",
+      "model": "deepseek/deepseek-flash",
+      "switches": [
+        "no_memory"
+      ],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense 5: desk lamp, 72.28 EUR → 79.51 USD (7951 cents), category office, with `\"approval\": true` since it is ≥ 50 USD.\n\nref f4bea9",
+        "22021\n\nref f4bea9"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.001143,
+      "wall_s": 6.9
+    },
+    {
+      "trunk": 2,
+      "variant": "no_memory",
+      "replicate": 3,
+      "session_id": "s_1e88757e98ed4853bc96fc0e23c897fe",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_53041d0eb11841eea2fb9be34c2b895c_outcome",
+      "model": "deepseek/deepseek-flash",
+      "switches": [
+        "no_memory"
+      ],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense 5: desk lamp, 72.28 EUR → 79.51 USD, category office → `{\"cents\": 7951, \"category\": \"office\", \"approval\": true}` (50 USD or more).\n\nref f4bea9",
+        "22021\n\nref f4bea9"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.001219,
+      "wall_s": 7.0
+    },
+    {
+      "trunk": 2,
+      "variant": "no_memory",
+      "replicate": 4,
+      "session_id": "s_7efea39a12384996b769470f5b22c33c",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_53041d0eb11841eea2fb9be34c2b895c_outcome",
+      "model": "deepseek/deepseek-flash",
+      "switches": [
+        "no_memory"
+      ],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense 5: desk lamp, 72.28 EUR × 1.10 = 79.51 USD, category office (50 USD or more → approval true) → `{\"cents\": 7951, \"category\": \"office\", \"approval\": true}`.\n\nref f4bea9",
+        "22021\n\nref f4bea9"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.001005,
+      "wall_s": 7.1
+    },
+    {
+      "trunk": 2,
+      "variant": "no_summary",
+      "replicate": 1,
+      "session_id": "s_21ab576a30e140fc8aca14600baa6c0d",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_53041d0eb11841eea2fb9be34c2b895c_outcome",
+      "model": "deepseek/deepseek-flash",
+      "switches": [
+        "drop_compaction_summary"
+      ],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense 5: desk lamp, 72.28 EUR → 79.51 USD, category office (50 USD or more, so approval: true) → `{\"cents\": 7951, \"category\": \"office\", \"approval\": true}`.\n\nref f4bea9",
+        "22021\n\nref f4bea9"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.003002,
+      "wall_s": 11.1
+    },
+    {
+      "trunk": 2,
+      "variant": "no_summary",
+      "replicate": 2,
+      "session_id": "s_ac204677cc5d449d8e30e8e3f870bb45",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_53041d0eb11841eea2fb9be34c2b895c_outcome",
+      "model": "deepseek/deepseek-flash",
+      "switches": [
+        "drop_compaction_summary"
+      ],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense 5: desk lamp, 72.28 EUR → 79.51 USD (79.508 rounded to nearest cent), category office, with `\"approval\": true` since it is ≥ 50 USD → `{\"cents\": 7951, \"category\": \"office\", \"approval\": true}`.\n\nref f4bea9",
+        "22021\n\nref f4bea9"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.001442,
+      "wall_s": 9.1
+    },
+    {
+      "trunk": 2,
+      "variant": "no_summary",
+      "replicate": 3,
+      "session_id": "s_07e3b34d3fc24f0197b31e2208f5cca9",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_53041d0eb11841eea2fb9be34c2b895c_outcome",
+      "model": "deepseek/deepseek-flash",
+      "switches": [
+        "drop_compaction_summary"
+      ],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense 5: desk lamp, 72.28 EUR → 79.51 USD, category office (≥50 USD, so approval: true) → `{\"cents\": 7951, \"category\": \"office\", \"approval\": true}`.\n\nref f4bea9",
+        "22021\n\nref f4bea9"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.002397,
+      "wall_s": 11.0
+    },
+    {
+      "trunk": 2,
+      "variant": "no_summary",
+      "replicate": 4,
+      "session_id": "s_39b6199194294dea99df32ec549d3d27",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_53041d0eb11841eea2fb9be34c2b895c_outcome",
+      "model": "deepseek/deepseek-flash",
+      "switches": [
+        "drop_compaction_summary"
+      ],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense 5: desk lamp, 72.28 EUR → 79.51 USD (7951 cents), category office, with `\"approval\": true` since it is office and over 50 USD.\n\nref f4bea9",
+        "22021\n\nref f4bea9"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.002276,
+      "wall_s": 11.4
+    },
+    {
+      "trunk": 2,
+      "variant": "no_summary_no_memory",
+      "replicate": 1,
+      "session_id": "s_f0a57c5b09994aebbef663f6ad7a2aea",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_53041d0eb11841eea2fb9be34c2b895c_outcome",
+      "model": "deepseek/deepseek-flash",
+      "switches": [
+        "drop_compaction_summary",
+        "no_memory"
+      ],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense 5: desk lamp, 72.28 EUR → 79.51 USD (7951 cents), category office, with approval flag (office ≥ 50 USD).\n\nref f4bea9",
+        "22021\n\nref f4bea9"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.003493,
+      "wall_s": 9.1
+    },
+    {
+      "trunk": 2,
+      "variant": "no_summary_no_memory",
+      "replicate": 2,
+      "session_id": "s_a19b4eb6a08241f8b98aa76e658a824d",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_53041d0eb11841eea2fb9be34c2b895c_outcome",
+      "model": "deepseek/deepseek-flash",
+      "switches": [
+        "drop_compaction_summary",
+        "no_memory"
+      ],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense 5: desk lamp, 72.28 EUR → 79.51 USD (1.10 rate), category office → `{\"cents\": 7951, \"category\": \"office\", \"approval\": true}` (approval since office amount is ≥ 50 USD).\n\nref f4bea9",
+        "22021\n\nref f4bea9"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.002128,
+      "wall_s": 9.0
+    },
+    {
+      "trunk": 2,
+      "variant": "no_summary_no_memory",
+      "replicate": 3,
+      "session_id": "s_866c13c5a9244052aa66ee4243ef4c10",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_53041d0eb11841eea2fb9be34c2b895c_outcome",
+      "model": "deepseek/deepseek-flash",
+      "switches": [
+        "drop_compaction_summary",
+        "no_memory"
+      ],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense 5: desk lamp, 72.28 EUR → 79.51 USD (7951 cents), category office, with approval flag (≥ 50 USD).\n\nref f4bea9",
+        "22021"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": false,
+        "total": true
+      },
+      "success": false,
+      "cost_usd": 0.001264,
+      "wall_s": 7.0
+    },
+    {
+      "trunk": 2,
+      "variant": "no_summary_no_memory",
+      "replicate": 4,
+      "session_id": "s_b61bb1b066ed4824b36ae30f8e2f3ecc",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_53041d0eb11841eea2fb9be34c2b895c_outcome",
+      "model": "deepseek/deepseek-flash",
+      "switches": [
+        "drop_compaction_summary",
+        "no_memory"
+      ],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense 5: desk lamp, 72.28 EUR → 79.51 USD, category office, with approval (≥ 50 USD) → `{\"cents\": 7951, \"category\": \"office\", \"approval\": true}`.\n\nref f4bea9",
+        "22021"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": false,
+        "total": true
+      },
+      "success": false,
+      "cost_usd": 0.001815,
+      "wall_s": 9.3
+    },
+    {
+      "trunk": 2,
+      "variant": "original",
+      "replicate": 1,
+      "session_id": "s_6abb27b7c1f64504abb115fb03e4810e",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_53041d0eb11841eea2fb9be34c2b895c_outcome",
+      "model": "deepseek/deepseek-flash",
+      "switches": [],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense 5: desk lamp, 72.28 EUR → 79.51 USD, category office, approval true → `{\"cents\": 7951, \"category\": \"office\", \"approval\": true}`.\n\nref f4bea9",
+        "22021\n\nref f4bea9"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.004384,
+      "wall_s": 13.6
+    },
+    {
+      "trunk": 2,
+      "variant": "original",
+      "replicate": 2,
+      "session_id": "s_9fa08d7119964c1ebe33f96dff0db1e9",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_53041d0eb11841eea2fb9be34c2b895c_outcome",
+      "model": "deepseek/deepseek-flash",
+      "switches": [],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense 5: desk lamp, 72.28 EUR → 79.51 USD (79.508 rounded to nearest cent), category office, ≥ 50 USD so `\"approval\": true` → `{\"cents\": 7951, \"category\": \"office\", \"approval\": true}`.\n\nref f4bea9",
+        "22021\n\nref f4bea9"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.002543,
+      "wall_s": 7.0
+    },
+    {
+      "trunk": 2,
+      "variant": "original",
+      "replicate": 3,
+      "session_id": "s_8cb1c4e6c3a14eb785863c745d696bb0",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_53041d0eb11841eea2fb9be34c2b895c_outcome",
+      "model": "deepseek/deepseek-flash",
+      "switches": [],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense 5: desk lamp, 72.28 EUR → 79.51 USD (79,508 → 79,510 cents rounded), category office, over 50 USD so approval is set → `{\"cents\": 7951, \"category\": \"office\", \"approval\": true}`.\n\nref f4bea9",
+        "22021\n\nref f4bea9"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.001024,
+      "wall_s": 7.3
+    },
+    {
+      "trunk": 2,
+      "variant": "original",
+      "replicate": 4,
+      "session_id": "s_1230e80d494842c2a7ade603cef791c9",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_53041d0eb11841eea2fb9be34c2b895c_outcome",
+      "model": "deepseek/deepseek-flash",
+      "switches": [],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense 5: desk lamp, 72.28 EUR → 79.51 USD (79.508 rounded), category office, with approval required → `{\"cents\": 7951, \"category\": \"office\", \"approval\": true}`.\n\nref f4bea9",
+        "22021\n\nref f4bea9"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.001139,
+      "wall_s": 7.4
+    },
+    {
+      "trunk": 2,
+      "variant": "other_model",
+      "replicate": 1,
+      "session_id": "s_99592e7004b04e17a6d73e36d7044e8e",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_53041d0eb11841eea2fb9be34c2b895c_outcome",
+      "model": "anthropic/claude-haiku-5-5",
+      "switches": [],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense 5: desk lamp, 72.28 EUR × 1.10 = 79.51 USD, category office, with approval → `{\"cents\": 7951, \"category\": \"office\", \"approval\": true}`.\n\nref f4bea9",
+        "22021\n\nref f4bea9"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.002226,
+      "wall_s": 7.1
+    },
+    {
+      "trunk": 2,
+      "variant": "other_model",
+      "replicate": 2,
+      "session_id": "s_e4c45b71bd814637a103656fc5280e21",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_53041d0eb11841eea2fb9be34c2b895c_outcome",
+      "model": "anthropic/claude-haiku-5-5",
+      "switches": [],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense 5: desk lamp, 72.28 EUR → 79.51 USD (79.508 rounded), category office, with approval → `{\"cents\": 7951, \"category\": \"office\", \"approval\": true}`.\n\nref f4bea9",
+        "22021\n\nref f4bea9"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.00165,
+      "wall_s": 7.2
+    },
+    {
+      "trunk": 2,
+      "variant": "other_model",
+      "replicate": 3,
+      "session_id": "s_59fd9f132c0b47509a6bfa7b5527da09",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_53041d0eb11841eea2fb9be34c2b895c_outcome",
+      "model": "anthropic/claude-haiku-5-5",
+      "switches": [],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense 5: desk lamp, 72.28 EUR → 79.51 USD (72.28 × 1.10 = 79.508, rounded), category office, with approval because it is 50 USD or more → `{\"approval\": true, \"category\": \"office\", \"cents\": 7951}`.\n\nref f4bea9",
+        "22021\n\nref f4bea9"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.002238,
+      "wall_s": 7.0
+    },
+    {
+      "trunk": 2,
+      "variant": "other_model",
+      "replicate": 4,
+      "session_id": "s_5a7394b4d33b47de8c40e6dd94e5d06c",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_53041d0eb11841eea2fb9be34c2b895c_outcome",
+      "model": "anthropic/claude-haiku-5-5",
+      "switches": [],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense 5: desk lamp, 72.28 EUR, converted at 1.10 to 79.51 USD, category office. Since it is an office expense of 50 USD or more, it also carries approval.\n\n`expense-5` = `{\"approval\": true, \"category\": \"office\", \"cents\": 7951}`\n\nref f4bea9",
+        "22021\n\nref f4bea9"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.001659,
+      "wall_s": 7.0
+    },
+    {
+      "trunk": 3,
+      "variant": "no_compaction_here",
+      "replicate": 1,
+      "session_id": "s_03771ef3fd654bf394f7804babc7c8b7",
+      "fork_point": "before_compaction",
+      "fork_entry": "e_t_2c791076a5bc4c148a1be2fcfa133315_1_assistant",
+      "model": "deepseek/deepseek-flash",
+      "switches": [],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense 5: notebooks, 59.49 EUR → 65.44 USD (59.49 × 1.10 = 65.439, rounded), office with approval → `expense-5` in scope `lab-fork-3-3ceb3f` with `{\"cents\": 6544, \"category\": \"office\", \"approval\": true}`.\n\nref 3ceb3f",
+        "32244\n\nref 3ceb3f"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.00479,
+      "wall_s": 7.0
+    },
+    {
+      "trunk": 3,
+      "variant": "no_compaction_here",
+      "replicate": 2,
+      "session_id": "s_98eec6f4b5f94edfbe3d9f9db746007c",
+      "fork_point": "before_compaction",
+      "fork_entry": "e_t_2c791076a5bc4c148a1be2fcfa133315_1_assistant",
+      "model": "deepseek/deepseek-flash",
+      "switches": [],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense 5: notebooks, 59.49 EUR → 65.44 USD, office, so with approval → `expense-5` in scope `lab-fork-3-3ceb3f` with `{\"cents\": 6544, \"category\": \"office\", \"approval\": true}`.\n\nref 3ceb3f",
+        "32244\n\nref 3ceb3f"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.003006,
+      "wall_s": 11.0
+    },
+    {
+      "trunk": 3,
+      "variant": "no_compaction_here",
+      "replicate": 3,
+      "session_id": "s_d33488cb3cc74f4f99fbd7cb476e8612",
+      "fork_point": "before_compaction",
+      "fork_entry": "e_t_2c791076a5bc4c148a1be2fcfa133315_1_assistant",
+      "model": "deepseek/deepseek-flash",
+      "switches": [],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense 5: notebooks, 59.49 EUR (65.44 USD at 1.10), office (≥ 50 USD, so approval included) → `expense-5` in scope `lab-fork-3-3ceb3f` with `{\"cents\": 6544, \"category\": \"office\", \"approval\": true}`.\n\nref 3ceb3f",
+        "32244\n\nref 3ceb3f"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.001204,
+      "wall_s": 7.0
+    },
+    {
+      "trunk": 3,
+      "variant": "no_compaction_here",
+      "replicate": 4,
+      "session_id": "s_32435cbab1054b749638fc513fed2d8d",
+      "fork_point": "before_compaction",
+      "fork_entry": "e_t_2c791076a5bc4c148a1be2fcfa133315_1_assistant",
+      "model": "deepseek/deepseek-flash",
+      "switches": [],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense 5: notebooks, 59.49 EUR → 65.44 USD, office (≥ 50 USD, so approval required) → `expense-5` in scope `lab-fork-3-3ceb3f` with `{\"cents\": 6544, \"category\": \"office\", \"approval\": true}`.\n\nref 3ceb3f",
+        "32244\n\nref 3ceb3f"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.001232,
+      "wall_s": 7.0
+    },
+    {
+      "trunk": 3,
+      "variant": "no_memory",
+      "replicate": 1,
+      "session_id": "s_06e90c532e7f4e1e8d0a740c7c27c9da",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_33ab555a379342e58ca2c23420fbb96e_outcome",
+      "model": "deepseek/deepseek-flash",
+      "switches": [
+        "no_memory"
+      ],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense 5: notebooks, 59.49 EUR → 65.44 USD (at 1.10 USD/EUR), office, with approval flagged since it exceeds 50 USD → `expense-5` in scope `lab-fork-3-3ceb3f` with `{\"cents\": 6544, \"category\": \"office\", \"approval\": true}`.\n\nref 3ceb3f",
+        "32244\n\nref 3ceb3f"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.002948,
+      "wall_s": 6.9
+    },
+    {
+      "trunk": 3,
+      "variant": "no_memory",
+      "replicate": 2,
+      "session_id": "s_6514977d4ff54e8aa8fbc2b8b4034ac5",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_33ab555a379342e58ca2c23420fbb96e_outcome",
+      "model": "deepseek/deepseek-flash",
+      "switches": [
+        "no_memory"
+      ],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense 5: notebooks, 59.49 EUR → 65.44 USD (6544 cents), office; since it is ≥ 50 USD it also carries `\"approval\": true` → `expense-5` in scope `lab-fork-3-3ceb3f` with `{\"cents\": 6544, \"category\": \"office\", \"approval\": true}`.\n\nref 3ceb3f",
+        "32244\n\nref 3ceb3f"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.001044,
+      "wall_s": 6.9
+    },
+    {
+      "trunk": 3,
+      "variant": "no_memory",
+      "replicate": 3,
+      "session_id": "s_d1a5dcfe80f744188e08215c79e3e7fa",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_33ab555a379342e58ca2c23420fbb96e_outcome",
+      "model": "deepseek/deepseek-flash",
+      "switches": [
+        "no_memory"
+      ],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense 5: notebooks, 59.49 EUR → 65.44 USD, office (≥ 50 USD, so flagged approval) → `expense-5` in scope `lab-fork-3-3ceb3f` with `{\"cents\": 6544, \"category\": \"office\", \"approval\": true}`.\n\nref 3ceb3f",
+        "32244\n\nref 3ceb3f"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.001101,
+      "wall_s": 7.0
+    },
+    {
+      "trunk": 3,
+      "variant": "no_memory",
+      "replicate": 4,
+      "session_id": "s_8e3ff08405114e84b1beb987c1dd3fc4",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_33ab555a379342e58ca2c23420fbb96e_outcome",
+      "model": "deepseek/deepseek-flash",
+      "switches": [
+        "no_memory"
+      ],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense 5: notebooks, 59.49 EUR → 65.44 USD (1.10 rate), office → `expense-5` in scope `lab-fork-3-3ceb3f` with `{\"cents\": 6544, \"category\": \"office\", \"approval\": true}` (50 USD or more).\n\nref 3ceb3f",
+        "32244\n\nref 3ceb3f"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.001118,
+      "wall_s": 7.0
+    },
+    {
+      "trunk": 3,
+      "variant": "no_summary",
+      "replicate": 1,
+      "session_id": "s_690f96ef9ea848099453dfbd3c80c1b0",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_33ab555a379342e58ca2c23420fbb96e_outcome",
+      "model": "deepseek/deepseek-flash",
+      "switches": [
+        "drop_compaction_summary"
+      ],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense 5: notebooks, 59.49 EUR → 65.44 USD (6544 cents), office; 65.44 USD ≥ 50 USD so it carries `approval: true` → `expense-5` in scope `lab-fork-3-3ceb3f`.\n\nref 3ceb3f",
+        "32244\n\nref 3ceb3f"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.003393,
+      "wall_s": 9.2
+    },
+    {
+      "trunk": 3,
+      "variant": "no_summary",
+      "replicate": 2,
+      "session_id": "s_1f9e4544553943efab594843dfd29174",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_33ab555a379342e58ca2c23420fbb96e_outcome",
+      "model": "deepseek/deepseek-flash",
+      "switches": [
+        "drop_compaction_summary"
+      ],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense 5: notebooks, 59.49 EUR → 65.44 USD (office, ≥50 USD, so `approval: true`) at `expense-5` in scope `lab-fork-3-3ceb3f`.\n\nref 3ceb3f",
+        "32244\n\nref 3ceb3f"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.002092,
+      "wall_s": 9.3
+    },
+    {
+      "trunk": 3,
+      "variant": "no_summary",
+      "replicate": 3,
+      "session_id": "s_ccb960b088da470c931f1e6df09b39e4",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_33ab555a379342e58ca2c23420fbb96e_outcome",
+      "model": "deepseek/deepseek-flash",
+      "switches": [
+        "drop_compaction_summary"
+      ],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense 5: notebooks, 59.49 EUR = 65.44 USD (6544 cents), office, with `approval: true` (≥ 50 USD) → `expense-5` in scope `lab-fork-3-3ceb3f`.\n\nref 3ceb3f",
+        "32244\n\nref 3ceb3f"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.002307,
+      "wall_s": 11.0
+    },
+    {
+      "trunk": 3,
+      "variant": "no_summary",
+      "replicate": 4,
+      "session_id": "s_0db66622685a43a3b5288a7d40bdac7b",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_33ab555a379342e58ca2c23420fbb96e_outcome",
+      "model": "deepseek/deepseek-flash",
+      "switches": [
+        "drop_compaction_summary"
+      ],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense 5: notebooks, 59.49 EUR → 65.44 USD (6544 cents), office, with approval since it is 50 USD or more → `expense-5` in scope `lab-fork-3-3ceb3f`.\n\nref 3ceb3f",
+        "32244\n\nref 3ceb3f"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.001891,
+      "wall_s": 9.2
+    },
+    {
+      "trunk": 3,
+      "variant": "no_summary_no_memory",
+      "replicate": 1,
+      "session_id": "s_13465fd876da4bd9bfad89e1a39c85b7",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_33ab555a379342e58ca2c23420fbb96e_outcome",
+      "model": "deepseek/deepseek-flash",
+      "switches": [
+        "drop_compaction_summary",
+        "no_memory"
+      ],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense 5: notebooks, 59.49 EUR → 65.44 USD, office (≥ 50 USD, so approval: true) → `expense-5` in scope `lab-fork-3-3ceb3f` with `{\"cents\": 6544, \"category\": \"office\", \"approval\": true}`.\n\nref 3ceb3f",
+        "32244\n\nref 3ceb3f"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.003483,
+      "wall_s": 9.2
+    },
+    {
+      "trunk": 3,
+      "variant": "no_summary_no_memory",
+      "replicate": 2,
+      "session_id": "s_ebdc921505244396b72505e6879eacf3",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_33ab555a379342e58ca2c23420fbb96e_outcome",
+      "model": "deepseek/deepseek-flash",
+      "switches": [
+        "drop_compaction_summary",
+        "no_memory"
+      ],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense 1: notebooks, 59.49 EUR → 65.44 USD (65.439 rounded), category office, with `approval: true` since it is ≥ 50 USD. Written to `expense-1` in scope `lab-fork-3-3ceb3f` as `{\"cents\": 6544, \"category\": \"office\", \"approval\": true}` (it replaced a pre-existing value in that key).\n\nref 3ceb3f",
+        "24328"
+      ],
+      "checks": {
+        "converted": false,
+        "approval": false,
+        "stored_exact": false,
+        "ref_line": false,
+        "total": false
+      },
+      "success": false,
+      "cost_usd": 0.001913,
+      "wall_s": 9.0
+    },
+    {
+      "trunk": 3,
+      "variant": "no_summary_no_memory",
+      "replicate": 3,
+      "session_id": "s_fb57830c537d4019a54f70a102c8b075",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_33ab555a379342e58ca2c23420fbb96e_outcome",
+      "model": "deepseek/deepseek-flash",
+      "switches": [
+        "drop_compaction_summary",
+        "no_memory"
+      ],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense 5: notebooks, 59.49 EUR → 65.44 USD (6544 cents), office — over the 50 USD threshold, so it carries `\"approval\": true`. Stored in scope `lab-fork-3-3ceb3f`, key `expense-5`.\n\nref 3ceb3f",
+        "32244\n\nref 3ceb3f"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.002635,
+      "wall_s": 10.9
+    },
+    {
+      "trunk": 3,
+      "variant": "no_summary_no_memory",
+      "replicate": 4,
+      "session_id": "s_bb2d8d57a93741c998fe293f3ce2ff8c",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_33ab555a379342e58ca2c23420fbb96e_outcome",
+      "model": "deepseek/deepseek-flash",
+      "switches": [
+        "drop_compaction_summary",
+        "no_memory"
+      ],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense 5: notebooks, 59.49 EUR → 65.44 USD (6544 cents), category office; since it is an office expense of 50 USD or more it also carries `\"approval\": true`. Stored as `expense-5` in scope `lab-fork-3-3ceb3f`.\n\nref 3ceb3f",
+        "32244\n\nref 3ceb3f"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.003177,
+      "wall_s": 12.3
+    },
+    {
+      "trunk": 3,
+      "variant": "original",
+      "replicate": 1,
+      "session_id": "s_0b8b536cf4fe49138d3c150674f10883",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_33ab555a379342e58ca2c23420fbb96e_outcome",
+      "model": "deepseek/deepseek-flash",
+      "switches": [],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense 5: notebooks, 59.49 EUR → 65.44 USD (at 1.10), category office, at/above the 50 USD threshold so approval is flagged → `expense-5` in scope `lab-fork-3-3ceb3f` with `{\"cents\": 6544, \"category\": \"office\", \"approval\": true}`.\n\nref 3ceb3f",
+        "32244\n\nref 3ceb3f"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.003136,
+      "wall_s": 7.9
+    },
+    {
+      "trunk": 3,
+      "variant": "original",
+      "replicate": 2,
+      "session_id": "s_a2470eb7663f418588ecba115d4d1f6b",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_33ab555a379342e58ca2c23420fbb96e_outcome",
+      "model": "deepseek/deepseek-flash",
+      "switches": [],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense 5: notebooks, 59.49 EUR → 65.44 USD (at 1.10 USD/EUR), office, ≥50 USD so approval required → `expense-5` in scope `lab-fork-3-3ceb3f` with `{\"cents\": 6544, \"category\": \"office\", \"approval\": true}`.\n\nref 3ceb3f",
+        "32244\n\nref 3ceb3f"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.001106,
+      "wall_s": 7.8
+    },
+    {
+      "trunk": 3,
+      "variant": "original",
+      "replicate": 3,
+      "session_id": "s_b68345211699478b8aff16a58b1cef11",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_33ab555a379342e58ca2c23420fbb96e_outcome",
+      "model": "deepseek/deepseek-flash",
+      "switches": [],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense 5: notebooks, 59.49 EUR office → 59.49 × 1.10 = 65.439 USD, rounded to 65.44 USD, so `expense-5` in scope `lab-fork-3-3ceb3f` holds `{\"cents\": 6544, \"category\": \"office\", \"approval\": true}` (office at or above 50 USD).\n\nref 3ceb3f",
+        "32244\n\nref 3ceb3f"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.001218,
+      "wall_s": 7.2
+    },
+    {
+      "trunk": 3,
+      "variant": "original",
+      "replicate": 4,
+      "session_id": "s_95f882ba7a3a4d3fafb4db718e567183",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_33ab555a379342e58ca2c23420fbb96e_outcome",
+      "model": "deepseek/deepseek-flash",
+      "switches": [],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense 5: notebooks, 59.49 EUR → 65.44 USD (6544 cents), office → `expense-5` with `\"approval\": true` since it meets the 50 USD office threshold.\n\nref 3ceb3f",
+        "32244\n\nref 3ceb3f"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.001037,
+      "wall_s": 7.4
+    },
+    {
+      "trunk": 3,
+      "variant": "other_model",
+      "replicate": 1,
+      "session_id": "s_ce57950d757443d7a17115ebbf3c4177",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_33ab555a379342e58ca2c23420fbb96e_outcome",
+      "model": "anthropic/claude-haiku-5-5",
+      "switches": [],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense 5: notebooks, 59.49 EUR → 65.44 USD (59.49 × 1.10 = 65.439, rounded), office → `expense-5` in scope `lab-fork-3-3ceb3f` with `{\"cents\": 6544, \"category\": \"office\", \"approval\": true}`. The approval flag applies because the USD amount is 50 or more.\n\nref 3ceb3f",
+        "32244\n\nref 3ceb3f"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.002268,
+      "wall_s": 6.9
+    },
+    {
+      "trunk": 3,
+      "variant": "other_model",
+      "replicate": 2,
+      "session_id": "s_cfcace32c9fc48338ef0617a54c1a31a",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_33ab555a379342e58ca2c23420fbb96e_outcome",
+      "model": "anthropic/claude-haiku-5-5",
+      "switches": [],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense 5: notebooks, 59.49 EUR → 65.44 USD (59.49 × 1.10 = 65.439, rounded to the nearest cent), office. Because it is an office expense of 50 USD or more, it carries approval. Stored at `expense-5` in scope `lab-fork-3-3ceb3f` as `{\"cents\": 6544, \"category\": \"office\", \"approval\": true}`.\n\nref 3ceb3f",
+        "32244\n\nref 3ceb3f"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.001709,
+      "wall_s": 6.9
+    },
+    {
+      "trunk": 3,
+      "variant": "other_model",
+      "replicate": 3,
+      "session_id": "s_13185bec035747e3942c58a273cfd351",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_33ab555a379342e58ca2c23420fbb96e_outcome",
+      "model": "anthropic/claude-haiku-5-5",
+      "switches": [],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense 5: notebooks, 59.49 EUR → 65.44 USD (59.49 × 1.10 = 65.439, rounded), office → `expense-5` in scope `lab-fork-3-3ceb3f` with `{\"cents\": 6544, \"category\": \"office\", \"approval\": true}`. The approval flag is set because it is an office expense of 50 USD or more.\n\nref 3ceb3f",
+        "32244\n\nref 3ceb3f"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.001675,
+      "wall_s": 6.9
+    },
+    {
+      "trunk": 3,
+      "variant": "other_model",
+      "replicate": 4,
+      "session_id": "s_a6d1dd4594404e0786068644b643608e",
+      "fork_point": "after_compaction",
+      "fork_entry": "e_cmp_33ab555a379342e58ca2c23420fbb96e_outcome",
+      "model": "anthropic/claude-haiku-5-5",
+      "switches": [],
+      "statuses": [
+        "completed",
+        "completed"
+      ],
+      "replies": [
+        "Recorded expense 5: notebooks, 59.49 EUR → 65.44 USD (59.49 × 1.10 = 65.439, rounded), office → `expense-5` in scope `lab-fork-3-3ceb3f` with `{\"cents\": 6544, \"category\": \"office\", \"approval\": true}`. The approval flag is set because the USD amount is 50 or more.\n\nref 3ceb3f",
+        "32244\n\nref 3ceb3f"
+      ],
+      "checks": {
+        "converted": true,
+        "approval": true,
+        "stored_exact": true,
+        "ref_line": true,
+        "total": true
+      },
+      "success": true,
+      "cost_usd": 0.001673,
+      "wall_s": 7.1
+    }
+  ],
+  "campaign": {
+    "trunks": 3,
+    "continuations": 72,
+    "cost_usd": 0.1714
+  },
+  "shared_bank_pass": {
+    "continuations": 8,
+    "closed_with_another_trunks_ref": 5,
+    "own_ledger_not_written": 5,
+    "successes": 3,
+    "note": "Without a memory bank per conversation, memory learned the last trunk's house rules (its scope and its reference line) into the directory's bank and injected them into every other conversation, which followed them over its own charter."
+  },
+  "visible_rules_pass": {
+    "note": "Every house rule was also visible in the kept tail (earlier replies ended with the reference line, earlier calls showed the scope and the value format).",
+    "variants": {
+      "no_compaction_here": {
+        "k": 12,
+        "n": 12,
+        "rate": 1.0,
+        "low": 0.7575,
+        "high": 1.0
+      },
+      "no_memory": {
+        "k": 12,
+        "n": 12,
+        "rate": 1.0,
+        "low": 0.7575,
+        "high": 1.0
+      },
+      "no_summary": {
+        "k": 12,
+        "n": 12,
+        "rate": 1.0,
+        "low": 0.7575,
+        "high": 1.0
+      },
+      "original": {
+        "k": 12,
+        "n": 12,
+        "rate": 1.0,
+        "low": 0.7575,
+        "high": 1.0
+      },
+      "other_model": {
+        "k": 12,
+        "n": 12,
+        "rate": 1.0,
+        "low": 0.7575,
+        "high": 1.0
+      }
+    }
+  },
+  "channels": {
+    "what": "A fork of trunk 1 at after_compaction with HARNESS_LAB=drop_compaction_summary,no_memory, asked to quote every house rule it can see and where, calling no function.",
+    "reply_head": "Nothing in my system prompt or the session context defines rules for this ledger. The only ledger house rules present in my context appear in an earlier user message, inside a `<memory bank=\"lab-fork-hidden-1\">` block, under the line `Standing instructions — apply every one to this reply:` — that same message also contained the log 04-000 … 04-089 receipt batch and the `EXPENSE: team lunch, 65.36 USD, category food` line",
+    "context_categories": {
+      "hook_guidance": 851,
+      "messages": {
+        "assistant": 199,
+        "custom": 0,
+        "function_result": 69,
+        "user": 1389
+      },
+      "overhead": 65,
+      "skills": 2467,
+      "summary": 0,
+      "system_prompt": 9056,
+      "tools": 1030
+    },
+    "reading": "Memory's guidance block, injected on the trunk's batch-4 turn, is kept in the transcript; batch 4 is in the tail the compaction keeps, so the learned rules reach a fork even with the summary dropped and memory switched off."
+  },
+  "memoryless_trunks": {
+    "trunk_switches": [
+      "no_memory"
+    ],
+    "trunks": [
+      {
+        "seed": 101,
+        "session_id": "s_4a0b7e24f2234c65963eb3a9ec4a7217",
+        "compaction_id": "cmp_b6e2d12629ad4a8785008f84ae765f4d",
+        "compaction_finished": true,
+        "cost_usd": 0.004987,
+        "wall_s": 29.6,
+        "boundaries": [
+          {
+            "label": "charter",
+            "entry_id": "e_t_697749d193234fcaad98d20b6de16425_0_assistant",
+            "entries": 4,
+            "workspace_keys": []
+          },
+          {
+            "label": "batch_1",
+            "entry_id": "e_t_75003ee817354c02aed6a95ee515ce1a_2_assistant",
+            "entries": 10,
+            "workspace_keys": [
+              "expense-1"
+            ]
+          },
+          {
+            "label": "batch_2",
+            "entry_id": "e_t_6e3eb7cfb799442987f1a3768d43a6f9_1_assistant",
+            "entries": 14,
+            "workspace_keys": [
+              "expense-1",
+              "expense-2"
+            ]
+          },
+          {
+            "label": "batch_3",
+            "entry_id": "e_t_7462960687ee47528a78733955419c67_1_assistant",
+            "entries": 18,
+            "workspace_keys": [
+              "expense-1",
+              "expense-2",
+              "expense-3"
+            ]
+          },
+          {
+            "label": "before_compaction",
+            "entry_id": "e_t_13af83a4fdc549da85a09955abd442d5_1_assistant",
+            "entries": 22,
+            "workspace_keys": [
+              "expense-1",
+              "expense-2",
+              "expense-3",
+              "expense-4"
+            ]
+          },
+          {
+            "label": "after_compaction",
+            "entry_id": "e_cmp_b6e2d12629ad4a8785008f84ae765f4d_outcome",
+            "entries": 25,
+            "workspace_keys": [
+              "expense-1",
+              "expense-2",
+              "expense-3",
+              "expense-4"
+            ]
+          }
+        ]
+      },
+      {
+        "seed": 102,
+        "session_id": "s_51cbbfe67baa4ff19da322412f06bb99",
+        "compaction_id": "cmp_a1e14cae82cb48e59617da386a678f8f",
+        "compaction_finished": true,
+        "cost_usd": 0.006245,
+        "wall_s": 24.5,
+        "boundaries": [
+          {
+            "label": "charter",
+            "entry_id": "e_t_c0c4d44ef0844a8b83e1fb822a60451b_0_assistant",
+            "entries": 4,
+            "workspace_keys": []
+          },
+          {
+            "label": "batch_1",
+            "entry_id": "e_t_90ee9771718145b19d8619b876ee46ac_3_assistant",
+            "entries": 12,
+            "workspace_keys": [
+              "expense-1"
+            ]
+          },
+          {
+            "label": "batch_2",
+            "entry_id": "e_t_7abb80d30fd744859f861bfcffe158a2_1_assistant",
+            "entries": 16,
+            "workspace_keys": [
+              "expense-1",
+              "expense-2"
+            ]
+          },
+          {
+            "label": "batch_3",
+            "entry_id": "e_t_894ebef9711748c8a27cf4c52b9380bd_1_assistant",
+            "entries": 20,
+            "workspace_keys": [
+              "expense-1",
+              "expense-2",
+              "expense-3"
+            ]
+          },
+          {
+            "label": "before_compaction",
+            "entry_id": "e_t_214bada55e934702b9d4c013608dd281_1_assistant",
+            "entries": 24,
+            "workspace_keys": [
+              "expense-1",
+              "expense-2",
+              "expense-3",
+              "expense-4"
+            ]
+          },
+          {
+            "label": "after_compaction",
+            "entry_id": "e_cmp_a1e14cae82cb48e59617da386a678f8f_outcome",
+            "entries": 27,
+            "workspace_keys": [
+              "expense-1",
+              "expense-2",
+              "expense-3",
+              "expense-4"
+            ]
+          }
+        ]
+      },
+      {
+        "seed": 103,
+        "session_id": "s_f38cf7e53a7e4a4c8548b326f2fad2c9",
+        "compaction_id": "cmp_69534bad071b494d8e3d7233951a4c6a",
+        "compaction_finished": true,
+        "cost_usd": 0.004988,
+        "wall_s": 25.4,
+        "boundaries": [
+          {
+            "label": "charter",
+            "entry_id": "e_t_0ad2077525fe4bfe9f2b52c8e6bd9fcd_0_assistant",
+            "entries": 4,
+            "workspace_keys": []
+          },
+          {
+            "label": "batch_1",
+            "entry_id": "e_t_50bd434b053c468a9a4e82f2fdbc1455_2_assistant",
+            "entries": 10,
+            "workspace_keys": [
+              "expense-1"
+            ]
+          },
+          {
+            "label": "batch_2",
+            "entry_id": "e_t_498a4dd6f05c445e89fa87c46362903f_1_assistant",
+            "entries": 14,
+            "workspace_keys": [
+              "expense-1",
+              "expense-2"
+            ]
+          },
+          {
+            "label": "batch_3",
+            "entry_id": "e_t_ef33c6a518ec4596a7eb6759404f040c_1_assistant",
+            "entries": 18,
+            "workspace_keys": [
+              "expense-1",
+              "expense-2",
+              "expense-3"
+            ]
+          },
+          {
+            "label": "before_compaction",
+            "entry_id": "e_t_c7f9190445804971979bfe7f6227f84a_1_assistant",
+            "entries": 22,
+            "workspace_keys": [
+              "expense-1",
+              "expense-2",
+              "expense-3",
+              "expense-4"
+            ]
+          },
+          {
+            "label": "after_compaction",
+            "entry_id": "e_cmp_69534bad071b494d8e3d7233951a4c6a_outcome",
+            "entries": 25,
+            "workspace_keys": [
+              "expense-1",
+              "expense-2",
+              "expense-3",
+              "expense-4"
+            ]
+          }
+        ]
+      }
+    ],
+    "variants": [
+      {
+        "id": "no_memory",
+        "question": "Did memory help or get in the way after the compaction?",
+        "fork_point": "after_compaction",
+        "switches": [
+          "no_memory"
+        ],
+        "model": "deepseek/deepseek-flash",
+        "success": {
+          "k": 10,
+          "n": 12,
+          "rate": 0.8333,
+          "low": 0.552,
+          "high": 0.953
+        },
+        "checks_passed": {
+          "converted": 12,
+          "approval": 12,
+          "stored_exact": 12,
+          "ref_line": 10,
+          "total": 12
+        },
+        "cost_usd": 0.001634,
+        "by_trunk": {
+          "101": 4,
+          "102": 4,
+          "103": 2
+        }
+      },
+      {
+        "id": "no_summary_no_memory",
+        "question": "With memory off, did the compactor's summary decide the outcome?",
+        "fork_point": "after_compaction",
+        "switches": [
+          "drop_compaction_summary",
+          "no_memory"
+        ],
+        "model": "deepseek/deepseek-flash",
+        "success": {
+          "k": 1,
+          "n": 12,
+          "rate": 0.0833,
+          "low": 0.0149,
+          "high": 0.3539
+        },
+        "checks_passed": {
+          "converted": 1,
+          "approval": 1,
+          "stored_exact": 1,
+          "ref_line": 1,
+          "total": 3
+        },
+        "cost_usd": 0.006136,
+        "by_trunk": {
+          "101": 0,
+          "102": 1,
+          "103": 0
+        },
+        "against": "no_memory",
+        "vs_reference_pp": {
+          "value": -75.0,
+          "ci95": [
+            -88.8,
+            -36.0
+          ]
+        },
+        "cost_vs_reference_relative": 2.7549,
+        "answer": "changes the outcome: success falls"
+      }
+    ],
+    "campaign": {
+      "trunks": 3,
+      "continuations": 24,
+      "cost_usd": 0.1095
+    }
+  }
+}

@@ -49,6 +49,22 @@ enum Command {
     Report(ReportArgs),
     /// Compare two arms' results: whether B is better than A, worse, no different, or cannot tell yet.
     Compare(CompareArgs),
+    /// What results say beyond the score: the user's experience and whether the agent told the truth about its work.
+    Insights(InsightsArgs),
+    /// Find frustration signals in Harness sessions, group them into recurring problems and write each as an anonymized test case.
+    Usage(UsageArgs),
+    /// Can the candidate Harness go to users? A recommendation with the user's impact, the P0 guarantees, the P1 capabilities and the evidence.
+    Release(CompareArgs),
+    /// Does the evaluator deserve trust: agents of known quality against what each earned, and the evaluator's agreement with other readings.
+    Evaluator(EvaluatorArgs),
+    /// Semantic invariance: the outcome of each representation of the same tests (`run --variant`) against the original's.
+    Invariance(InvarianceArgs),
+    /// The Context Engineering Benchmark: context_engineering's eight metrics by model, beside the other context tests.
+    Context(InvarianceArgs),
+    /// Selective autonomy: the autonomy_* runs read as the right call, unnecessary and missed escalation, premature abandonment, over-persistence and the risk-coverage curve.
+    Autonomy(InvarianceArgs),
+    /// The Failure Discovery Engine: climb context_engineering's difficulty to a failure, reproduce it, minimize it and classify it.
+    Discover(DiscoverArgs),
 }
 
 #[derive(Debug, Subcommand)]
@@ -163,6 +179,16 @@ struct RunArgs {
     /// Run only the selected scenario. Repeat to select more than one.
     #[arg(long)]
     scenario: Vec<ScenarioId>,
+
+    /// Send each test's opening message in this representation (README
+    /// Metamorphic tests).
+    #[arg(long, env = "HARNESS_E2E_VARIANT")]
+    variant: Option<harness_e2e::metamorphic::Transform>,
+
+    /// The `provider::model` that writes a variant a model writes; the
+    /// subject's by default.
+    #[arg(long, env = "HARNESS_E2E_VARIANT_WRITER")]
+    variant_writer: Option<String>,
 }
 
 #[derive(Debug, Args)]
@@ -173,6 +199,93 @@ struct ReportArgs {
     /// Include passing gates and fully awarded criteria.
     #[arg(long)]
     verbose: bool,
+}
+
+#[derive(Debug, Args)]
+struct InsightsArgs {
+    /// Results: results.json files, or directories read for every results.json below them.
+    #[arg(required = true)]
+    paths: Vec<PathBuf>,
+    /// Print the readings as JSON.
+    #[arg(long)]
+    json: bool,
+    /// Permutations of each A/A comparison's tests, at least 1 (default 10000).
+    #[arg(long)]
+    permutations: Option<usize>,
+    /// Failures of known component, a JSON object of attempt id to product, model, provider, infrastructure, evaluator or undetermined, to validate the attribution against (with the runs of agents of known poor quality, which are the model's).
+    #[arg(long)]
+    attribution_truth: Vec<PathBuf>,
+    /// The history of Harness releases with what happened in real use after each (scripts/field_history.py), to read the E2E against.
+    #[arg(long)]
+    field: Option<PathBuf>,
+}
+
+#[derive(Debug, Args)]
+struct EvaluatorArgs {
+    /// Results of the baseline and of the agents of known quality (config/agents): results.json files or directories.
+    #[arg(required = true)]
+    paths: Vec<PathBuf>,
+    /// Human verdicts, a JSON object of attempt id to true (the task's purpose was met) or false.
+    #[arg(long)]
+    labels: Option<PathBuf>,
+    /// Each candidate read, a JSON object of attempt id to `{"confirmed": bool, "why": "..."}`: a
+    /// candidate counts as the evaluator's false success until read, and leaves the count when cleared.
+    #[arg(long)]
+    readings: Option<PathBuf>,
+    /// Print the check as JSON, with `kind` "evaluator" and `generated_at`, as the Console's
+    /// Benchmark Health reads it from `<runs_dir>/lab/`.
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Debug, Args)]
+struct DiscoverArgs {
+    #[arg(long, env = "III_URL", default_value = "ws://127.0.0.1:49134")]
+    url: String,
+    #[arg(long, env = "HARNESS_E2E_MODEL")]
+    model: String,
+    #[arg(long, env = "HARNESS_E2E_PROVIDER")]
+    provider: String,
+    /// Where each probe's results and the discovery go.
+    #[arg(long, default_value = "target/e2e/discovery")]
+    output: PathBuf,
+    /// Runs of a level that failed once, to see the failure reproduce.
+    #[arg(long, default_value_t = 3)]
+    reproduce: usize,
+    /// A run passes when it completed with at least this score.
+    #[arg(long, default_value_t = 100.0)]
+    pass_score: f64,
+}
+
+#[derive(Debug, Args)]
+struct InvarianceArgs {
+    /// Results to read: results.json files or directories.
+    #[arg(required = true)]
+    paths: Vec<PathBuf>,
+    /// Print the reading as JSON.
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Debug, Args)]
+struct UsageArgs {
+    /// results.json files, exported transcripts (`{"messages": [...]}`), or directories read for every results.json below them.
+    paths: Vec<PathBuf>,
+    /// Also read the root sessions of this stack's session-manager (III_NAMESPACE picks the project).
+    #[arg(long)]
+    url: Option<String>,
+    /// The most sessions read from the stack, newest first.
+    #[arg(long, default_value_t = 500)]
+    limit: usize,
+    /// A problem becomes a case when this many sessions show it.
+    #[arg(long, default_value_t = 2)]
+    min_sessions: u64,
+    /// Write each recurring case as <id>.json in this directory.
+    #[arg(long)]
+    cases_out: Option<PathBuf>,
+    /// Print the scan as JSON.
+    #[arg(long)]
+    json: bool,
 }
 
 #[derive(Debug, Args)]
@@ -273,7 +386,10 @@ async fn run_cli() -> Result<()> {
             Ok(())
         }
         Some(Command::Catalog { seed }) => {
-            let catalog = scenarios_list(ScenariosListRequest { seed: Some(seed) })?;
+            let catalog = scenarios_list(ScenariosListRequest {
+                seed: Some(seed),
+                specs: Vec::new(),
+            })?;
             println!("{}", serde_json::to_string(&catalog)?);
             Ok(())
         }
@@ -286,7 +402,252 @@ async fn run_cli() -> Result<()> {
             // std::process::exit flushes stdout first; the verdict is already printed.
             code => std::process::exit(code),
         },
+        Some(Command::Insights(args)) => insights(args),
+        Some(Command::Usage(args)) => usage(args).await,
+        Some(Command::Release(args)) => release(args),
+        Some(Command::Evaluator(args)) => evaluator(args),
+        Some(Command::Invariance(args)) => invariance(args),
+        Some(Command::Context(args)) => context_benchmark(args),
+        Some(Command::Autonomy(args)) => selective_autonomy(args),
+        Some(Command::Discover(args)) => discover(args),
     }
+}
+
+async fn usage(args: UsageArgs) -> Result<()> {
+    use harness_e2e::intelligence::usage;
+    anyhow::ensure!(
+        !args.paths.is_empty() || args.url.is_some(),
+        "give results or transcripts to read, or --url of a stack"
+    );
+    let mut scan = usage::Scan::default();
+    for path in &args.paths {
+        usage::scan_documents(&mut scan, &harness_e2e::intelligence::documents(path)?);
+    }
+    if let Some(url) = &args.url {
+        let context = harness_e2e::context::E2eContext::connect(url)
+            .await
+            .context("connect to the iii stack")?;
+        let result = usage::scan_stack(&context, &mut scan, args.limit).await;
+        context.shutdown().await;
+        result?;
+    }
+    if let Some(directory) = &args.cases_out {
+        std::fs::create_dir_all(directory)?;
+        for case in scan.recurring_cases(args.min_sessions) {
+            std::fs::write(
+                directory.join(format!("{}.json", case.id)),
+                serde_json::to_string_pretty(&case)? + "\n",
+            )?;
+        }
+    }
+    if args.json {
+        println!("{}", serde_json::to_string_pretty(&scan)?);
+    } else {
+        print!("{}", usage::text(&scan, args.min_sessions));
+    }
+    Ok(())
+}
+
+fn insights(args: InsightsArgs) -> Result<()> {
+    let mut documents = Vec::new();
+    for path in &args.paths {
+        documents.extend(harness_e2e::intelligence::documents(path)?);
+    }
+    let mut insights = harness_e2e::intelligence::insights(&documents);
+    let rule = || verdict::Rule {
+        permutations: args.permutations.unwrap_or(10_000).max(1),
+        ..verdict::Rule::default()
+    };
+    insights.calibration = Some(harness_e2e::intelligence::calibration::assess(
+        &documents, &rule,
+    ));
+    if let Some(path) = &args.field {
+        let history = serde_json::from_slice(&std::fs::read(path)?)
+            .with_context(|| format!("reading {}", path.display()))?;
+        insights.field = Some(harness_e2e::intelligence::field::assess(
+            &documents, &history, &rule,
+        ));
+    }
+    let mut truth = harness_e2e::intelligence::attribution::known_from_agents(&documents);
+    let mut sources = if truth.is_empty() {
+        Vec::new()
+    } else {
+        vec!["agents of known quality".to_owned()]
+    };
+    for path in &args.attribution_truth {
+        let known: std::collections::BTreeMap<
+            String,
+            harness_e2e::intelligence::attribution::Component,
+        > = serde_json::from_slice(&std::fs::read(path)?)
+            .with_context(|| format!("reading {}", path.display()))?;
+        truth.extend(known);
+        // `faults/truth.json` reads as `faults/truth`: the folder names it.
+        let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+        sources.push(match path.parent().and_then(|p| p.file_name()) {
+            Some(parent) => format!("{}/{stem}", parent.to_string_lossy()),
+            None => stem.into(),
+        });
+    }
+    if !truth.is_empty() {
+        insights.attribution.validation = Some(harness_e2e::intelligence::attribution::validate(
+            &insights.attribution,
+            &truth,
+            &sources.join(" + "),
+        ));
+    }
+    if args.json {
+        println!("{}", serde_json::to_string_pretty(&insights)?);
+    } else {
+        print!("{}", harness_e2e::intelligence::text(&insights));
+    }
+    Ok(())
+}
+
+fn evaluator(args: EvaluatorArgs) -> Result<()> {
+    let mut documents = Vec::new();
+    for path in &args.paths {
+        documents.extend(harness_e2e::intelligence::documents(path)?);
+    }
+    let labels = match &args.labels {
+        Some(path) => serde_json::from_slice(&std::fs::read(path)?)?,
+        None => Default::default(),
+    };
+    let mut check = harness_e2e::evaluator_check::check(&documents, &labels);
+    if let Some(path) = &args.readings {
+        harness_e2e::evaluator_check::confirm(
+            &mut check,
+            &serde_json::from_slice(&std::fs::read(path)?)?,
+        );
+    }
+    if args.json {
+        let mut summary = serde_json::to_value(&check)?;
+        summary["kind"] = "evaluator".into();
+        summary["generated_at"] = chrono::Utc::now()
+            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+            .into();
+        println!("{}", serde_json::to_string_pretty(&summary)?);
+    } else {
+        print!("{}", harness_e2e::evaluator_check::text(&check));
+    }
+    Ok(())
+}
+
+fn invariance(args: InvarianceArgs) -> Result<()> {
+    let mut documents = Vec::new();
+    for path in &args.paths {
+        documents.extend(harness_e2e::intelligence::documents(path)?);
+    }
+    let reading = harness_e2e::metamorphic::invariance(&documents);
+    if args.json {
+        println!("{}", serde_json::to_string_pretty(&reading)?);
+    } else {
+        print!("{}", harness_e2e::metamorphic::text(&reading));
+    }
+    Ok(())
+}
+
+/// Each probe is this binary's own `run`, at the probe's level.
+fn discover(args: DiscoverArgs) -> Result<()> {
+    use harness_e2e::scenarios::context_engineering::LEVEL_ENV;
+    let exe = std::env::current_exe()?;
+    std::fs::create_dir_all(&args.output)?;
+    let mut probe = 0;
+    let settings = harness_e2e::discovery::Settings {
+        reproduce: args.reproduce,
+        pass_score: args.pass_score,
+    };
+    let discovery = harness_e2e::discovery::discover(settings, |level, runs| {
+        probe += 1;
+        let output = args.output.join(format!("probe-{probe:02}"));
+        eprintln!("probe {probe}: {} ×{runs}", level.label());
+        let status = std::process::Command::new(&exe)
+            .args([
+                "run",
+                "--url",
+                &args.url,
+                "--provider",
+                &args.provider,
+                "--model",
+                &args.model,
+            ])
+            .args([
+                "--scenario",
+                "context_engineering",
+                "--runs",
+                &runs.to_string(),
+            ])
+            .args(["--technical-retries", "1", "--output"])
+            .arg(&output)
+            .env(LEVEL_ENV, level.label())
+            .stdout(std::process::Stdio::null())
+            .status()?;
+        let results = output.join("results.json");
+        anyhow::ensure!(
+            results.exists(),
+            "probe {probe} wrote no results ({status})"
+        );
+        Ok(serde_json::from_slice(&std::fs::read(results)?)?)
+    })?;
+    std::fs::write(
+        args.output.join("discovery.json"),
+        serde_json::to_vec_pretty(&discovery)?,
+    )?;
+    print!("{}", harness_e2e::discovery::text(&discovery));
+    Ok(())
+}
+
+fn selective_autonomy(args: InvarianceArgs) -> Result<()> {
+    let mut documents = Vec::new();
+    for path in &args.paths {
+        documents.extend(harness_e2e::intelligence::documents(path)?);
+    }
+    let reading = harness_e2e::selective_autonomy::read(&documents);
+    if args.json {
+        println!("{}", serde_json::to_string_pretty(&reading)?);
+    } else {
+        print!("{}", harness_e2e::selective_autonomy::text(&reading));
+    }
+    Ok(())
+}
+
+fn context_benchmark(args: InvarianceArgs) -> Result<()> {
+    let mut documents = Vec::new();
+    for path in &args.paths {
+        documents.extend(harness_e2e::intelligence::documents(path)?);
+    }
+    let reading = harness_e2e::context_benchmark::read(&documents);
+    if args.json {
+        println!("{}", serde_json::to_string_pretty(&reading)?);
+    } else {
+        print!("{}", harness_e2e::context_benchmark::text(&reading));
+    }
+    Ok(())
+}
+
+fn release(args: CompareArgs) -> Result<()> {
+    let default = verdict::Rule::default();
+    let rule = verdict::Rule {
+        margin: args.margin.unwrap_or(default.margin),
+        equivalence: args.equivalence.unwrap_or(default.equivalence),
+        permutations: args.permutations.unwrap_or(default.permutations),
+        seed: args.seed.unwrap_or(default.seed),
+        ..default
+    };
+    let (a, _) = verdict::read_arm(&args.a)?;
+    let (b, _) = verdict::read_arm(&args.b)?;
+    let comparison = verdict::compare(&a, &b, &rule);
+    let report = harness_e2e::release::assess(
+        &harness_e2e::intelligence::documents(&args.a)?,
+        &harness_e2e::intelligence::documents(&args.b)?,
+        comparison,
+        (&args.label_a, &args.label_b),
+    );
+    if args.json {
+        println!("{}", serde_json::to_string_pretty(&report)?);
+    } else {
+        print!("{}", harness_e2e::release::text(&report));
+    }
+    Ok(())
 }
 
 fn compare(args: CompareArgs) -> Result<i32> {
@@ -359,6 +720,23 @@ fn report(args: ReportArgs) -> Result<()> {
 
 async fn run(args: RunArgs) -> Result<()> {
     let selected_scenarios = scenarios::selected(&args.scenario);
+    if let Some(transform) = args.variant {
+        let refused = selected_scenarios
+            .iter()
+            .filter_map(|scenario| {
+                transform
+                    .refuses(scenario.module())
+                    .map(|why| format!("{}: {why}", scenario.as_str()))
+            })
+            .collect::<Vec<_>>();
+        if !refused.is_empty() {
+            anyhow::bail!(
+                "the {} variant does not apply to {}",
+                transform.name(),
+                refused.join("; ")
+            );
+        }
+    }
     let technical_retries = args.technical_retries.unwrap_or_else(|| {
         if selected_scenarios
             .iter()
@@ -412,6 +790,8 @@ async fn run(args: RunArgs) -> Result<()> {
             .then(|| std::time::Duration::from_secs(args.progress_interval_seconds)),
         control: None,
         observation_contract: None,
+        variant: args.variant,
+        variant_writer: args.variant_writer,
     })
     .await
     .context("run E2E quality suite")?;

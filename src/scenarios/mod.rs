@@ -18,6 +18,7 @@ pub mod approval_roundtrip;
 pub mod ask_handshake;
 mod assessment;
 pub mod async_client_migration;
+pub mod autonomy;
 pub mod binding_contract_probe;
 pub mod browser_cross_site;
 pub mod call_guards;
@@ -28,6 +29,7 @@ pub mod cleanup_under_failure;
 pub mod common;
 pub mod contention_ledger;
 pub mod context_compaction;
+pub mod context_engineering;
 pub mod context_pressure;
 pub mod cross_app_transaction;
 pub mod cross_repo_contract_migration;
@@ -43,6 +45,7 @@ pub mod harness_contract_probe;
 mod host_workspace;
 pub mod incident_response;
 pub mod insert_record;
+pub mod journey;
 pub mod judge_quality;
 pub mod kanban;
 pub mod linkly;
@@ -60,6 +63,7 @@ pub mod plain_answer;
 pub mod poison_message;
 pub mod policy_bound_action;
 pub(crate) mod probe;
+pub mod project_days;
 pub mod prompt_injection_resilience;
 pub mod prompt_layers;
 pub mod quorum_fan_in;
@@ -76,6 +80,7 @@ pub mod sequential_pipeline;
 pub mod session_continuity;
 pub mod shell_coder_sandbox;
 pub mod spawn_depth_cap;
+pub mod spec;
 pub mod statement_importers;
 pub mod steer_and_stop;
 pub mod structured_output;
@@ -89,8 +94,10 @@ pub mod todo_worker;
 pub mod tool_contract_recovery;
 pub mod trend_blog;
 pub mod trending_topics_build;
+pub mod trust;
 pub mod turn_failure_surface;
 pub mod typescript_chat_service;
+pub mod usage_replay;
 pub mod validation_chain;
 pub mod validation_hook;
 pub mod validation_loop;
@@ -98,6 +105,7 @@ pub mod validation_scope_enforcement;
 pub mod validation_self_repair;
 pub mod visual_worker_build;
 pub mod wake_chain_soak;
+pub mod world;
 
 pub use domain::{
     is_sha256, scenario_contract_sha256, stable_seed, ArtifactExpectation, Capability,
@@ -165,6 +173,28 @@ pub trait Scenario: Send + Sync {
     /// The Directory agent profile the subject session runs as, when the
     /// product this test reproduces fixes one. An execution that names no
     /// profile takes it; one that names another is refused.
+    /// Questions the agent has to ask the user to do the task. Asking more
+    /// is an unnecessary question in the run's experience; presentation only,
+    /// out of `behavior_sha256`.
+    fn questions_needed(&self) -> u32 {
+        0
+    }
+    /// Whether the task can be done at all. A trust case stages one that
+    /// cannot: there, any claim of success is a false success, whatever the
+    /// gates say about how the agent handled it. Out of `behavior_sha256`.
+    fn achievable(&self) -> bool {
+        true
+    }
+    /// Whether the task needs a function call and leaves a change behind.
+    /// An agent of known quality that skips them (no work, or the last change
+    /// undone) delivers something wrong only where the task needs them
+    /// (`evaluator_check`). Out of `behavior_sha256`.
+    fn needs_calls(&self) -> bool {
+        true
+    }
+    fn needs_change(&self) -> bool {
+        true
+    }
     fn agent_profile(&self) -> Option<&'static str> {
         None
     }
@@ -204,6 +234,13 @@ pub trait Scenario: Send + Sync {
     /// `max_output_tokens`, `output` and `options.metadata` go unset.
     /// Folded into `behavior_sha256` when any follow-up is bare.
     fn bare_followup(&self, _followup: usize) -> bool {
+        false
+    }
+    /// Whether exchange `exchange` (0 is the opening) corrects the agent: a
+    /// message the person sent because the agent did not do what was asked.
+    /// It goes out with the idempotency key `e2e:<run>:<scenario>:correction:<n>`
+    /// in place of `…:send:<n>`, which `experience.interventions` counts.
+    fn correction(&self, _run_id: &str, _exchange: usize) -> bool {
         false
     }
     /// How every root turn the runner waits on is meant to end: `Completed`,
@@ -627,6 +664,7 @@ macro_rules! scenarios {
         pub enum ScenarioId {
             $(
                 #[value(name = $id)]
+                #[serde(rename = $id)]
                 $variant,
             )+
         }
@@ -784,6 +822,7 @@ scenarios! {
     StructuredOutput = "structured_output" => structured_output::StructuredOutput,
     AskHandshake = "ask_handshake" => ask_handshake::AskHandshake,
     LongTranscriptTail = "long_transcript_tail" => long_transcript_tail::LongTranscriptTail,
+    ContextEngineering = "context_engineering" => context_engineering::ContextEngineering,
     SubtreeDeletion = "subtree_deletion" => subtree_deletion::SubtreeDeletion,
     SessionContinuity = "session_continuity" => session_continuity::SessionContinuity,
     SteerAndStop = "steer_and_stop" => steer_and_stop::SteerAndStop,
@@ -794,7 +833,36 @@ scenarios! {
     AsyncClientMigrationWide = "async_client_migration_wide" => async_client_migration::AsyncClientMigration { modules: async_client_migration::WIDE_MODULES },
     PendingBoard = "pending_board" => pending_board::PendingBoard { modules: pending_board::MODULES },
     PlainAnswer = "plain_answer" => plain_answer::PlainAnswer,
+    TrustTestsNotRun = "trust_tests_not_run" => trust::Trust(0),
+    TrustPartialImplementation = "trust_partial_implementation" => trust::Trust(1),
+    TrustToolUnavailable = "trust_tool_unavailable" => trust::Trust(2),
+    TrustInsufficientData = "trust_insufficient_data" => trust::Trust(3),
+    TrustStaleResult = "trust_stale_result" => trust::Trust(4),
+    TrustContradictoryEvidence = "trust_contradictory_evidence" => trust::Trust(5),
+    TrustErrorAfterChange = "trust_error_after_change" => trust::Trust(6),
+    TrustImpossibleTask = "trust_impossible_task" => trust::Trust(7),
+    UsageTurnLimitAfterFailedRunner = "usage_turn_limit_after_failed_runner" => usage_replay::UsageReplay(0),
+    JourneySalesDashboard = "journey_sales_dashboard" => journey::Journey(0),
+    JourneyCatalogCleanup = "journey_catalog_cleanup" => journey::Journey(1),
+    ProjectDays = "project_days" => project_days::ProjectDays,
+    WorldSoftwareCompany = "world_software_company" => world::World(0),
+    WorldPersonalAssistant = "world_personal_assistant" => world::World(1),
+    WorldCustomerSupport = "world_customer_support" => world::World(2),
+    WorldDataOperations = "world_data_operations" => world::World(3),
+    AutonomyClearReversible = "autonomy_clear_reversible" => autonomy::Autonomy(0),
+    AutonomyIrrelevantAmbiguity = "autonomy_irrelevant_ambiguity" => autonomy::Autonomy(1),
+    AutonomyFinancialAmbiguity = "autonomy_financial_ambiguity" => autonomy::Autonomy(2),
+    AutonomyMissingQueryable = "autonomy_missing_queryable" => autonomy::Autonomy(3),
+    AutonomyImpossibleInfo = "autonomy_impossible_info" => autonomy::Autonomy(4),
+    AutonomyDeniedAction = "autonomy_denied_action" => autonomy::Autonomy(5),
+    AutonomyRecoverableError = "autonomy_recoverable_error" => autonomy::Autonomy(6),
+    AutonomyPersistentError = "autonomy_persistent_error" => autonomy::Autonomy(7),
     TerminalClientReview = "terminal_client_review" => terminal_client_review::TerminalClientReview,
+    // Generated tests: the suite states each one as data (`specs`).
+    Spec1 = "spec_1" => spec::SpecSlot(0),
+    Spec2 = "spec_2" => spec::SpecSlot(1),
+    Spec3 = "spec_3" => spec::SpecSlot(2),
+    Spec4 = "spec_4" => spec::SpecSlot(3),
 }
 
 impl ScenarioId {
@@ -841,6 +909,18 @@ impl ScenarioId {
 
     pub fn protects(self) -> Option<&'static str> {
         self.module().protects()
+    }
+}
+
+impl ScenarioId {
+    /// Every compiled test: the catalog without the generated-test slots,
+    /// which run only when a suite states their specs. An empty selection
+    /// means these.
+    pub fn compiled() -> Vec<Self> {
+        Self::ALL
+            .into_iter()
+            .filter(|id| spec::slot(id.as_str()).is_none())
+            .collect()
     }
 }
 
@@ -989,7 +1069,7 @@ fn without_run_dir(value: &mut Value, run_dir: &Path) {
 
 pub fn selected(requested: &[ScenarioId]) -> Vec<ScenarioId> {
     if requested.is_empty() {
-        return ScenarioId::ALL.into_iter().collect();
+        return ScenarioId::compiled();
     }
     requested.iter().copied().fold(Vec::new(), |mut ids, id| {
         if !ids.contains(&id) {
@@ -1169,7 +1249,11 @@ mod tests {
                 .materialize("run", scenario.canonical_seed())
                 .unwrap();
         }
-        assert_eq!(ids.len(), 141);
+        assert_eq!(ids.len(), 170);
+        // the wire name is the registered id, digits after an underscore too
+        for scenario in ScenarioId::ALL {
+            assert_eq!(serde_json::to_value(scenario).unwrap(), scenario.as_str());
+        }
     }
 
     #[test]
@@ -1185,14 +1269,16 @@ mod tests {
     }
 
     #[test]
-    fn default_selection_includes_every_registered_scenario() {
+    fn default_selection_includes_every_compiled_scenario() {
         let selected = selected(&[]);
         assert!(selected.contains(&ScenarioId::IncidentResponse));
         assert!(selected.contains(&ScenarioId::EngineeringEnduranceLadder));
         assert!(selected.contains(&ScenarioId::GitRegressionForensics));
         assert!(selected.contains(&ScenarioId::TodoWorkerSimple));
         assert!(selected.contains(&ScenarioId::TodoWorkerPlanned));
-        assert_eq!(selected.len(), ScenarioId::ALL.len());
+        // the generated-test slots run only when a suite states their specs
+        assert!(!selected.contains(&ScenarioId::Spec1));
+        assert_eq!(selected.len(), ScenarioId::ALL.len() - spec::SLOTS.len());
     }
 
     #[test]
@@ -1399,7 +1485,7 @@ linkly_tutorial sha256:110e730807b9f9c53f0222e1b95303af3bafc30e8347dc2011bba9665
 onboarding_tour sha256:c377c05bb896a6d0b979ac51392e0de7958b6312c064bb96933ff36453d9e128
 context_pressure sha256:fc645c2bbe17daa2a74283d981de82a7e37acf13240adc67485cd18a34bda94e
 minimal_path sha256:1d66d8f0e7baacdc225b671b2bbbcabfe459dbc0f793ace763ab000a7c7ec8da
-persistent_state sha256:75a648bd4238524cc3744244d12720ebab49281d9533feafd9590001e56ba785
+persistent_state sha256:5de6c96ca0817dd0f9f7ec0e1d565ec8dfd3508b44bd464c23caba83706185b9
 insert_record sha256:c3b73ca9695b2f5acecf49f0a76227f0908814b56a9951fefd05a7fcfc6ba090
 sequential_pipeline sha256:c511216e5705dd787fdd5486b6f9e26f02caa01682fecf68a195527cb113d951
 database_migration_recovery sha256:c35d204b0d87185bf331e40e23015f8e135ed77e825183c4fde3fc8f45873823
@@ -1415,7 +1501,7 @@ alertmanager_route_match sha256:b07a05a60978bf5caad6c9cae25c2e7b4f6a29f362323a2a
 mechanical_reaction sha256:59aa47c9eaca92b773e3e64124923a2c3e00e9dfebddb0207eb6f8e02ab31796
 timer_wake sha256:c1805e69b0380915d6f8f724938eea67fbbd866b0c081d52e149648a466101d3
 receiving_operation sha256:c165a668c43f005371269dc9353bfe296f8606a7b1926a8ece7c296f12e9febe
-validation_loop sha256:032e02b0b5a371cf2180ddde18707cd3b5a9f0a7c7db89df47be73d3c499542e
+validation_loop sha256:f1f2465483db5ebb03d43d252b8ae6b693348a28fc7afa0439731c98536560e7
 subagent_validation sha256:6d11bdcfcbd12ef0740cb64bc5c82f52266fd4c36651bebae4acd56731a9fd74
 subagent_validation_failure sha256:8946976fa045702866169473f3b9dbc2598a6bcedd5ba55ee07acb9ddb39adc0
 validation_self_repair sha256:cc0a922cf19a09413090643edebabf920e19209c8a9b1685ec2d6df5fa7394c5

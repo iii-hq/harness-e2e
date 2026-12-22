@@ -814,6 +814,10 @@ def build_contract(
     }
     if execution.get("profile"):
         suite["agent_profile"] = execution["profile"]
+    if snapshot["profile"].get("specs"):
+        # Generated tests travel with the suite to every group's catalog
+        # and run request.
+        suite["specs"] = snapshot["profile"]["specs"]
     # One stack serves every campaign, and slots may leave each one other tests:
     # whichever contract it is assembled from names them all.
     scenarios = sorted({scenario for item in snapshot.get("campaigns") or [] for group in item.get("groups") or []

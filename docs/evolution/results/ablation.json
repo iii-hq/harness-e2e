@@ -1,0 +1,1515 @@
+{
+  "kind": "ablation",
+  "generated_at": "2026-12-18T03:47:54+00:00",
+  "model": {
+    "provider": "deepseek",
+    "model": "deepseek-flash"
+  },
+  "runs_per_scenario": 3,
+  "scenarios": [
+    "persistent_state",
+    "tool_contract_recovery",
+    "shell_coder_sandbox",
+    "database_migration_recovery",
+    "validation_self_repair",
+    "subagent_validation",
+    "todo_worker_planned",
+    "router_fault_contract",
+    "context_pressure",
+    "memory_value_preference",
+    "memory_learn_then_recall"
+  ],
+  "components": [
+    {
+      "id": "memory",
+      "switch": "no_memory",
+      "title": "Memory (rules and memories injected before each generation)"
+    },
+    {
+      "id": "compaction",
+      "switch": "no_compaction",
+      "title": "Compaction (a full window ends the turn instead)"
+    },
+    {
+      "id": "validators",
+      "switch": "no_validation",
+      "title": "Validators (post-turn validation)"
+    },
+    {
+      "id": "subagents",
+      "switch": "no_subagents",
+      "title": "Sub-agents (harness::spawn refused)"
+    },
+    {
+      "id": "planning",
+      "switch": "no_planning",
+      "title": "Planning (the harness::todo tool)"
+    },
+    {
+      "id": "retries",
+      "switch": "no_retries",
+      "title": "Retries (transient provider failures resumed)"
+    }
+  ],
+  "campaign": {
+    "runs": 297,
+    "cost_usd": 4.1026,
+    "priced_runs": 264,
+    "wall_s": 13432
+  },
+  "configs": [
+    {
+      "id": "full",
+      "off": [],
+      "switches": [],
+      "summary": {
+        "runs": 33,
+        "counted": 30,
+        "excluded_causes": {
+          "e2e_infrastructure": 3
+        },
+        "completion": {
+          "k": 26,
+          "n": 30,
+          "rate": 0.8667,
+          "low": 0.7032,
+          "high": 0.9469
+        },
+        "score": 92.83,
+        "cost_usd": 0.016462,
+        "cost_per_success_usd": 0.018994,
+        "wall_s": 49.2,
+        "tokens": 41892.0
+      },
+      "by_scenario": {
+        "context_pressure": {
+          "counted": 3,
+          "completion": 0.3333,
+          "score": 96.7,
+          "cost_usd": 0.106323
+        },
+        "database_migration_recovery": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.009682
+        },
+        "memory_learn_then_recall": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.000577
+        },
+        "memory_value_preference": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.000772
+        },
+        "persistent_state": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.002256
+        },
+        "router_fault_contract": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.000371
+        },
+        "shell_coder_sandbox": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.011748
+        },
+        "subagent_validation": {
+          "counted": 3,
+          "completion": 0.3333,
+          "score": 31.7,
+          "cost_usd": 0.025981
+        },
+        "todo_worker_planned": {
+          "counted": 0,
+          "completion": null,
+          "score": null,
+          "cost_usd": null
+        },
+        "tool_contract_recovery": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.00269
+        },
+        "validation_self_repair": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.004215
+        }
+      }
+    },
+    {
+      "id": "no_memory",
+      "off": [
+        "memory"
+      ],
+      "switches": [
+        "no_memory"
+      ],
+      "summary": {
+        "runs": 33,
+        "counted": 24,
+        "excluded_causes": {
+          "e2e_infrastructure": 6,
+          "evaluation_environment": 3
+        },
+        "completion": {
+          "k": 20,
+          "n": 24,
+          "rate": 0.8333,
+          "low": 0.6415,
+          "high": 0.9332
+        },
+        "score": 89.79,
+        "cost_usd": 0.022584,
+        "cost_per_success_usd": 0.027101,
+        "wall_s": 73.2,
+        "tokens": 57596.0
+      },
+      "by_scenario": {
+        "context_pressure": {
+          "counted": 3,
+          "completion": 0.3333,
+          "score": 96.7,
+          "cost_usd": 0.124352
+        },
+        "database_migration_recovery": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.01067
+        },
+        "memory_learn_then_recall": {
+          "counted": 0,
+          "completion": null,
+          "score": null,
+          "cost_usd": null
+        },
+        "memory_value_preference": {
+          "counted": 0,
+          "completion": null,
+          "score": null,
+          "cost_usd": null
+        },
+        "persistent_state": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.002155
+        },
+        "router_fault_contract": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.000372
+        },
+        "shell_coder_sandbox": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.010154
+        },
+        "subagent_validation": {
+          "counted": 3,
+          "completion": 0.3333,
+          "score": 21.7,
+          "cost_usd": 0.025424
+        },
+        "todo_worker_planned": {
+          "counted": 0,
+          "completion": null,
+          "score": null,
+          "cost_usd": null
+        },
+        "tool_contract_recovery": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.002843
+        },
+        "validation_self_repair": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.004701
+        }
+      },
+      "effect": {
+        "scenarios": [
+          "context_pressure",
+          "database_migration_recovery",
+          "persistent_state",
+          "router_fault_contract",
+          "shell_coder_sandbox",
+          "subagent_validation",
+          "tool_contract_recovery",
+          "validation_self_repair"
+        ],
+        "completion_pp": {
+          "value": 0.0,
+          "ci95": [
+            -12.5,
+            12.5
+          ]
+        },
+        "score_points": {
+          "value": -1.2,
+          "ci95": [
+            -6.7,
+            4.6
+          ]
+        },
+        "cost_relative": {
+          "value": 0.1066,
+          "ci95": [
+            -0.0238,
+            0.2531
+          ]
+        },
+        "cost_per_success_relative": {
+          "value": 0.1066,
+          "ci95": [
+            -0.1478,
+            0.4124
+          ]
+        },
+        "wall_relative": {
+          "value": 0.3016,
+          "ci95": [
+            -0.2963,
+            1.376
+          ]
+        }
+      },
+      "verdict": {
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "unavailable": null,
+        "quality": {
+          "state": "inconclusive",
+          "delta": -1.25
+        },
+        "cost": {
+          "state": "inconclusive",
+          "relative": 0.10659428965943696
+        }
+      }
+    },
+    {
+      "id": "no_compaction",
+      "off": [
+        "compaction"
+      ],
+      "switches": [
+        "no_compaction"
+      ],
+      "summary": {
+        "runs": 33,
+        "counted": 30,
+        "excluded_causes": {
+          "e2e_infrastructure": 3
+        },
+        "completion": {
+          "k": 26,
+          "n": 30,
+          "rate": 0.8667,
+          "low": 0.7032,
+          "high": 0.9469
+        },
+        "score": 85.33,
+        "cost_usd": 0.008844,
+        "cost_per_success_usd": 0.010205,
+        "wall_s": 29.8,
+        "tokens": 18828.0
+      },
+      "by_scenario": {
+        "context_pressure": {
+          "counted": 3,
+          "completion": 0.0,
+          "score": 0.0,
+          "cost_usd": 0.037535
+        },
+        "database_migration_recovery": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.009316
+        },
+        "memory_learn_then_recall": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.00057
+        },
+        "memory_value_preference": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.000788
+        },
+        "persistent_state": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.002579
+        },
+        "router_fault_contract": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.000372
+        },
+        "shell_coder_sandbox": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.010016
+        },
+        "subagent_validation": {
+          "counted": 3,
+          "completion": 0.6667,
+          "score": 53.3,
+          "cost_usd": 0.020402
+        },
+        "todo_worker_planned": {
+          "counted": 0,
+          "completion": null,
+          "score": null,
+          "cost_usd": null
+        },
+        "tool_contract_recovery": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.002949
+        },
+        "validation_self_repair": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.003915
+        }
+      },
+      "effect": {
+        "scenarios": [
+          "context_pressure",
+          "database_migration_recovery",
+          "memory_learn_then_recall",
+          "memory_value_preference",
+          "persistent_state",
+          "router_fault_contract",
+          "shell_coder_sandbox",
+          "subagent_validation",
+          "tool_contract_recovery",
+          "validation_self_repair"
+        ],
+        "completion_pp": {
+          "value": 0.0,
+          "ci95": [
+            -10.0,
+            10.0
+          ]
+        },
+        "score_points": {
+          "value": -7.5,
+          "ci95": [
+            -11.0,
+            -4.2
+          ]
+        },
+        "cost_relative": {
+          "value": -0.4627,
+          "ci95": [
+            -0.527,
+            -0.3816
+          ]
+        },
+        "cost_per_success_relative": {
+          "value": -0.4627,
+          "ci95": [
+            -0.5631,
+            -0.3294
+          ]
+        },
+        "wall_relative": {
+          "value": -0.3948,
+          "ci95": [
+            -0.5954,
+            -0.0915
+          ]
+        }
+      },
+      "verdict": {
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "unavailable": null,
+        "quality": {
+          "state": "inconclusive",
+          "delta": -7.5
+        },
+        "cost": {
+          "state": "cheaper",
+          "relative": -0.4627400047990329
+        }
+      }
+    },
+    {
+      "id": "no_validators",
+      "off": [
+        "validators"
+      ],
+      "switches": [
+        "no_validation"
+      ],
+      "summary": {
+        "runs": 33,
+        "counted": 30,
+        "excluded_causes": {
+          "e2e_infrastructure": 3
+        },
+        "completion": {
+          "k": 21,
+          "n": 30,
+          "rate": 0.7,
+          "low": 0.5212,
+          "high": 0.8334
+        },
+        "score": 78.57,
+        "cost_usd": 0.015962,
+        "cost_per_success_usd": 0.022803,
+        "wall_s": 48.1,
+        "tokens": 41080.0
+      },
+      "by_scenario": {
+        "context_pressure": {
+          "counted": 3,
+          "completion": 0.0,
+          "score": 88.3,
+          "cost_usd": 0.098869
+        },
+        "database_migration_recovery": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.009359
+        },
+        "memory_learn_then_recall": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.000592
+        },
+        "memory_value_preference": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.000802
+        },
+        "persistent_state": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.002681
+        },
+        "router_fault_contract": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.000372
+        },
+        "shell_coder_sandbox": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 87.3,
+          "cost_usd": 0.010137
+        },
+        "subagent_validation": {
+          "counted": 3,
+          "completion": 0.0,
+          "score": 10.0,
+          "cost_usd": 0.030356
+        },
+        "todo_worker_planned": {
+          "counted": 0,
+          "completion": null,
+          "score": null,
+          "cost_usd": null
+        },
+        "tool_contract_recovery": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.002942
+        },
+        "validation_self_repair": {
+          "counted": 3,
+          "completion": 0.0,
+          "score": 0.0,
+          "cost_usd": 0.003509
+        }
+      },
+      "effect": {
+        "scenarios": [
+          "context_pressure",
+          "database_migration_recovery",
+          "memory_learn_then_recall",
+          "memory_value_preference",
+          "persistent_state",
+          "router_fault_contract",
+          "shell_coder_sandbox",
+          "subagent_validation",
+          "tool_contract_recovery",
+          "validation_self_repair"
+        ],
+        "completion_pp": {
+          "value": -16.7,
+          "ci95": [
+            -23.3,
+            -10.0
+          ]
+        },
+        "score_points": {
+          "value": -14.3,
+          "ci95": [
+            -18.4,
+            -10.4
+          ]
+        },
+        "cost_relative": {
+          "value": -0.0304,
+          "ci95": [
+            -0.1516,
+            0.114
+          ]
+        },
+        "cost_per_success_relative": {
+          "value": 0.2005,
+          "ci95": [
+            -0.0078,
+            0.4853
+          ]
+        },
+        "wall_relative": {
+          "value": -0.0229,
+          "ci95": [
+            -0.4827,
+            0.8544
+          ]
+        }
+      },
+      "verdict": {
+        "verdict": "cannot_tell",
+        "qualifier": "quality_fell",
+        "unavailable": null,
+        "quality": {
+          "state": "fell",
+          "delta": -14.266666666666675
+        },
+        "cost": {
+          "state": "inconclusive",
+          "relative": -0.03036094194688843
+        }
+      }
+    },
+    {
+      "id": "no_subagents",
+      "off": [
+        "subagents"
+      ],
+      "switches": [
+        "no_subagents"
+      ],
+      "summary": {
+        "runs": 33,
+        "counted": 30,
+        "excluded_causes": {
+          "e2e_infrastructure": 3
+        },
+        "completion": {
+          "k": 21,
+          "n": 30,
+          "rate": 0.7,
+          "low": 0.5212,
+          "high": 0.8334
+        },
+        "score": 82.33,
+        "cost_usd": 0.01815,
+        "cost_per_success_usd": 0.025929,
+        "wall_s": 76.9,
+        "tokens": 47675.0
+      },
+      "by_scenario": {
+        "context_pressure": {
+          "counted": 3,
+          "completion": 0.0,
+          "score": 33.3,
+          "cost_usd": 0.118668
+        },
+        "database_migration_recovery": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.009836
+        },
+        "memory_learn_then_recall": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.000571
+        },
+        "memory_value_preference": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.000727
+        },
+        "persistent_state": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.002605
+        },
+        "router_fault_contract": {
+          "counted": 3,
+          "completion": 0.0,
+          "score": 90.0,
+          "cost_usd": 0.000372
+        },
+        "shell_coder_sandbox": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.01182
+        },
+        "subagent_validation": {
+          "counted": 3,
+          "completion": 0.0,
+          "score": 0.0,
+          "cost_usd": 0.030181
+        },
+        "todo_worker_planned": {
+          "counted": 0,
+          "completion": null,
+          "score": null,
+          "cost_usd": null
+        },
+        "tool_contract_recovery": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.0029
+        },
+        "validation_self_repair": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.003822
+        }
+      },
+      "effect": {
+        "scenarios": [
+          "context_pressure",
+          "database_migration_recovery",
+          "memory_learn_then_recall",
+          "memory_value_preference",
+          "persistent_state",
+          "router_fault_contract",
+          "shell_coder_sandbox",
+          "subagent_validation",
+          "tool_contract_recovery",
+          "validation_self_repair"
+        ],
+        "completion_pp": {
+          "value": -16.7,
+          "ci95": [
+            -23.3,
+            -10.0
+          ]
+        },
+        "score_points": {
+          "value": -10.5,
+          "ci95": [
+            -14.5,
+            -6.7
+          ]
+        },
+        "cost_relative": {
+          "value": 0.1026,
+          "ci95": [
+            0.0001,
+            0.2344
+          ]
+        },
+        "cost_per_success_relative": {
+          "value": 0.3651,
+          "ci95": [
+            0.1493,
+            0.6538
+          ]
+        },
+        "wall_relative": {
+          "value": 0.5614,
+          "ci95": [
+            0.0064,
+            1.2961
+          ]
+        }
+      },
+      "verdict": {
+        "verdict": "cannot_tell",
+        "qualifier": "quality_fell",
+        "unavailable": null,
+        "quality": {
+          "state": "fell",
+          "delta": -10.5
+        },
+        "cost": {
+          "state": "inconclusive",
+          "relative": 0.1025636919749846
+        }
+      }
+    },
+    {
+      "id": "no_planning",
+      "off": [
+        "planning"
+      ],
+      "switches": [
+        "no_planning"
+      ],
+      "summary": {
+        "runs": 33,
+        "counted": 30,
+        "excluded_causes": {
+          "e2e_infrastructure": 3
+        },
+        "completion": {
+          "k": 26,
+          "n": 30,
+          "rate": 0.8667,
+          "low": 0.7032,
+          "high": 0.9469
+        },
+        "score": 93.83,
+        "cost_usd": 0.017534,
+        "cost_per_success_usd": 0.020231,
+        "wall_s": 48.1,
+        "tokens": 45984.0
+      },
+      "by_scenario": {
+        "context_pressure": {
+          "counted": 3,
+          "completion": 0.0,
+          "score": 95.0,
+          "cost_usd": 0.117811
+        },
+        "database_migration_recovery": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.009498
+        },
+        "memory_learn_then_recall": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.000504
+        },
+        "memory_value_preference": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.000774
+        },
+        "persistent_state": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.001807
+        },
+        "router_fault_contract": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.000373
+        },
+        "shell_coder_sandbox": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.012552
+        },
+        "subagent_validation": {
+          "counted": 3,
+          "completion": 0.6667,
+          "score": 43.3,
+          "cost_usd": 0.025413
+        },
+        "todo_worker_planned": {
+          "counted": 0,
+          "completion": null,
+          "score": null,
+          "cost_usd": null
+        },
+        "tool_contract_recovery": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.002779
+        },
+        "validation_self_repair": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.003828
+        }
+      },
+      "effect": {
+        "scenarios": [
+          "context_pressure",
+          "database_migration_recovery",
+          "memory_learn_then_recall",
+          "memory_value_preference",
+          "persistent_state",
+          "router_fault_contract",
+          "shell_coder_sandbox",
+          "subagent_validation",
+          "tool_contract_recovery",
+          "validation_self_repair"
+        ],
+        "completion_pp": {
+          "value": 0.0,
+          "ci95": [
+            -10.0,
+            10.0
+          ]
+        },
+        "score_points": {
+          "value": 1.0,
+          "ci95": [
+            -3.5,
+            5.3
+          ]
+        },
+        "cost_relative": {
+          "value": 0.0651,
+          "ci95": [
+            -0.032,
+            0.1964
+          ]
+        },
+        "cost_per_success_relative": {
+          "value": 0.0651,
+          "ci95": [
+            -0.1104,
+            0.3082
+          ]
+        },
+        "wall_relative": {
+          "value": -0.0224,
+          "ci95": [
+            -0.4762,
+            0.833
+          ]
+        }
+      },
+      "verdict": {
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "unavailable": null,
+        "quality": {
+          "state": "non_inferior",
+          "delta": 1.0
+        },
+        "cost": {
+          "state": "inconclusive",
+          "relative": 0.06513850069707505
+        }
+      }
+    },
+    {
+      "id": "no_retries",
+      "off": [
+        "retries"
+      ],
+      "switches": [
+        "no_retries"
+      ],
+      "summary": {
+        "runs": 33,
+        "counted": 30,
+        "excluded_causes": {
+          "e2e_infrastructure": 3
+        },
+        "completion": {
+          "k": 21,
+          "n": 30,
+          "rate": 0.7,
+          "low": 0.5212,
+          "high": 0.8334
+        },
+        "score": 83.67,
+        "cost_usd": 0.015578,
+        "cost_per_success_usd": 0.022254,
+        "wall_s": 55.3,
+        "tokens": 39187.0
+      },
+      "by_scenario": {
+        "context_pressure": {
+          "counted": 3,
+          "completion": 0.0,
+          "score": 56.7,
+          "cost_usd": 0.09795
+        },
+        "database_migration_recovery": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 95.0,
+          "cost_usd": 0.010915
+        },
+        "memory_learn_then_recall": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.000548
+        },
+        "memory_value_preference": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.000769
+        },
+        "persistent_state": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.002389
+        },
+        "router_fault_contract": {
+          "counted": 3,
+          "completion": 0.0,
+          "score": 85.0,
+          "cost_usd": 0.000372
+        },
+        "shell_coder_sandbox": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.010742
+        },
+        "subagent_validation": {
+          "counted": 3,
+          "completion": 0.0,
+          "score": 0.0,
+          "cost_usd": 0.025296
+        },
+        "todo_worker_planned": {
+          "counted": 0,
+          "completion": null,
+          "score": null,
+          "cost_usd": null
+        },
+        "tool_contract_recovery": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.00295
+        },
+        "validation_self_repair": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.003845
+        }
+      },
+      "effect": {
+        "scenarios": [
+          "context_pressure",
+          "database_migration_recovery",
+          "memory_learn_then_recall",
+          "memory_value_preference",
+          "persistent_state",
+          "router_fault_contract",
+          "shell_coder_sandbox",
+          "subagent_validation",
+          "tool_contract_recovery",
+          "validation_self_repair"
+        ],
+        "completion_pp": {
+          "value": -16.7,
+          "ci95": [
+            -23.3,
+            -10.0
+          ]
+        },
+        "score_points": {
+          "value": -9.2,
+          "ci95": [
+            -15.0,
+            -4.3
+          ]
+        },
+        "cost_relative": {
+          "value": -0.0537,
+          "ci95": [
+            -0.3555,
+            0.1992
+          ]
+        },
+        "cost_per_success_relative": {
+          "value": 0.1716,
+          "ci95": [
+            -0.1971,
+            0.5604
+          ]
+        },
+        "wall_relative": {
+          "value": 0.1237,
+          "ci95": [
+            -0.4528,
+            1.0509
+          ]
+        }
+      },
+      "verdict": {
+        "verdict": "cannot_tell",
+        "qualifier": "quality_fell",
+        "unavailable": null,
+        "quality": {
+          "state": "fell",
+          "delta": -9.166666666666675
+        },
+        "cost": {
+          "state": "inconclusive",
+          "relative": -0.053701907159974915
+        }
+      }
+    },
+    {
+      "id": "no_memory+no_compaction",
+      "off": [
+        "memory",
+        "compaction"
+      ],
+      "switches": [
+        "no_memory",
+        "no_compaction"
+      ],
+      "summary": {
+        "runs": 33,
+        "counted": 24,
+        "excluded_causes": {
+          "e2e_infrastructure": 6,
+          "evaluation_environment": 3
+        },
+        "completion": {
+          "k": 20,
+          "n": 24,
+          "rate": 0.8333,
+          "low": 0.6415,
+          "high": 0.9332
+        },
+        "score": 81.67,
+        "cost_usd": 0.011514,
+        "cost_per_success_usd": 0.013816,
+        "wall_s": 33.7,
+        "tokens": 24250.0
+      },
+      "by_scenario": {
+        "context_pressure": {
+          "counted": 3,
+          "completion": 0.0,
+          "score": 0.0,
+          "cost_usd": 0.041291
+        },
+        "database_migration_recovery": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.01139
+        },
+        "memory_learn_then_recall": {
+          "counted": 0,
+          "completion": null,
+          "score": null,
+          "cost_usd": null
+        },
+        "memory_value_preference": {
+          "counted": 0,
+          "completion": null,
+          "score": null,
+          "cost_usd": null
+        },
+        "persistent_state": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.002344
+        },
+        "router_fault_contract": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.000372
+        },
+        "shell_coder_sandbox": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.010148
+        },
+        "subagent_validation": {
+          "counted": 3,
+          "completion": 0.6667,
+          "score": 53.3,
+          "cost_usd": 0.019319
+        },
+        "todo_worker_planned": {
+          "counted": 0,
+          "completion": null,
+          "score": null,
+          "cost_usd": null
+        },
+        "tool_contract_recovery": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.003163
+        },
+        "validation_self_repair": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.004082
+        }
+      },
+      "effect": {
+        "scenarios": [
+          "context_pressure",
+          "database_migration_recovery",
+          "persistent_state",
+          "router_fault_contract",
+          "shell_coder_sandbox",
+          "subagent_validation",
+          "tool_contract_recovery",
+          "validation_self_repair"
+        ],
+        "completion_pp": {
+          "value": 0.0,
+          "ci95": [
+            -12.5,
+            8.3
+          ]
+        },
+        "score_points": {
+          "value": -9.4,
+          "ci95": [
+            -13.8,
+            -5.2
+          ]
+        },
+        "cost_relative": {
+          "value": -0.4358,
+          "ci95": [
+            -0.4995,
+            -0.3619
+          ]
+        },
+        "cost_per_success_relative": {
+          "value": -0.4358,
+          "ci95": [
+            -0.5402,
+            -0.2977
+          ]
+        },
+        "wall_relative": {
+          "value": -0.4004,
+          "ci95": [
+            -0.6273,
+            -0.0577
+          ]
+        }
+      },
+      "verdict": {
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "unavailable": null,
+        "quality": {
+          "state": "inconclusive",
+          "delta": -9.375000000000014
+        },
+        "cost": {
+          "state": "cheaper",
+          "relative": -0.4358433763719525
+        }
+      }
+    },
+    {
+      "id": "no_subagents+no_planning",
+      "off": [
+        "subagents",
+        "planning"
+      ],
+      "switches": [
+        "no_subagents",
+        "no_planning"
+      ],
+      "summary": {
+        "runs": 33,
+        "counted": 29,
+        "excluded_causes": {
+          "e2e_infrastructure": 3,
+          "provider_infrastructure": 1
+        },
+        "completion": {
+          "k": 21,
+          "n": 29,
+          "rate": 0.7241,
+          "low": 0.5428,
+          "high": 0.853
+        },
+        "score": 89.55,
+        "cost_usd": 0.01667,
+        "cost_per_success_usd": 0.023021,
+        "wall_s": 45.8,
+        "tokens": 44726.0
+      },
+      "by_scenario": {
+        "context_pressure": {
+          "counted": 3,
+          "completion": 0.0,
+          "score": 80.0,
+          "cost_usd": 0.114199
+        },
+        "database_migration_recovery": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.011225
+        },
+        "memory_learn_then_recall": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.000537
+        },
+        "memory_value_preference": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.000808
+        },
+        "persistent_state": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.002397
+        },
+        "router_fault_contract": {
+          "counted": 3,
+          "completion": 0.0,
+          "score": 90.0,
+          "cost_usd": 0.000379
+        },
+        "shell_coder_sandbox": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 85.7,
+          "cost_usd": 0.012259
+        },
+        "subagent_validation": {
+          "counted": 2,
+          "completion": 0.0,
+          "score": 15.0,
+          "cost_usd": 0.018755
+        },
+        "todo_worker_planned": {
+          "counted": 0,
+          "completion": null,
+          "score": null,
+          "cost_usd": null
+        },
+        "tool_contract_recovery": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.002722
+        },
+        "validation_self_repair": {
+          "counted": 3,
+          "completion": 1.0,
+          "score": 100.0,
+          "cost_usd": 0.004115
+        }
+      },
+      "effect": {
+        "scenarios": [
+          "context_pressure",
+          "database_migration_recovery",
+          "memory_learn_then_recall",
+          "memory_value_preference",
+          "persistent_state",
+          "router_fault_contract",
+          "shell_coder_sandbox",
+          "subagent_validation",
+          "tool_contract_recovery",
+          "validation_self_repair"
+        ],
+        "completion_pp": {
+          "value": -14.2,
+          "ci95": [
+            -20.9,
+            -7.6
+          ]
+        },
+        "score_points": {
+          "value": -3.3,
+          "ci95": [
+            -8.1,
+            1.4
+          ]
+        },
+        "cost_relative": {
+          "value": 0.0127,
+          "ci95": [
+            -0.1433,
+            0.1709
+          ]
+        },
+        "cost_per_success_relative": {
+          "value": 0.212,
+          "ci95": [
+            -0.0293,
+            0.5043
+          ]
+        },
+        "wall_relative": {
+          "value": -0.0698,
+          "ci95": [
+            -0.5167,
+            0.7544
+          ]
+        }
+      },
+      "verdict": {
+        "verdict": "cannot_tell",
+        "qualifier": null,
+        "unavailable": null,
+        "quality": {
+          "state": "inconclusive",
+          "delta": -5.766666666666675
+        },
+        "cost": {
+          "state": "inconclusive",
+          "relative": 0.016879182827967076
+        }
+      }
+    }
+  ],
+  "interactions": [
+    {
+      "components": [
+        "memory",
+        "compaction"
+      ],
+      "scenarios": [
+        "context_pressure",
+        "database_migration_recovery",
+        "persistent_state",
+        "router_fault_contract",
+        "shell_coder_sandbox",
+        "subagent_validation",
+        "tool_contract_recovery",
+        "validation_self_repair"
+      ],
+      "cells": [
+        {
+          "memory": true,
+          "compaction": true,
+          "completion": 0.8333
+        },
+        {
+          "memory": false,
+          "compaction": true,
+          "completion": 0.8333
+        },
+        {
+          "memory": true,
+          "compaction": false,
+          "completion": 0.8333
+        },
+        {
+          "memory": false,
+          "compaction": false,
+          "completion": 0.8333
+        }
+      ],
+      "interaction_pp": {
+        "value": 0.0,
+        "ci95": [
+          -16.7,
+          16.7
+        ]
+      }
+    },
+    {
+      "components": [
+        "subagents",
+        "planning"
+      ],
+      "scenarios": [
+        "context_pressure",
+        "database_migration_recovery",
+        "memory_learn_then_recall",
+        "memory_value_preference",
+        "persistent_state",
+        "router_fault_contract",
+        "shell_coder_sandbox",
+        "subagent_validation",
+        "tool_contract_recovery",
+        "validation_self_repair"
+      ],
+      "cells": [
+        {
+          "subagents": true,
+          "planning": true,
+          "completion": 0.8667
+        },
+        {
+          "subagents": false,
+          "planning": true,
+          "completion": 0.7
+        },
+        {
+          "subagents": true,
+          "planning": false,
+          "completion": 0.8667
+        },
+        {
+          "subagents": false,
+          "planning": false,
+          "completion": 0.7241
+        }
+      ],
+      "interaction_pp": {
+        "value": 2.4,
+        "ci95": [
+          -4.2,
+          12.4
+        ]
+      }
+    }
+  ]
+}

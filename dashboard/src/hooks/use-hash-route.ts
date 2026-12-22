@@ -15,6 +15,25 @@ import {
 
 export type WorkspaceView = 'tests' | 'executions'
 
+/** The Intelligence section's pages: the executive view, then the five
+ *  areas of answer 3. */
+export type IntelligenceArea =
+  | 'overview'
+  | 'release'
+  | 'reliability'
+  | 'experiments'
+  | 'failures'
+  | 'health'
+
+export const INTELLIGENCE_AREAS: IntelligenceArea[] = [
+  'overview',
+  'release',
+  'reliability',
+  'experiments',
+  'failures',
+  'health',
+]
+
 export type DashboardRoute =
   | { page: 'workspace'; view: WorkspaceView }
   | {
@@ -36,6 +55,7 @@ export type DashboardRoute =
   | { page: 'test-history'; testId: string; compare?: boolean }
   | { page: 'suites' }
   | { page: 'stacks' }
+  | { page: 'intelligence'; area: IntelligenceArea }
   /** The release overview, or one series over time; the series, its
    *  stack, the period and the measure in the hash's params. */
   | {
@@ -70,8 +90,9 @@ function trendsRoute(params: URLSearchParams): DashboardRoute {
   }
 }
 
-/** The worker opens on Trends' release overview. */
-const defaultRoute = trendsRoute(new URLSearchParams())
+/** The worker opens on the Intelligence section's executive view: can this
+ *  Harness go to users? */
+const defaultRoute: DashboardRoute = { page: 'intelligence', area: 'overview' }
 
 function decodeSegment(segment: string): string {
   try {
@@ -128,7 +149,9 @@ export function routeFromHash(rawHash: string): DashboardRoute | null {
   if (routedHash === null) return null
   rawHash = routedHash
   if (rawHash === '' || rawHash === '#' || rawHash === '#/') {
-    return trendsRoute(params)
+    // A link from before the executive view, with Trends' params, keeps
+    // opening Trends.
+    return params.size > 0 ? trendsRoute(params) : defaultRoute
   }
 
   if (!rawHash.startsWith('#/')) return null
@@ -177,6 +200,12 @@ export function routeFromHash(rawHash: string): DashboardRoute | null {
   if (head === 'suites' && !rest[0]) return { page: 'suites' }
   if (head === 'stacks' && !rest[0]) return { page: 'stacks' }
   if (head === 'trends' && !rest[0]) return trendsRoute(params)
+  if (head === 'intelligence' && !rest[1]) {
+    const area = (rest[0] ?? 'overview') as IntelligenceArea
+    return INTELLIGENCE_AREAS.includes(area)
+      ? { page: 'intelligence', area }
+      : null
+  }
   return null
 }
 
@@ -287,6 +316,15 @@ export function hashForStacks(): string {
   return dashboardHash('stacks')
 }
 
+/** The Intelligence section: its executive view, or one of its areas. */
+export function hashForIntelligence(
+  area: IntelligenceArea = 'overview',
+): string {
+  return dashboardHash(
+    area === 'overview' ? 'intelligence' : `intelligence/${area}`,
+  )
+}
+
 /** Trends, on a series and stack when the params name them. */
 export function hashForTrends(params?: URLSearchParams): string {
   const hash = dashboardHash('trends')
@@ -301,6 +339,7 @@ export function routeRenderIdentity(route: DashboardRoute): string {
   if (route.page === 'test-history')
     return `${route.page}:${route.testId}${route.compare ? ':compare' : ''}`
   if (route.page === 'workspace') return `workspace:${route.view}`
+  if (route.page === 'intelligence') return `intelligence:${route.area}`
   return route.page
 }
 

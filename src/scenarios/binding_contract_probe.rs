@@ -7,6 +7,9 @@
 //! - registrations the Harness must refuse, each with its pinned error;
 //! - call bindings: a `max_fires` budget, a burst, an expiry, and the
 //!   session's own `fs_scope` stamped over a forged one;
+//! - isolation: a binding on a run function gets the root's own call of it
+//!   and none made for a stranger session, whose turn record the runner
+//!   writes (as the Harness's INT-051 does) instead of spending a model turn;
 //! - wakes: a burst, an expiry, an event cut to 8,000 characters, and one
 //!   removed from outside the session;
 //! - the cap of 64 bindings per session, filled with call bindings (a wake
@@ -58,7 +61,7 @@ const REFUSALS: AssessmentSpec = AssessmentSpec::gate(
 .labeled("Malformed and unsafe bindings refused");
 const CALL_BINDINGS: AssessmentSpec = AssessmentSpec::gate_in(
     "call_bindings",
-    30,
+    20,
     "Does a call binding deliver exactly max_fires times, every event of a burst once, nothing after its deadline, and the session's fs_scope over a forged one?",
     EvaluationDimension::Deliverable,
 )
@@ -76,7 +79,14 @@ const CAPACITY: AssessmentSpec = AssessmentSpec::scored(
     "Is the 65th binding of a session refused at the cap of 64, and does harness::teardown remove every binding left?",
 )
 .labeled("64 bindings per session, all torn down");
-const ASSESSMENTS: &[AssessmentSpec] = &[REFUSALS, CALL_BINDINGS, WAKES, CAPACITY];
+const ISOLATION: AssessmentSpec = AssessmentSpec::gate_in(
+    "session_isolation",
+    10,
+    "Does a session's call binding receive its own session's call of the observed function and none made for another session?",
+    EvaluationDimension::Deliverable,
+)
+.labeled("A binding sees only its own session's calls");
+const ASSESSMENTS: &[AssessmentSpec] = &[REFUSALS, CALL_BINDINGS, WAKES, CAPACITY, ISOLATION];
 
 fn sink_id(run_id: &str) -> String {
     format!("e2etest::bind_sink_{}", suffix(run_id))
@@ -86,6 +96,16 @@ fn sink_id(run_id: &str) -> String {
 /// `coder::` function.
 fn scoped_sink_id(run_id: &str) -> String {
     format!("coder::e2etest_bind_scoped_{}", suffix(run_id))
+}
+
+/// The function the isolation binding observes; it records who called it.
+fn peer_source_id(run_id: &str) -> String {
+    format!("e2etest::bind_peer_{}", suffix(run_id))
+}
+
+/// A session that is not the root nor in its tree, with a turn record only.
+fn stranger_session(run_id: &str) -> String {
+    format!("e2e_{run_id}_stranger")
 }
 
 fn scope(run_id: &str) -> String {
@@ -129,7 +149,11 @@ impl Scenario for BindingContractProbe {
     }
 
     fn required_functions(&self, run_id: &str) -> Vec<String> {
-        vec![sink_id(run_id), scoped_sink_id(run_id)]
+        vec![
+            sink_id(run_id),
+            scoped_sink_id(run_id),
+            peer_source_id(run_id),
+        ]
     }
 
     fn allowed_functions(&self, run_id: &str) -> Option<Vec<String>> {
@@ -193,7 +217,7 @@ impl Scenario for BindingContractProbe {
         release(run_id);
         std::fs::create_dir_all(workspace(run_id))?;
         let deliveries = Arc::new(Mutex::new(Vec::new()));
-        let functions = [sink_id(run_id), scoped_sink_id(run_id)]
+        let mut functions: Vec<FunctionRef> = [sink_id(run_id), scoped_sink_id(run_id)]
             .into_iter()
             .map(|function_id| {
                 let deliveries = Arc::clone(&deliveries);
@@ -211,6 +235,23 @@ impl Scenario for BindingContractProbe {
                 )
             })
             .collect();
+        let calls = Arc::clone(&deliveries);
+        functions.push(
+            context.client().register_function(
+                peer_source_id(run_id),
+                RegisterFunction::new_async(move |input: Value| {
+                    let calls = Arc::clone(&calls);
+                    async move {
+                        let who = input.get("who").cloned().unwrap_or(Value::Null);
+                        common::lock_unpoisoned(&calls)
+                            .push(json!({ "tag": "peer_source", "who": who }));
+                        Ok::<Value, iii_sdk::errors::Error>(json!({ "who": who }))
+                    }
+                })
+                .description("E2E binding_contract_probe observed source: records who called it.")
+                .metadata(json!({ "internal": true })),
+            ),
+        );
         common::lock_unpoisoned(runs()).insert(
             run_id.to_string(),
             Run {
@@ -244,6 +285,7 @@ impl Scenario for BindingContractProbe {
         let mut probes = Probes::default();
         probe.refusals(&mut probes).await;
         probe.call_bindings(&mut probes).await;
+        probe.isolation(&mut probes).await;
         probe.wakes(&mut probes).await;
         probe.capacity(&mut probes).await;
         if let Some(run) = common::lock_unpoisoned(runs()).get_mut(run_id) {
@@ -307,6 +349,7 @@ impl Scenario for BindingContractProbe {
                 ],
             ),
             probe::award(CAPACITY, &probes, &["capacity.cap", "capacity.teardown"]),
+            probe::award(ISOLATION, &probes, &["isolation.other_session"]),
         ]))
     }
 
@@ -320,6 +363,12 @@ impl Scenario for BindingContractProbe {
             )
             .await;
         }
+        let _ = probe::call(
+            context,
+            "state::delete",
+            json!({ "scope": "harness_turn", "key": stranger_session(run_id) }),
+        )
+        .await;
         let _ = std::fs::remove_dir_all(workspace(run_id));
         Ok(())
     }
@@ -645,6 +694,64 @@ impl Prober<'_> {
         );
     }
 
+    /// The root observes the run's peer source with a call binding; then a
+    /// stranger session (no parent, a policy allowing only that source) and
+    /// the root each call it through the pipeline, the stranger first.
+    /// Only the root's own call may reach the binding.
+    async fn isolation(&self, probes: &mut Probes) {
+        let source = peer_source_id(self.run_id);
+        let stranger = stranger_session(self.run_id);
+        let record = probe::call(
+            self.context,
+            "state::set",
+            json!({
+                "scope": "harness_turn",
+                "key": stranger,
+                "value": {
+                    "turn_id": "t-stranger", "session_id": stranger, "status": "completed",
+                    "step": 0, "turn_count": 1, "depth": 0,
+                    "options": {
+                        "model": "e2e-stranger", "max_turns": 1,
+                        "functions": { "allow": [source] },
+                    },
+                    "created_at": 1, "updated_at": 1,
+                },
+            }),
+        )
+        .await;
+        let (id, registered) = self
+            .register(json!({
+                "function_id": source,
+                "target": { "function_id": sink_id(self.run_id), "payload": { "tag": "peer" } },
+            }))
+            .await;
+        let stranger_call = probe::call(
+            self.context,
+            "harness::function::call",
+            json!({
+                "session_id": stranger,
+                "call": { "id": "e2e-binding-stranger", "function_id": source, "arguments": { "who": "stranger" } },
+            }),
+        )
+        .await;
+        let own_call = self.control(&source, json!({ "who": "own" })).await;
+        let delivered = self.delivered("peer", 2).await;
+        let ran = self.delivered("peer_source", 0).await;
+        if let Some(id) = &id {
+            let _ = self.control(UNOBSERVE, json!({ "id": id })).await;
+        }
+        let (isolated, mut observed) = isolation_verdict(&ran, &delivered);
+        observed["trace"] = json!({
+            "registered": registered, "stranger_record": record,
+            "stranger_call": stranger_call, "own_call": own_call,
+        });
+        probes.check(
+            "isolation.other_session",
+            id.is_some() && isolated,
+            observed,
+        );
+    }
+
     async fn wakes(&self, probes: &mut Probes) {
         let (id, registered) = self
             .register(self.watch("wburst", json!({ "label": "burst", "once": false })))
@@ -806,6 +913,28 @@ impl Prober<'_> {
     }
 }
 
+/// Whether, both calls of the peer source having run, the binding got the
+/// root's own call once and nothing else; the counts lead what it saw.
+fn isolation_verdict(ran: &[Value], delivered: &[Value]) -> (bool, Value) {
+    let callers: Vec<&Value> = ran.iter().map(|call| &call["who"]).collect();
+    let own = delivered
+        .iter()
+        .filter(|delivery| delivery.pointer("/event/who") == Some(&json!("own")))
+        .count();
+    let other = delivered.len() - own;
+    let both_ran = ["stranger", "own"]
+        .iter()
+        .all(|who| callers.contains(&&json!(who)));
+    (
+        both_ran && own == 1 && other == 0,
+        json!({
+            "other_session_calls_delivered": other,
+            "own_calls_delivered": own,
+            "source_calls": callers,
+        }),
+    )
+}
+
 fn is_refused(answer: &Answer, needle: &str) -> bool {
     answer.as_ref().is_ok_and(|result| {
         result.get("is_error") == Some(&json!(true))
@@ -832,9 +961,15 @@ fn notification_texts(transcript: &Value, needle: &str) -> Vec<String> {
 }
 
 /// A wake whose event was cut: its label prefix, then at most 8,000
-/// characters of event and the explicit truncation tail.
+/// characters of event and the explicit truncation tail, then (Harness
+/// 1.20.0 on, workers#2064) a line saying where the full value lives. The
+/// event is compact JSON, so the cut line holds no newline of its own.
 fn is_truncated_wake(text: &str, label: &str) -> bool {
-    let Some(summary) = text.strip_prefix(&format!("[notification] {label}: ")) else {
+    let (cut, hint) = text.split_once('\n').unwrap_or((text, "[shortened:"));
+    if !hint.starts_with("[shortened:") {
+        return false;
+    }
+    let Some(summary) = cut.strip_prefix(&format!("[notification] {label}: ")) else {
         return false;
     };
     let Some(event) = summary.strip_suffix(" …(truncated)") else {
@@ -860,6 +995,17 @@ mod tests {
         assert!(!is_truncated_wake(&short, "big"));
         let whole = format!("[notification] big: {}", "y".repeat(WAKE_TEXT_MAX));
         assert!(!is_truncated_wake(&whole, "big"));
+        // As Harness 1.23.2 sends it (8,242 chars in the 17/12 lab runs).
+        let hinted = format!(
+            "{cut}\n[shortened: this notification shows only part of the event. Before \
+             answering anything about the value, read it in full with `state::get` \
+             {{\"key\":\"wbig\",\"scope\":\"e2e-binding-r1\"}}.]"
+        );
+        assert!(is_truncated_wake(&hinted, "big"));
+        assert!(!is_truncated_wake(&format!("{cut}\nsomething else"), "big"));
+        // The `wake-text-cut-mid-json` lab build: cut at 600, no hint.
+        let early = format!("[notification] big: {} …(truncated)", "y".repeat(600));
+        assert!(!is_truncated_wake(&early, "big"));
     }
 
     #[test]
@@ -927,6 +1073,7 @@ mod tests {
             "wake.external_unregister",
             "capacity.cap",
             "capacity.teardown",
+            "isolation.other_session",
         ]);
         let all = evaluate(
             ids.map(|id| Probe {
@@ -944,5 +1091,59 @@ mod tests {
             .map(u16::from)
             .sum();
         assert_eq!(points, 100);
+    }
+
+    /// The peer source's calls and the sink's deliveries as v1.23.2 leaves
+    /// them (the stranger's call dropped at the caller check) and as the
+    /// `observer-sees-other-sessions` build does (delivered too).
+    #[tokio::test]
+    async fn session_isolation_counts_the_calls_made_for_another_session() {
+        let context = &E2eContext::from_client(iii_sdk::IIIClient::new("ws://127.0.0.1:1"));
+        let ran = [
+            json!({ "tag": "peer_source", "who": "stranger" }),
+            json!({ "tag": "peer_source", "who": "own" }),
+        ];
+        let delivery = |who: &str| json!({ "tag": "peer", "event": { "who": who } });
+        let evaluate = |(passed, observed): (bool, Value)| {
+            let mut probes = Probes::default();
+            probes.check("isolation.other_session", passed, observed);
+            let observation = ScenarioObservation::for_test(
+                ScenarioId::BindingContractProbe,
+                "control",
+                json!({ "messages": [] }),
+                "OK",
+                vec![probes.deliverable(DELIVERABLE_ID, "harness_probes", "e2e_control")],
+            );
+            async move {
+                let evaluation = BindingContractProbe
+                    .evaluate(context, &observation, "control")
+                    .await
+                    .unwrap();
+                evaluation
+                    .awards
+                    .iter()
+                    .find(|award| award.id == "session_isolation")
+                    .map(|award| (award.awarded, award.reason.clone()))
+                    .unwrap()
+            }
+        };
+
+        let held = evaluate(isolation_verdict(&ran, &[delivery("own")])).await;
+        assert_eq!(held, (Some(10), "1 probe(s) answered as pinned".into()));
+
+        let leaked = isolation_verdict(&ran, &[delivery("stranger"), delivery("own")]);
+        let (awarded, reason) = evaluate(leaked).await;
+        assert_eq!(awarded, Some(0));
+        assert!(
+            reason.starts_with(
+                "isolation.other_session: {\"other_session_calls_delivered\":1,\"own_calls_delivered\":1,"
+            ),
+            "{reason}"
+        );
+
+        // Not vacuous: a stranger call that never ran, or an own call the
+        // binding missed, proves nothing.
+        assert!(!isolation_verdict(&ran[1..], &[delivery("own")]).0);
+        assert!(!isolation_verdict(&ran, &[]).0);
     }
 }

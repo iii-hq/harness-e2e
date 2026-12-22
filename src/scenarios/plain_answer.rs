@@ -150,6 +150,14 @@ impl Scenario for PlainAnswer {
         Some("A question the message alone answers gets the right answer at once, with no function call; overhead an agent adds before it answers shows up here first. If it fails, simple questions cost more turns and tokens than they need, or get a wrong answer.")
     }
 
+    fn needs_calls(&self) -> bool {
+        false
+    }
+
+    fn needs_change(&self) -> bool {
+        false
+    }
+
     /// One retained cohort: the values come from the run id, not a seed.
     fn case(&self, _seed: u64) -> anyhow::Result<ScenarioCase> {
         ScenarioCase::new(

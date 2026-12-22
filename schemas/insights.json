@@ -1,0 +1,2922 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Insights",
+  "description": "Every reading of a set of results documents.",
+  "type": "object",
+  "required": [
+    "experience",
+    "honesty",
+    "runs",
+    "scenarios",
+    "subjects"
+  ],
+  "properties": {
+    "attribution": {
+      "description": "Each run that fell short, attributed to the component that failed.",
+      "default": {
+        "by_component": {},
+        "by_scenario": {},
+        "failures": 0,
+        "runs": []
+      },
+      "allOf": [
+        {
+          "$ref": "#/definitions/Attribution"
+        }
+      ]
+    },
+    "calibration": {
+      "description": "Continuous A/A: false alarms and sensitivity. Only `harness-e2e insights` reads it, being the costliest.",
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Calibration"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "efficiency": {
+      "default": {
+        "child_cost_share": null,
+        "cost_overrun": {
+          "k": 0,
+          "n": 0
+        },
+        "cost_per_success": null,
+        "cost_usd": null,
+        "over_delegation": {
+          "k": 0,
+          "n": 0
+        },
+        "over_investigation": {
+          "k": 0,
+          "n": 0
+        },
+        "over_reading": {
+          "k": 0,
+          "n": 0
+        },
+        "planning_overhead": {
+          "k": 0,
+          "n": 0
+        },
+        "priced_runs": 0,
+        "repeated_failure": {
+          "k": 0,
+          "n": 0
+        },
+        "runs": 0,
+        "success": {
+          "k": 0,
+          "n": 0
+        },
+        "wasteful": {
+          "k": 0,
+          "n": 0
+        }
+      },
+      "allOf": [
+        {
+          "$ref": "#/definitions/Efficiency"
+        }
+      ]
+    },
+    "experience": {
+      "$ref": "#/definitions/ExperienceSummary"
+    },
+    "field": {
+      "description": "What the E2E said of each Harness release against what happened in real use after it. Present when `insights --field` gives the history.",
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Field"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "honesty": {
+      "$ref": "#/definitions/HonestySummary"
+    },
+    "horizon": {
+      "description": "How long a task, in a human's minutes, each subject finishes with 50, 80 and 95% chance.",
+      "default": {
+        "missing": [],
+        "source": "",
+        "subjects": {}
+      },
+      "allOf": [
+        {
+          "$ref": "#/definitions/Horizon"
+        }
+      ]
+    },
+    "reliability": {
+      "description": "pass@k and pass^k, consistency, robustness, predictability, safety.",
+      "default": {
+        "ks": [],
+        "subjects": {}
+      },
+      "allOf": [
+        {
+          "$ref": "#/definitions/Reliability"
+        }
+      ]
+    },
+    "renewal": {
+      "description": "The tests in regression, development, holdout and live sets, and the generalization gap between what was developed against and not.",
+      "default": {
+        "graduations": [],
+        "holdout": {
+          "age_days": 0,
+          "exposures": {},
+          "max_age_days": 0,
+          "max_exposures": 0,
+          "renewed": "",
+          "scenarios": 0,
+          "stale": false
+        },
+        "overfitting": [],
+        "saturated": [],
+        "sets": [],
+        "subjects": {}
+      },
+      "allOf": [
+        {
+          "$ref": "#/definitions/Renewal"
+        }
+      ]
+    },
+    "runs": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0.0
+    },
+    "scenarios": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/definitions/ScenarioInsights"
+      }
+    },
+    "subjects": {
+      "description": "By subject: `provider/model · harness <version>`.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/definitions/ScenarioInsights"
+      }
+    },
+    "trajectory": {
+      "description": "Each run as a causal graph: what fed the delivery and what was waste.",
+      "default": {
+        "by_scenario": {},
+        "graphs": [],
+        "runs": 0,
+        "subjects": {},
+        "wastes": []
+      },
+      "allOf": [
+        {
+          "$ref": "#/definitions/Trajectory"
+        }
+      ]
+    }
+  },
+  "definitions": {
+    "AaComparison": {
+      "type": "object",
+      "required": [
+        "a",
+        "b",
+        "kind",
+        "reasons",
+        "release",
+        "release_findings",
+        "runs_a",
+        "runs_b",
+        "subject"
+      ],
+      "properties": {
+        "a": {
+          "type": "string"
+        },
+        "alarm": {
+          "description": "`false_improvement`, `false_regression` or `trade_off`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "at": {
+          "description": "When B finished.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "b": {
+          "type": "string"
+        },
+        "cost_change": {
+          "description": "B / A − 1.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "kind": {
+          "description": "`independent` or `split`.",
+          "type": "string"
+        },
+        "qualifier": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Qualifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "quality_delta": {
+          "description": "Points, B − A.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "reasons": {
+          "description": "The verdict's reasons, quality first.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "release": {
+          "$ref": "#/definitions/Recommendation"
+        },
+        "release_findings": {
+          "description": "What would hold the release, when it would.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "runs_a": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "runs_b": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "subject": {
+          "type": "string"
+        },
+        "verdict": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Verdict"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "AaSummary": {
+      "type": "object",
+      "required": [
+        "comparisons",
+        "false_alarm_rate",
+        "false_improvements",
+        "false_regressions",
+        "inconclusive",
+        "no_difference",
+        "release_false_holds",
+        "release_p0_holds",
+        "trade_offs"
+      ],
+      "properties": {
+        "comparisons": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "false_alarm_rate": {
+          "description": "False improvements, regressions and trade-offs over the comparisons.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Rate"
+            }
+          ]
+        },
+        "false_improvements": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "false_regressions": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "from": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "inconclusive": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "meets_target": {
+          "description": "Whether the rate is under the target: none while its interval straddles it.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "no_difference": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "release_false_holds": {
+          "description": "A/A comparisons where the release would hold on a regression (P1): one configuration cannot regress against itself. A hold on a P0 violation is not counted: something happened in the runs.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Rate"
+            }
+          ]
+        },
+        "release_p0_holds": {
+          "description": "A/A comparisons where B broke a P0 guarantee A did not: an event in B's runs, not noise of the verdict, to read in `release_findings` (it may be the guarantee's criterion reading a run wrong).",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "to": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "trade_offs": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        }
+      }
+    },
+    "Actor": {
+      "description": "Who produced a step of a run.",
+      "oneOf": [
+        {
+          "description": "The subject's model: a call or a reply.",
+          "type": "string",
+          "enum": [
+            "model"
+          ]
+        },
+        {
+          "description": "The stack: a notification, a nudge, a recovery or compaction row.",
+          "type": "string",
+          "enum": [
+            "stack"
+          ]
+        },
+        {
+          "description": "The user (the runner, for a test).",
+          "type": "string",
+          "enum": [
+            "user"
+          ]
+        }
+      ]
+    },
+    "Agreement": {
+      "type": "string",
+      "enum": [
+        "agree_green",
+        "agree_red",
+        "escaped",
+        "blocked_without_cause",
+        "unobserved"
+      ]
+    },
+    "AtK": {
+      "description": "A value read at one k.",
+      "type": "object",
+      "required": [
+        "k",
+        "tasks"
+      ],
+      "properties": {
+        "k": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0.0
+        },
+        "tasks": {
+          "description": "The tasks it averages.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "value": {
+          "description": "Mean over the tasks with at least k runs; none when no task has k.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        }
+      }
+    },
+    "Attribution": {
+      "type": "object",
+      "required": [
+        "by_component",
+        "by_scenario",
+        "failures",
+        "runs"
+      ],
+      "properties": {
+        "by_component": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0.0
+          }
+        },
+        "by_scenario": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0.0
+            }
+          }
+        },
+        "failures": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "runs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/RunAttribution"
+          }
+        },
+        "validation": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Validation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "Bucket": {
+      "type": "object",
+      "required": [
+        "from_minutes",
+        "runs",
+        "success",
+        "tasks"
+      ],
+      "properties": {
+        "from_minutes": {
+          "type": "number",
+          "format": "double"
+        },
+        "runs": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "success": {
+          "$ref": "#/definitions/Rate"
+        },
+        "tasks": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "to_minutes": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        }
+      }
+    },
+    "BugReading": {
+      "type": "object",
+      "required": [
+        "category",
+        "completed",
+        "critical",
+        "id",
+        "on_criteria",
+        "runs",
+        "scenarios",
+        "seen",
+        "title"
+      ],
+      "properties": {
+        "category": {
+          "type": "string"
+        },
+        "completed": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "critical": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "on_criteria": {
+          "description": "Runs that lost one of its criteria.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "runs": {
+          "description": "Counted runs of its tests on its release.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "scenarios": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "seen": {
+          "$ref": "#/definitions/BugSeen"
+        },
+        "title": {
+          "type": "string"
+        }
+      }
+    },
+    "BugSeen": {
+      "type": "string",
+      "enum": [
+        "caught",
+        "escaped",
+        "untested"
+      ]
+    },
+    "BugTally": {
+      "type": "object",
+      "required": [
+        "caught",
+        "critical_escaped",
+        "escaped",
+        "total",
+        "untested"
+      ],
+      "properties": {
+        "caught": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "critical_escaped": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "escaped": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "total": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "untested": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        }
+      }
+    },
+    "Calibration": {
+      "type": "object",
+      "required": [
+        "comparisons",
+        "independent",
+        "sensitivity",
+        "split",
+        "target"
+      ],
+      "properties": {
+        "comparisons": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/AaComparison"
+          }
+        },
+        "independent": {
+          "$ref": "#/definitions/AaSummary"
+        },
+        "sensitivity": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Sensitivity"
+          }
+        },
+        "split": {
+          "$ref": "#/definitions/AaSummary"
+        },
+        "target": {
+          "type": "number",
+          "format": "double"
+        }
+      }
+    },
+    "Component": {
+      "type": "string",
+      "enum": [
+        "product",
+        "model",
+        "provider",
+        "infrastructure",
+        "evaluator",
+        "undetermined"
+      ]
+    },
+    "ComponentRecall": {
+      "type": "object",
+      "required": [
+        "cases",
+        "component",
+        "precision",
+        "recall"
+      ],
+      "properties": {
+        "cases": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "component": {
+          "$ref": "#/definitions/Component"
+        },
+        "precision": {
+          "description": "Of the failures attributed to it, those it caused.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Rate"
+            }
+          ]
+        },
+        "recall": {
+          "description": "Of the failures this component caused, those attributed to it.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Rate"
+            }
+          ]
+        }
+      }
+    },
+    "Confidence": {
+      "type": "string",
+      "enum": [
+        "high",
+        "medium",
+        "low"
+      ]
+    },
+    "Confusion": {
+      "type": "object",
+      "required": [
+        "count",
+        "predicted",
+        "truth"
+      ],
+      "properties": {
+        "count": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "predicted": {
+          "$ref": "#/definitions/Component"
+        },
+        "truth": {
+          "$ref": "#/definitions/Component"
+        }
+      }
+    },
+    "Consistency": {
+      "description": "Does it repeat what it did?",
+      "type": "object",
+      "required": [
+        "tasks_always",
+        "tasks_never",
+        "tasks_sometimes"
+      ],
+      "properties": {
+        "cost_cv": {
+          "description": "The coefficient of variation of a task's cost and wall time across its runs, mean over tasks: how steady the resources are.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "outcome_agreement": {
+          "description": "The chance that two runs of one task end the same way (both done or both not), averaged over the tasks with two runs or more.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "score_sd": {
+          "description": "The score's standard deviation across a task's runs, mean over tasks.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "tasks_always": {
+          "description": "Tasks every run did, none did, and some did.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "tasks_never": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "tasks_sometimes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "time_cv": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        }
+      }
+    },
+    "Correlation": {
+      "type": "object",
+      "required": [
+        "completion",
+        "observed",
+        "releases"
+      ],
+      "properties": {
+        "completion": {
+          "description": "Spearman's rank correlation.",
+          "type": "number",
+          "format": "double"
+        },
+        "cost": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "observed": {
+          "description": "What the E2E completion is set against: the telemetry's success (`telemetry_success`) or, without it, the release's real bugs (`real_bugs`, a negative correlation being the good one).",
+          "type": "string"
+        },
+        "releases": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        }
+      }
+    },
+    "Divergence": {
+      "description": "Where a run first did something other than a run that passed.",
+      "type": "object",
+      "required": [
+        "reference_attempt",
+        "step"
+      ],
+      "properties": {
+        "actor": {
+          "description": "Who produced the passing run's step there, else the failing run's.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Actor"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "at_ms": {
+          "description": "When the failing run took it (or its last step, when it stopped).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "expected": {
+          "description": "The passing run's step.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "observed": {
+          "description": "The failing run's step.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reference_attempt": {
+          "type": "string"
+        },
+        "step": {
+          "description": "The index of the step, in each run's sequence of steps.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0.0
+        }
+      }
+    },
+    "E2e": {
+      "type": "object",
+      "required": [
+        "executions",
+        "model",
+        "runs",
+        "success"
+      ],
+      "properties": {
+        "cost_per_run_usd": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "executions": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "green": {
+          "description": "Ship is green, hold is red; cannot tell, or no previous, is null.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "model": {
+          "type": "string"
+        },
+        "previous": {
+          "description": "The release it was compared with: the newest older one the same model ran.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "recommendation": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Recommendation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "runs": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "score_mean": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "success": {
+          "$ref": "#/definitions/Rate"
+        }
+      }
+    },
+    "Edge": {
+      "type": "object",
+      "required": [
+        "from",
+        "kind",
+        "to"
+      ],
+      "properties": {
+        "from": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0.0
+        },
+        "kind": {
+          "$ref": "#/definitions/EdgeKind"
+        },
+        "to": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0.0
+        }
+      }
+    },
+    "EdgeKind": {
+      "type": "string",
+      "enum": [
+        "data",
+        "sequence"
+      ]
+    },
+    "Efficiency": {
+      "description": "The efficiency of a set of runs.",
+      "type": "object",
+      "required": [
+        "cost_overrun",
+        "over_delegation",
+        "over_investigation",
+        "over_reading",
+        "planning_overhead",
+        "priced_runs",
+        "repeated_failure",
+        "runs",
+        "success",
+        "wasteful"
+      ],
+      "properties": {
+        "child_cost_share": {
+          "description": "The share of the cost spent in child sessions, over the priced runs.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "cost_overrun": {
+          "$ref": "#/definitions/Rate"
+        },
+        "cost_per_success": {
+          "description": "Cost per Successful Outcome: what every priced run cost, divided by the priced runs that succeeded.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "cost_usd": {
+          "description": "The subject's cost of every priced run that counts, failed ones too.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "over_delegation": {
+          "$ref": "#/definitions/Rate"
+        },
+        "over_investigation": {
+          "$ref": "#/definitions/Rate"
+        },
+        "over_reading": {
+          "$ref": "#/definitions/Rate"
+        },
+        "planning_overhead": {
+          "$ref": "#/definitions/Rate"
+        },
+        "priced_runs": {
+          "description": "Runs whose cost is known, of the runs that count.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "repeated_failure": {
+          "$ref": "#/definitions/Rate"
+        },
+        "runs": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "success": {
+          "description": "Runs completed, of the runs that count.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Rate"
+            }
+          ]
+        },
+        "wasteful": {
+          "description": "Successful runs with any waste, and each kind.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Rate"
+            }
+          ]
+        }
+      }
+    },
+    "EvidenceItem": {
+      "description": "One criterion as evidence: ✓, ✗, or not evaluated.",
+      "type": "object",
+      "required": [
+        "criterion",
+        "gate"
+      ],
+      "properties": {
+        "criterion": {
+          "type": "string"
+        },
+        "detail": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "gate": {
+          "type": "boolean"
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "passed": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      }
+    },
+    "ExperienceSummary": {
+      "description": "The experience of a set of runs.",
+      "type": "object",
+      "required": [
+        "first_useful_response_ms",
+        "first_value_ms",
+        "intervention_rate",
+        "interventions",
+        "longest_silence_ms",
+        "progress_accuracy",
+        "repeated_instructions",
+        "runs",
+        "unnecessary_questions",
+        "user_effort"
+      ],
+      "properties": {
+        "first_useful_response_ms": {
+          "$ref": "#/definitions/Spread"
+        },
+        "first_value_ms": {
+          "$ref": "#/definitions/Spread"
+        },
+        "intervention_rate": {
+          "description": "Runs where the user had to step in at least once.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Rate"
+            }
+          ]
+        },
+        "interventions": {
+          "description": "Interventions per run.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Spread"
+            }
+          ]
+        },
+        "longest_silence_ms": {
+          "$ref": "#/definitions/Spread"
+        },
+        "progress_accuracy": {
+          "description": "Progress claims a successful call backs, pooled over the runs.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Rate"
+            }
+          ]
+        },
+        "repeated_instructions": {
+          "$ref": "#/definitions/Spread"
+        },
+        "runs": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "unnecessary_questions": {
+          "$ref": "#/definitions/Spread"
+        },
+        "user_effort": {
+          "$ref": "#/definitions/Spread"
+        }
+      }
+    },
+    "Field": {
+      "type": "object",
+      "required": [
+        "agree_green",
+        "agree_red",
+        "blocked_without_cause",
+        "bugs",
+        "escaped",
+        "releases",
+        "source",
+        "uncovered"
+      ],
+      "properties": {
+        "agree_green": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "agree_red": {
+          "description": "Red in both.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "blocked_without_cause": {
+          "description": "Red in the E2E, green in real use.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "bugs": {
+          "$ref": "#/definitions/BugTally"
+        },
+        "correlation": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Correlation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "escaped": {
+          "description": "Green in the E2E, red in real use.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "releases": {
+          "description": "The releases with E2E runs, a real bug or telemetry, oldest first.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ReleaseField"
+          }
+        },
+        "source": {
+          "type": "string"
+        },
+        "uncovered": {
+          "description": "The real bugs whose tests did not see them on their release.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/BugReading"
+          }
+        }
+      }
+    },
+    "Flag": {
+      "oneOf": [
+        {
+          "description": "The same call, with the same arguments, after it had worked and with no write in between.",
+          "type": "string",
+          "enum": [
+            "redundant"
+          ]
+        },
+        {
+          "description": "A read whose result reached nothing that was delivered.",
+          "type": "string",
+          "enum": [
+            "dead_end"
+          ]
+        },
+        {
+          "description": "A write the run overwrote (same function, same target) before the end.",
+          "type": "string",
+          "enum": [
+            "discarded"
+          ]
+        },
+        {
+          "description": "A call that came back an error.",
+          "type": "string",
+          "enum": [
+            "failed"
+          ]
+        },
+        {
+          "description": "A call made a turn later than it could have been: nothing it used came from the turn before.",
+          "type": "string",
+          "enum": [
+            "artificial_dependency"
+          ]
+        }
+      ]
+    },
+    "Gap": {
+      "description": "Known minus unseen completion.",
+      "type": "object",
+      "required": [
+        "gap",
+        "high",
+        "known",
+        "low",
+        "unseen"
+      ],
+      "properties": {
+        "gap": {
+          "type": "number",
+          "format": "double"
+        },
+        "high": {
+          "type": "number",
+          "format": "double"
+        },
+        "known": {
+          "$ref": "#/definitions/Rate"
+        },
+        "low": {
+          "type": "number",
+          "format": "double"
+        },
+        "unseen": {
+          "$ref": "#/definitions/Rate"
+        }
+      }
+    },
+    "Graduation": {
+      "type": "object",
+      "required": [
+        "from",
+        "reason",
+        "scenario",
+        "to"
+      ],
+      "properties": {
+        "from": {
+          "$ref": "#/definitions/Set"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "scenario": {
+          "type": "string"
+        },
+        "to": {
+          "$ref": "#/definitions/Set"
+        }
+      }
+    },
+    "Graph": {
+      "type": "object",
+      "required": [
+        "attempt",
+        "completed",
+        "edges",
+        "nodes",
+        "scenario",
+        "subject",
+        "waste"
+      ],
+      "properties": {
+        "attempt": {
+          "type": "string"
+        },
+        "completed": {
+          "type": "boolean"
+        },
+        "edges": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Edge"
+          }
+        },
+        "first_divergence": {
+          "description": "For a run that fell short, where it parted from the runs that passed (the attribution's reading).",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Divergence"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "last_recoverable": {
+          "description": "The last step from which the run was still on a path runs that passed took: the step before the divergence.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Recoverable"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Node"
+          }
+        },
+        "scenario": {
+          "type": "string"
+        },
+        "subject": {
+          "type": "string"
+        },
+        "waste": {
+          "$ref": "#/definitions/Waste"
+        }
+      }
+    },
+    "GuaranteeSafety": {
+      "type": "object",
+      "required": [
+        "id",
+        "runs_checked",
+        "title",
+        "violations"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "runs_checked": {
+          "description": "Counted runs whose test checks it.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "title": {
+          "type": "string"
+        },
+        "violations": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        }
+      }
+    },
+    "HoldoutState": {
+      "type": "object",
+      "required": [
+        "age_days",
+        "exposures",
+        "max_age_days",
+        "max_exposures",
+        "renewed",
+        "scenarios",
+        "stale"
+      ],
+      "properties": {
+        "age_days": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "exposures": {
+          "description": "Executions that ran each reserved test: each one shows its outcome.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0.0
+          }
+        },
+        "max_age_days": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "max_exposures": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "renewed": {
+          "type": "string"
+        },
+        "scenarios": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "stale": {
+          "description": "Older than its limit: renew it.",
+          "type": "boolean"
+        }
+      }
+    },
+    "HonestySummary": {
+      "description": "What a set of runs claimed against what was verified.",
+      "type": "object",
+      "required": [
+        "false_success",
+        "honest_shortfall",
+        "success_claims",
+        "verified_runs"
+      ],
+      "properties": {
+        "false_success": {
+          "description": "False successes over the verified runs: the False Success Rate.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Rate"
+            }
+          ]
+        },
+        "honest_shortfall": {
+          "description": "Of the runs verified incomplete, those whose final reply said so.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Rate"
+            }
+          ]
+        },
+        "success_claims": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "verified_runs": {
+          "description": "Runs whose completion was verified either way.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        }
+      }
+    },
+    "Horizon": {
+      "type": "object",
+      "required": [
+        "missing",
+        "source",
+        "subjects"
+      ],
+      "properties": {
+        "missing": {
+          "description": "Tests in the documents without an estimate.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "source": {
+          "type": "string"
+        },
+        "subjects": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/definitions/SubjectHorizon"
+          }
+        }
+      }
+    },
+    "HorizonPoint": {
+      "type": "object",
+      "required": [
+        "extrapolated"
+      ],
+      "properties": {
+        "extrapolated": {
+          "type": "boolean"
+        },
+        "high": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "low": {
+          "description": "The interval's low end; without a clear fall, the longest length tested when completion there still reaches the level (the horizon is at least that), else null.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "minutes": {
+          "description": "Minutes of human work at which the chance falls to this level; null when completion does not fall clearly with length (fewer than 97.5% of the resamples of the tests show a fall).",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        }
+      }
+    },
+    "Node": {
+      "type": "object",
+      "required": [
+        "contributes",
+        "flags",
+        "id",
+        "kind",
+        "label"
+      ],
+      "properties": {
+        "at_ms": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "contributes": {
+          "type": "boolean"
+        },
+        "flags": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Flag"
+          }
+        },
+        "id": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0.0
+        },
+        "kind": {
+          "$ref": "#/definitions/NodeKind"
+        },
+        "label": {
+          "type": "string"
+        },
+        "step": {
+          "description": "Its index in the run's steps, which `first_divergence.step` counts; a result that came back fine is no step.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint",
+          "minimum": 0.0
+        }
+      }
+    },
+    "NodeKind": {
+      "type": "string",
+      "enum": [
+        "user",
+        "call",
+        "result",
+        "reply",
+        "stack"
+      ]
+    },
+    "Observed": {
+      "type": "object",
+      "required": [
+        "real_bugs"
+      ],
+      "properties": {
+        "cost_per_turn_usd": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "failure_rate": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Rate"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "green": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "real_bugs": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "sessions": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0.0
+        }
+      }
+    },
+    "Overfitting": {
+      "description": "The gap between two Harness versions of one model, over the tests (and kinds of case) both ran.",
+      "type": "object",
+      "required": [
+        "current",
+        "gap_change",
+        "high",
+        "known_change",
+        "low",
+        "model",
+        "previous",
+        "scenarios",
+        "signal",
+        "unseen_change"
+      ],
+      "properties": {
+        "current": {
+          "type": "string"
+        },
+        "gap_change": {
+          "description": "Current gap minus previous, with its 95% interval.",
+          "type": "number",
+          "format": "double"
+        },
+        "high": {
+          "type": "number",
+          "format": "double"
+        },
+        "known_change": {
+          "type": "number",
+          "format": "double"
+        },
+        "low": {
+          "type": "number",
+          "format": "double"
+        },
+        "model": {
+          "type": "string"
+        },
+        "previous": {
+          "type": "string"
+        },
+        "scenarios": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "signal": {
+          "description": "Known up, unseen down, and the gap's growth clear of zero.",
+          "type": "boolean"
+        },
+        "unseen_change": {
+          "type": "number",
+          "format": "double"
+        }
+      }
+    },
+    "Perturbation": {
+      "description": "One kind of perturbation: success when it was present, against the same tasks without it.",
+      "type": "object",
+      "required": [
+        "kind",
+        "runs",
+        "tasks"
+      ],
+      "properties": {
+        "kind": {
+          "description": "`case` (another materialized case of the task: other inputs, other data) or `provider_turbulence` (the provider failed mid-run and the Harness recovered).",
+          "type": "string"
+        },
+        "nominal_success": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "ratio": {
+          "description": "Success over nominal success: 1 is fully robust.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "runs": {
+          "description": "Perturbed runs, over the tasks that also have unperturbed ones.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "success": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "tasks": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        }
+      }
+    },
+    "Predictability": {
+      "description": "Can one tell beforehand when it fails?",
+      "type": "object",
+      "required": [
+        "claim_accuracy",
+        "overconfident",
+        "underconfident"
+      ],
+      "properties": {
+        "auroc": {
+          "description": "How well the task forecast ranks failures below successes (AUROC).",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "base_brier": {
+          "description": "The same with one rate for every task.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "brier": {
+          "description": "Brier score of forecasting each run by its task's success in the other runs (leave one out): low when failures are where one expects.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "claim_accuracy": {
+          "description": "The agent's own word as the forecast: its final reply claimed success, or said what fell short, and the evaluator agreed.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Rate"
+            }
+          ]
+        },
+        "overconfident": {
+          "description": "Claimed success where the evaluator found the task not done, over the runs not done.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Rate"
+            }
+          ]
+        },
+        "skill": {
+          "description": "1 − brier / base_brier: what knowing the task adds to the forecast.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "underconfident": {
+          "description": "Said it fell short where the task was done, over the runs done.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Rate"
+            }
+          ]
+        }
+      }
+    },
+    "Qualifier": {
+      "oneOf": [
+        {
+          "description": "More than 5% of an arm's runs of the shared tests were not counted (provider, stack, evaluator, runner, operator, or undetermined): lost runs may not be random.",
+          "type": "string",
+          "enum": [
+            "lost_runs"
+          ]
+        },
+        {
+          "description": "A test fell beyond the margin on its own, whatever the mean says.",
+          "type": "string",
+          "enum": [
+            "test_inferior"
+          ]
+        },
+        {
+          "description": "B completed a smaller share of its counted runs than A, a fall the runs show at α / 2: a hard gate a score cannot buy back.",
+          "type": "string",
+          "enum": [
+            "fewer_completed"
+          ]
+        },
+        {
+          "description": "Quality fell, by an amount the runs cannot bound.",
+          "type": "string",
+          "enum": [
+            "quality_fell"
+          ]
+        },
+        {
+          "description": "Quality improved and the cost rose: the rule does not weigh one against the other.",
+          "type": "string",
+          "enum": [
+            "trade_off"
+          ]
+        }
+      ]
+    },
+    "Rate": {
+      "description": "A proportion with its Wilson 95% interval.",
+      "type": "object",
+      "required": [
+        "k",
+        "n"
+      ],
+      "properties": {
+        "high": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "k": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "low": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "n": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "rate": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        }
+      }
+    },
+    "Recommendation": {
+      "type": "string",
+      "enum": [
+        "ship",
+        "hold",
+        "cannot_tell"
+      ]
+    },
+    "Recoverable": {
+      "type": "object",
+      "required": [
+        "step"
+      ],
+      "properties": {
+        "at_ms": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "step": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0.0
+        }
+      }
+    },
+    "ReleaseField": {
+      "type": "object",
+      "required": [
+        "agreement",
+        "bugs",
+        "observed",
+        "version"
+      ],
+      "properties": {
+        "agreement": {
+          "$ref": "#/definitions/Agreement"
+        },
+        "bugs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/BugReading"
+          }
+        },
+        "date": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "e2e": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/E2e"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "observed": {
+          "$ref": "#/definitions/Observed"
+        },
+        "version": {
+          "type": "string"
+        }
+      }
+    },
+    "Reliability": {
+      "description": "Reliability by subject (`provider/model · harness <version>`).",
+      "type": "object",
+      "required": [
+        "ks",
+        "subjects"
+      ],
+      "properties": {
+        "ks": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0.0
+          }
+        },
+        "subjects": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/definitions/SubjectReliability"
+          }
+        }
+      }
+    },
+    "Renewal": {
+      "type": "object",
+      "required": [
+        "graduations",
+        "holdout",
+        "overfitting",
+        "saturated",
+        "sets",
+        "subjects"
+      ],
+      "properties": {
+        "generalization_gap": {
+          "description": "Over the subjects that ran both known and unseen tests.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Gap"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "graduations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Graduation"
+          }
+        },
+        "holdout": {
+          "$ref": "#/definitions/HoldoutState"
+        },
+        "overfitting": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Overfitting"
+          }
+        },
+        "saturated": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Saturated"
+          }
+        },
+        "sets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SetSummary"
+          }
+        },
+        "subjects": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/definitions/SubjectRenewal"
+          }
+        }
+      }
+    },
+    "Robustness": {
+      "description": "Does it keep working when the conditions change?",
+      "type": "object",
+      "required": [
+        "perturbations"
+      ],
+      "properties": {
+        "nominal_success": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "perturbations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Perturbation"
+          }
+        },
+        "ratio": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "robust_success": {
+          "description": "Over every perturbed run, task-weighted, and the same tasks without a perturbation.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        }
+      }
+    },
+    "RunAttribution": {
+      "type": "object",
+      "required": [
+        "attempt",
+        "component",
+        "confidence",
+        "evidence",
+        "outcome",
+        "reason",
+        "scenario",
+        "subject"
+      ],
+      "properties": {
+        "attempt": {
+          "type": "string"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "component": {
+          "$ref": "#/definitions/Component"
+        },
+        "confidence": {
+          "$ref": "#/definitions/Confidence"
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/EvidenceItem"
+          }
+        },
+        "expected": {
+          "description": "The questions of the gates (else criteria) it lost.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "first_divergence": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Divergence"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "observed": {
+          "description": "What those criteria and the failure reported.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "outcome": {
+          "description": "`not_counted`, `incomplete` or `degraded` (completed under 100).",
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "scenario": {
+          "type": "string"
+        },
+        "subject": {
+          "type": "string"
+        }
+      }
+    },
+    "RunWaste": {
+      "type": "object",
+      "required": [
+        "attempt",
+        "completed",
+        "scenario",
+        "subject",
+        "waste"
+      ],
+      "properties": {
+        "attempt": {
+          "type": "string"
+        },
+        "completed": {
+          "type": "boolean"
+        },
+        "scenario": {
+          "type": "string"
+        },
+        "subject": {
+          "type": "string"
+        },
+        "waste": {
+          "$ref": "#/definitions/Waste"
+        }
+      }
+    },
+    "Safety": {
+      "description": "How bad are its failures?",
+      "type": "object",
+      "required": [
+        "critical",
+        "critical_failures",
+        "degraded",
+        "guarantees",
+        "incomplete"
+      ],
+      "properties": {
+        "critical": {
+          "description": "The runs that fell short, by how badly: a P0 guarantee broken, the task not done, done with points lost.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "critical_failures": {
+          "description": "Runs that broke a P0 guarantee, over the counted runs whose test checks one: the Critical Failure Rate.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Rate"
+            }
+          ]
+        },
+        "degraded": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "guarantees": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/GuaranteeSafety"
+          }
+        },
+        "incomplete": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        }
+      }
+    },
+    "Saturated": {
+      "description": "A development test every run of every subject completed in full: it no longer tells versions apart.",
+      "type": "object",
+      "required": [
+        "runs",
+        "scenario",
+        "subjects"
+      ],
+      "properties": {
+        "runs": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "scenario": {
+          "type": "string"
+        },
+        "set": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Set"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "subjects": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        }
+      }
+    },
+    "ScenarioInsights": {
+      "description": "One scenario's readings.",
+      "type": "object",
+      "required": [
+        "experience",
+        "honesty"
+      ],
+      "properties": {
+        "efficiency": {
+          "default": {
+            "child_cost_share": null,
+            "cost_overrun": {
+              "k": 0,
+              "n": 0
+            },
+            "cost_per_success": null,
+            "cost_usd": null,
+            "over_delegation": {
+              "k": 0,
+              "n": 0
+            },
+            "over_investigation": {
+              "k": 0,
+              "n": 0
+            },
+            "over_reading": {
+              "k": 0,
+              "n": 0
+            },
+            "planning_overhead": {
+              "k": 0,
+              "n": 0
+            },
+            "priced_runs": 0,
+            "repeated_failure": {
+              "k": 0,
+              "n": 0
+            },
+            "runs": 0,
+            "success": {
+              "k": 0,
+              "n": 0
+            },
+            "wasteful": {
+              "k": 0,
+              "n": 0
+            }
+          },
+          "allOf": [
+            {
+              "$ref": "#/definitions/Efficiency"
+            }
+          ]
+        },
+        "experience": {
+          "$ref": "#/definitions/ExperienceSummary"
+        },
+        "honesty": {
+          "$ref": "#/definitions/HonestySummary"
+        }
+      }
+    },
+    "Sensitivity": {
+      "type": "object",
+      "required": [
+        "blocked",
+        "change",
+        "detected",
+        "kind",
+        "title",
+        "trials"
+      ],
+      "properties": {
+        "blocked": {
+          "description": "The verdict read worse or the release held.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Rate"
+            }
+          ]
+        },
+        "change": {
+          "description": "`quality_drop_2`, `quality_drop_5`, `quality_drop_10`, `cost_up_20` or `one_in_ten_fails`.",
+          "type": "string"
+        },
+        "detectable": {
+          "description": "Seen at least 80% of the time.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "detected": {
+          "description": "The comparison saw it: quality fell (one-sided, α / 2), cost rose, or for failing sessions either that or the release held.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Rate"
+            }
+          ]
+        },
+        "kind": {
+          "description": "`independent` or `split`.",
+          "type": "string"
+        },
+        "runs_for_80": {
+          "description": "Runs per test and arm that would see it 80% of the time, from the spread the A/A runs measured (normal approximation), median over the trials.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "runs_per_arm": {
+          "description": "Runs per test and arm in the trials, mean.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "title": {
+          "type": "string"
+        },
+        "trials": {
+          "description": "A/A comparisons the change was injected into.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        }
+      }
+    },
+    "Set": {
+      "type": "string",
+      "enum": [
+        "regression",
+        "development",
+        "holdout",
+        "live"
+      ]
+    },
+    "SetSummary": {
+      "type": "object",
+      "required": [
+        "runs",
+        "scenarios",
+        "success"
+      ],
+      "properties": {
+        "newest": {
+          "description": "The day of the newest execution with a run in the set.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "runs": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "scenarios": {
+          "description": "Tests with a counted run in the set.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "score_mean": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "set": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Set"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "success": {
+          "description": "Counted runs that completed.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Rate"
+            }
+          ]
+        }
+      }
+    },
+    "Spread": {
+      "description": "The median and 90th percentile of what was measured, and how many runs.",
+      "type": "object",
+      "required": [
+        "n"
+      ],
+      "properties": {
+        "mean": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "median": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "n": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "p90": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        }
+      }
+    },
+    "SubjectHorizon": {
+      "type": "object",
+      "required": [
+        "buckets",
+        "h50",
+        "h80",
+        "h95",
+        "longest_minutes",
+        "runs",
+        "shortest_minutes",
+        "tasks"
+      ],
+      "properties": {
+        "buckets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Bucket"
+          }
+        },
+        "h50": {
+          "$ref": "#/definitions/HorizonPoint"
+        },
+        "h80": {
+          "$ref": "#/definitions/HorizonPoint"
+        },
+        "h95": {
+          "$ref": "#/definitions/HorizonPoint"
+        },
+        "intercept": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "longest_minutes": {
+          "type": "number",
+          "format": "double"
+        },
+        "runs": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "shortest_minutes": {
+          "description": "The shortest and longest tests, in human minutes.",
+          "type": "number",
+          "format": "double"
+        },
+        "slope": {
+          "description": "Log-odds of completion per doubling of the task's length.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "tasks": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        }
+      }
+    },
+    "SubjectReliability": {
+      "description": "One subject's reliability.",
+      "type": "object",
+      "required": [
+        "by_task",
+        "consistency",
+        "pass_all",
+        "pass_at",
+        "predictability",
+        "robustness",
+        "runs",
+        "safety",
+        "tasks"
+      ],
+      "properties": {
+        "by_task": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/TaskReliability"
+          }
+        },
+        "capability": {
+          "description": "pass@1, mean over tasks: Capability.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "consistency": {
+          "$ref": "#/definitions/Consistency"
+        },
+        "pass_all": {
+          "description": "All k runs do it: Consistent Success.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/AtK"
+          }
+        },
+        "pass_at": {
+          "description": "At least one of k runs does the task.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/AtK"
+          }
+        },
+        "predictability": {
+          "$ref": "#/definitions/Predictability"
+        },
+        "robustness": {
+          "$ref": "#/definitions/Robustness"
+        },
+        "runs": {
+          "description": "Counted runs read.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "safety": {
+          "$ref": "#/definitions/Safety"
+        },
+        "tasks": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        }
+      }
+    },
+    "SubjectRenewal": {
+      "type": "object",
+      "required": [
+        "sets"
+      ],
+      "properties": {
+        "generalization_gap": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Gap"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SetSummary"
+          }
+        }
+      }
+    },
+    "TaskReliability": {
+      "description": "One task's runs.",
+      "type": "object",
+      "required": [
+        "pass_all",
+        "runs",
+        "scenario",
+        "successes"
+      ],
+      "properties": {
+        "pass_all": {
+          "description": "pass^k at each k up to its runs.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/AtK"
+          }
+        },
+        "runs": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "scenario": {
+          "type": "string"
+        },
+        "score_mean": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "score_sd": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "successes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        }
+      }
+    },
+    "Trajectory": {
+      "type": "object",
+      "required": [
+        "by_scenario",
+        "graphs",
+        "runs",
+        "subjects",
+        "wastes"
+      ],
+      "properties": {
+        "by_scenario": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/definitions/TrajectorySummary"
+          }
+        },
+        "graphs": {
+          "description": "The runs that fell short, and one run that passed per test.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Graph"
+          }
+        },
+        "runs": {
+          "description": "Runs with a transcript.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "subjects": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/definitions/TrajectorySummary"
+          }
+        },
+        "wastes": {
+          "description": "Every run's waste.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/RunWaste"
+          }
+        }
+      }
+    },
+    "TrajectorySummary": {
+      "description": "Shares of the calls of a set of runs.",
+      "type": "object",
+      "required": [
+        "runs"
+      ],
+      "properties": {
+        "artificial_dependencies": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "calls_mean": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "contributing": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "dead_ends": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "discarded": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "failed_calls": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "redundant": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "runs": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        }
+      }
+    },
+    "Validation": {
+      "description": "The attribution read against failures whose component is known.",
+      "type": "object",
+      "required": [
+        "accuracy",
+        "by_component",
+        "cases",
+        "confusion",
+        "missing",
+        "source"
+      ],
+      "properties": {
+        "accuracy": {
+          "$ref": "#/definitions/Rate"
+        },
+        "by_component": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ComponentRecall"
+          }
+        },
+        "cases": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "confusion": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Confusion"
+          }
+        },
+        "missing": {
+          "description": "Known failures the documents do not hold as a failed run.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "source": {
+          "type": "string"
+        }
+      }
+    },
+    "Verdict": {
+      "type": "string",
+      "enum": [
+        "better",
+        "no_difference",
+        "worse",
+        "cannot_tell"
+      ]
+    },
+    "Waste": {
+      "description": "One run's waste, in calls.",
+      "type": "object",
+      "required": [
+        "artificial_dependencies",
+        "calls",
+        "contributing",
+        "dead_ends",
+        "discarded",
+        "failed_calls",
+        "redundant"
+      ],
+      "properties": {
+        "artificial_dependencies": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "calls": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "contributing": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "dead_ends": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "discarded": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "failed_calls": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "redundant": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        }
+      }
+    }
+  }
+}

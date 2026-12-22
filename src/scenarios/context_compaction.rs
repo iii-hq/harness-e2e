@@ -13,7 +13,11 @@
 //!   the held call still paired with its result, `context::prune` called
 //!   on the stored transcript aging out the long early result (the prune
 //!   the Harness runs during context assembly is not observed), and a side session whose prompt overflows the window
-//!   failing as `harness.context_overflow` before any model call.
+//!   failing as `harness.context_overflow` before any model call;
+//! - last, a hand-written compaction record whose boundary names an entry off
+//!   the path (what a fork left before `session::fork` remapped it): the
+//!   window is then the whole path, so `harness::compact` summarises it
+//!   instead of finding an empty window and answering `empty`.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -55,7 +59,7 @@ const RECORD: AssessmentSpec = AssessmentSpec::gate(
 const EMPTY_AND_BUSY: AssessmentSpec = AssessmentSpec::gate(
     "empty_and_busy",
     15,
-    "Did an early `harness::compact` return `empty`, a missing session get refused as not existing, and one of two concurrent compactions return `busy`?",
+    "Did an early `harness::compact` return `empty`, a missing session get refused as not existing, one of two concurrent compactions return `busy`, and a compaction after a record whose boundary is off the path summarise the whole path instead of returning `empty`?",
 )
 .labeled("Early compact is empty, a concurrent one busy");
 const LIVE_TURN: AssessmentSpec = AssessmentSpec::gate(
@@ -336,6 +340,7 @@ impl Scenario for ContextCompaction {
         }
         prune_check(context, &observation.transcript, run_id).await;
         overflow_check(context, &observation.transcript, run_id).await;
+        off_path_check(context.client(), run_id).await;
         Ok(vec![mechanism::deliverable(DELIVERABLE_ID, run_id)])
     }
 
@@ -355,6 +360,51 @@ impl Scenario for ContextCompaction {
     async fn cleanup(&self, context: &E2eContext, run_id: &str) -> anyhow::Result<()> {
         mechanism::release(context, run_id).await
     }
+}
+
+/// After every other check, so nothing else reads the record: a compaction
+/// record whose boundary is not on the path sends the whole path
+/// (workers#1250), so a compaction has history to summarise. Before, the
+/// window opened past the last entry: empty.
+async fn off_path_check(client: &iii_sdk::IIIClient, run_id: &str) {
+    let session_id = mechanism::session_id(run_id);
+    let appended = call(
+        client,
+        "session::append",
+        json!({
+            "session_id": session_id,
+            "entry_id": format!("e_{run_id}_off_path_record"),
+            "custom": {
+                "custom_type": "compaction",
+                "data": {
+                    "summary": "## Summary\nE2E: a record whose boundary is off the path.",
+                    "tail_start_entry_id": format!("e_{run_id}_not_on_the_path"),
+                },
+            },
+        }),
+    )
+    .await;
+    if let Err(error) = appended {
+        record(
+            run_id,
+            "off_path_boundary",
+            false,
+            format!("session::append: {error:#}"),
+        );
+        return;
+    }
+    let compacted = call(
+        client,
+        "harness::compact",
+        json!({ "session_id": session_id }),
+    )
+    .await;
+    record(
+        run_id,
+        "off_path_boundary",
+        matches!(&compacted, Ok(outcome) if outcome["status"] == "ok"),
+        format!("{compacted:?}"),
+    );
 }
 
 /// The probes made while the exchange-3 call is held: `/compact` on the live
@@ -445,10 +495,21 @@ fn transcript_checks(
         .into_iter()
         .filter(|(id, _)| *id == outcome_id)
         .collect();
+    // The sender's row: the start notice itself on Harness before the
+    // command rows (workers#2135), the `command` row since, with the notice
+    // at `e_<compaction>_started`.
     let notice_id = format!("e_idem_{}", mechanism::entry_safe(&compact_key(run_id)));
-    let notices = mechanism::customs(transcript, "notice")
+    let started_id = format!("e_{}_started", mechanism::entry_safe(compaction_id));
+    let commands = mechanism::customs(transcript, "command")
         .into_iter()
         .filter(|(id, data)| *id == notice_id && data["compaction_id"] == compaction_id)
+        .count();
+    let notices = mechanism::customs(transcript, "notice")
+        .into_iter()
+        .filter(|(id, data)| {
+            (*id == notice_id || (commands == 1 && *id == started_id))
+                && data["compaction_id"] == compaction_id
+        })
         .count();
     let record_ok = match records.as_slice() {
         [(_, data)] => {
@@ -520,7 +581,9 @@ fn transcript_checks(
         check(
             "start_notice",
             notices == 1,
-            format!("{notices} `{notice_id}` notice(s) for {compaction_id}"),
+            format!(
+                "{notices} notice(s) for {compaction_id} at `{notice_id}`, or at `{started_id}` under {commands} command row(s)"
+            ),
         ),
         check(
             "outcome_record",
@@ -730,6 +793,7 @@ fn evaluate_checks(
                 "early_compact_empty",
                 "missing_session_refused",
                 "concurrent_compact_busy",
+                "off_path_boundary",
             ],
         ),
         mechanism::grade(LIVE_TURN, checks, &["pending_call_paired"]),
@@ -793,6 +857,33 @@ mod tests {
     fn a_healthy_transcript_passes_every_check() {
         let (transcript, events) = healthy();
         assert_eq!(failing(&transcript, &events), Vec::<String>::new());
+    }
+
+    /// Since the command rows (workers#2135) the sender's row is a
+    /// `command` and the start notice has its own id; without the command
+    /// row, a notice at that id is not the sender's.
+    #[test]
+    fn the_start_notice_counts_under_the_command_row_too() {
+        let (mut transcript, events) = healthy();
+        let sender = format!("e_idem_{}", mechanism::entry_safe(&compact_key(RUN)));
+        let messages = transcript["messages"].as_array_mut().unwrap();
+        let at = messages
+            .iter()
+            .position(|entry| entry["entry_id"] == sender.as_str())
+            .unwrap();
+        messages[at]["entry_id"] = json!("e_cmp_1_started");
+        let command = custom(
+            &sender,
+            "command",
+            json!({ "compaction_id": "cmp_1", "name": "compact" }),
+        );
+        messages.insert(at, command);
+        assert_eq!(failing(&transcript, &events), Vec::<String>::new());
+        transcript["messages"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|entry| entry["entry_id"] != sender.as_str());
+        assert_eq!(failing(&transcript, &events), ["start_notice"]);
     }
 
     #[test]
