@@ -1999,6 +1999,19 @@ fail() {
                 env=environment, capture_output=True, text=True, check=True,
             )
             self.assertNotIn("[WARN]", result.stderr)
+            # A key the stack withholds never reaches the vault or the router.
+            contract["runtime"]["withheld_credentials"] = ["OPENAI_API_KEY"]
+            contract_path.write_text(json.dumps(contract))
+            result = subprocess.run(
+                ["python3", str(SCRIPT), "credentials-env", "--contract", str(contract_path), "--output", str(env_file)],
+                env=environment, capture_output=True, text=True, check=True,
+            )
+            self.assertEqual(env_file.read_text(), "DEEPSEEK_API_KEY=sk-deepseek-0123456789\n")
+            self.assertIn("[WARN] OPENAI_API_KEY is withheld by the stack", result.stderr)
+            for invalid in ("OPENAI_API_KEY", ["OPENAI_API_KEY"] * 2, ["not a name"]):
+                contract["runtime"]["withheld_credentials"] = invalid
+                with self.assertRaisesRegex(ValueError, "withheld_credentials"):
+                    MODULE.withheld_credentials(contract)
 
     def test_github_forwards_only_the_catalogs_credentials_among_its_secrets(self):
         # The step's environment: the catalog's secrets it names, and
