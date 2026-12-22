@@ -11,7 +11,8 @@
 //!   execution with repetitions gives for free.
 //!
 //! The false alarm rate is the share of A/A comparisons that read better,
-//! worse, or a problem (a test or the quality fell, a trade-off). Sensitivity
+//! worse, or a problem (a test, the quality or the completion fell, a
+//! trade-off); one held for lost runs is inconclusive, not an alarm. Sensitivity
 //! injects a known change into B of each A/A comparison and counts how often
 //! the comparison sees it: quality down 2, 5 and 10 points, cost up 20%, and
 //! one session in ten failing. Where the runs cannot see a change, the runs
@@ -313,7 +314,9 @@ fn alarm(comparison: &verdict::Comparison) -> Option<&'static str> {
     match (comparison.verdict, comparison.qualifier) {
         (Some(Verdict::Better), _) => Some("false_improvement"),
         (Some(Verdict::Worse), _) => Some("false_regression"),
-        (_, Some(Qualifier::TestInferior | Qualifier::QualityFell)) => Some("false_regression"),
+        (_, Some(Qualifier::TestInferior | Qualifier::QualityFell | Qualifier::FewerCompleted)) => {
+            Some("false_regression")
+        }
         (_, Some(Qualifier::TradeOff)) => Some("trade_off"),
         _ => None,
     }
@@ -720,5 +723,15 @@ mod tests {
         // About one in ten of the hundred, and the same on every reading.
         assert!((4..=16).contains(&failed), "{failed}");
         assert_eq!(Change::OneInTenFails.apply(&documents), changed);
+    }
+
+    #[test]
+    fn a_completion_fall_is_a_false_regression_and_lost_runs_are_no_alarm() {
+        let mut c = verdict::compare(&[], &[], &Rule::default());
+        c.verdict = Some(Verdict::CannotTell);
+        c.qualifier = Some(Qualifier::FewerCompleted);
+        assert_eq!(alarm(&c), Some("false_regression"));
+        c.qualifier = Some(Qualifier::LostRuns);
+        assert_eq!(alarm(&c), None);
     }
 }

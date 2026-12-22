@@ -511,7 +511,9 @@ broken guarantee:
 
 Without a block, quality decides: no worse than the margin ships, beyond it
 holds, and runs that cannot bound the change read `CANNOT TELL` with the runs
-per arm that would settle it, never a silent approval. Each blocking finding
+per arm that would settle it, never a silent approval. More than 5% of an
+arm's runs lost to causes other than the subject read `CANNOT TELL` in place
+of a ship. Each blocking finding
 carries its evidence: a failing run of the candidate, a run of the previous
 version that held, and the first step where the two did something different
 (a call, a reply, a message, a custom row by type and reason).
