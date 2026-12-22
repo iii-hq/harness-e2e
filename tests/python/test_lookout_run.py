@@ -38,7 +38,7 @@ BLOCK = load("lk_block")
 RUN = BLOCK.lk_run
 STACK, ARMS = RUN.lk_stack, RUN.lk_arms
 FOUR = ("claude-cli", "claude-iii", "codex-cli", "codex-iii")
-MODEL = {"claude": "claude-opus-5-5", "codex": "gpt-6.2-sol"}
+MODEL = {"claude": "claude-opus-5-6", "codex": "gpt-6.3-astra"}
 TOKEN = "invented-claude-token"
 # Compose itself installs the base kit here, then answers on the engine's port until `iii kill` leaves its file.
 FAKE_ENGINE = """import json, os, shutil, socket, sys
@@ -975,7 +975,7 @@ class LookoutRun(unittest.TestCase):
         self.assertEqual(folder.name, "claude-cli-signin")
         self.assertEqual([p["message"] for p in self.iii.payloads("harness::send")], ["Reply with the word OK."])
         turn = json.loads((folder / "signin-turn.json").read_text())
-        self.assertEqual(turn, {"arm": "claude-cli", "status": "completed", "model": "claude-opus-5-5",
+        self.assertEqual(turn, {"arm": "claude-cli", "status": "completed", "model": "claude-opus-5-6",
                                 "trust_card": False, "unwalled": [], "leftovers": []})
         self.assertFalse((folder / "grade").exists())
         self.assertLessEqual(self.minutes(record), 5)

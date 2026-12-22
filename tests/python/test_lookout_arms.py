@@ -24,7 +24,7 @@ def load(name):
 ARMS = load("lk_arms")
 SIGNIN, STACK = ARMS.lk_signin, ARMS.lk_stack
 FOUR = ("claude-cli", "claude-iii", "codex-cli", "codex-iii")
-MODEL = {"claude": "claude-opus-5-5", "codex": "gpt-6.2-sol"}
+MODEL = {"claude": "claude-opus-5-6", "codex": "gpt-6.3-astra"}
 URL = "ws://127.0.0.1:47100"
 CLAUDE, REFRESH, ID = "invented-claude-access", "invented-codex-refresh", "invented-codex-id"
 MESSAGE = 'Build it.\n\n"Quotes", $HOME, é and a last line without a break'
