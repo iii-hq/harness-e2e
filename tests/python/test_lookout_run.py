@@ -286,7 +286,8 @@ class LookoutRun(unittest.TestCase):
         path.write_text(text)
 
     def git(self, *args):
-        who = ("-c", "user.name=t", "-c", "user.email=t@example.invalid")
+        # A commit otherwise leaves a detached `git maintenance` whose lock file vanishes under the snapshot's tar.
+        who = ("-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "maintenance.auto=false")
         subprocess.run(["git", "-C", f"{self.iii.folder()}/work", *who, *args], check=True, stdout=subprocess.PIPE,
                        stderr=subprocess.PIPE)
 

@@ -120,7 +120,8 @@ class LookoutGradeStart(unittest.TestCase):
             os.symlink(target, folder / "work" / name)
         subprocess.run(["tar", "-C", folder / "work", "-cf", folder / "work.tar", "."], check=True)
         if branch is not None:
-            git = ["git", "-C", str(folder / "branch"), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+            git = ["git", "-C", str(folder / "branch"), "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                   "-c", "maintenance.auto=false"]  # no detached process left in a folder the test removes
             for args in (["init", "-q"], ["checkout", "-q", "-b", "run/1"], ["add", "."],
                          ["commit", "-q", "-m", "x"], ["bundle", "create", "-q", str(folder / "refs.bundle"), "--all"]):
                 subprocess.run([*git, *args], check=True)
