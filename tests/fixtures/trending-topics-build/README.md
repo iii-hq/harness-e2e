@@ -146,8 +146,9 @@ not a claim that arbitrary browser/kernel exploits are impossible.
 `lifecycle.py exec --root /absolute/path/to/attempt --command '...' --timeout-ms 120000`
 executes in `/workspace`, retains bounded command logs and returns the command's
 exit status. `finish` stops the subject and Git service before resolving the
-remote SHA once. It validates every delivered commit and inspects the stopped
-workspace with a fresh index, then independently checks out that SHA. Each
+remote SHA once. When that SHA is still the baseline, nothing was delivered: every
+criterion fails and nothing is built. Otherwise it validates every delivered
+commit and inspects the stopped workspace with a fresh index, then independently checks out that SHA. Each
 dataset is installed and built in a network-isolated container. Another container
 runs the trusted Playwright CLI against a read-only preview; it cannot load the
 application's test configuration or read its filesystem. Original feed bytes are

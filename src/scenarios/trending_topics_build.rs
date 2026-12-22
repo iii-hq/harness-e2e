@@ -124,6 +124,13 @@ impl Scenario for TrendingTopicsBuild {
         true
     }
 
+    /// Revision 1: a run that pushed nothing fails every criterion (before, a
+    /// clone got the built baseline scored), and a missing `/workspace/app`
+    /// checkout is graded instead of ending as an infrastructure error.
+    fn grader_revision(&self) -> u32 {
+        1
+    }
+
     fn required_functions(&self, run_id: &str) -> Vec<String> {
         required_functions(run_id)
     }
