@@ -779,6 +779,31 @@ class ReleaseControlCampaignTest(unittest.TestCase):
         self.assertEqual(brought & workers("case-chess-engine-build"), {"ade", "ide"})
         self.assertEqual(brought & workers("case-form-flow-build"), brought)
 
+        # One the stack declares stays in every group; only what preparation
+        # added is left out.
+        contract["runtime"]["test_workers"] = ["canvas"]
+        self.assertEqual(brought & workers("daily-core"), {"ade", "ide"})
+        contract["runtime"]["test_workers"] = ["ade", "canvas"]
+        self.assertFalse(brought & workers("daily-core"))
+
+        # On a template, what preparation added joins its tests' groups alone,
+        # and a declared one runs in the template's container, whatever its name.
+        def templated(group_id, *names):
+            return MODULE.project_scaffold(
+                contract, "project-one", Path("/data"), None, {},
+                {"containers": {name: {"worker": f"package://{name}"} for name in ("harness", *names)}},
+                template_packages={"console": "ade"}, group_id=group_id,
+            )["containers"]
+
+        self.assertNotIn("ade", templated("daily-core"))
+        self.assertEqual(templated("case-chess-engine-build")["ade"]["version"], "1.16.3")
+        contract["runtime"]["test_workers"] = ["canvas"]
+        self.assertIn("ade", templated("daily-core"))
+        aliased = templated("daily-core", "console")
+        self.assertNotIn("ade", aliased)
+        self.assertEqual(aliased["console"]["worker"], "package://ade")
+        contract["runtime"]["test_workers"] = ["ade", "canvas"]
+
         # A Harness that still brings the Console keeps it in every group.
         lock["graphs"]["harness"] = ["harness", "state", "ade", "ide"]
         self.assertEqual(brought & workers("daily-core"), {"ade", "ide"})

@@ -1785,7 +1785,7 @@ and to no other: Canvas where a visual Worker is built, and the Console
 (`ade`) where a test drives a page injected into it (`chess_engine_build`,
 `form_flow_build`, `state_machine_canvas_build`, `onboarding_tour`). The
 Harness is headless and brings neither. A stack or template that declares
-either one keeps its own.
+either one keeps its own, in every group.
 It also turns off the prompt guidance (`scrapling.inject_guidance`) of the
 `browser` the runner brings, the one `compose::add` writes with the runner's
 graph: browser 0.3 would otherwise append its scraping guidance to every

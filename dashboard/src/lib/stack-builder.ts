@@ -191,13 +191,13 @@ export function judge(
       return {
         tone: 'info',
         lead: 'Pins canvas for visual tests.',
-        text: 'The template doesn’t bring it; the executor adds canvas to the groups that build a visual worker, at this version.',
+        text: 'The template doesn’t bring it; declared here, canvas joins every group at this version, not only the groups that build a visual worker.',
       }
     if (own === 'ade')
       return {
         tone: 'info',
         lead: 'Pins ade for Console page tests.',
-        text: 'The template doesn’t bring it; the executor adds ade to the groups whose test drives a Console page, at this version.',
+        text: 'The template doesn’t bring it; declared here, ade joins every group at this version, not only the groups whose test drives a Console page.',
       }
     if (own === 'iii-directory')
       return {

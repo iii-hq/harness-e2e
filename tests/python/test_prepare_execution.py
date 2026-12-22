@@ -252,13 +252,17 @@ class KitStackTests(unittest.TestCase):
             lock = {"containers": {"kanban": {"worker": "package://kanban", "resolved": {"version": "1.4.2"}}}}
             (assembled / "worker-compose.yaml").write_text(yaml.safe_dump(compose))
             (assembled / "worker-compose.lock").write_text(yaml.safe_dump(lock))
-            contract = {"runtime": {"kits": {"requested": ["iii/deepwork@0.4.3"]}}}
+            contract = {"runtime": {"kits": {"requested": ["iii/deepwork@0.4.3"]}, "compose": {
+                "containers": {"console": {"worker": "package://ade", "version": "1.16.3"}}}}}
             (contracts / "deepwork.json").write_text(json.dumps(contract))
             (contracts / "resolution.json").write_text("{}")
             (root / "execution.json").write_text(json.dumps({"iii": "0.25.0-rc.1"}))
 
             prepare_execution.command_lock(SimpleNamespace(contract_dir=root, assembled=assembled))
 
+            # The stack declares `ade`; only Canvas would be the executor's.
+            self.assertEqual(json.loads((contracts / "deepwork.json").read_text())["runtime"]["test_workers"],
+                             ["canvas"])
             frozen = json.loads((contracts / "deepwork.json").read_text())["runtime"]["kits"]
             self.assertEqual(frozen["requested"], ["iii/deepwork@0.4.3"])
             self.assertEqual(frozen["lock"]["kits"]["iii/deepwork"]["version"], "0.4.3")
