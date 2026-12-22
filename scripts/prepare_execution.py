@@ -172,7 +172,8 @@ def compose_of(stack: dict[str, Any]) -> dict[str, Any]:
 def stack_withheld(stack: dict[str, Any]) -> list[str]:
     """The credentials a stack runs without. Only names the catalog lists: a
     misspelt one would hand the key over without a word."""
-    names = stack.get("withhold_credentials") or []
+    names = stack.get("withhold_credentials")
+    names = [] if names is None else names
     catalog = json.loads(CREDENTIAL_CATALOG.read_text())
     known = {*catalog["providers"].values(), *catalog["others"], *catalog.get("subscriptions", {}).values()}
     if not isinstance(names, list) or not all(isinstance(name, str) for name in names):

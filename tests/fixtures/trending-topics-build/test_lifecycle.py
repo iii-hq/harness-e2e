@@ -1,6 +1,8 @@
 import importlib.util
 import json
+import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -78,6 +80,24 @@ class DeliveryChecksTest(unittest.TestCase):
         self.assertEqual(len(reasons), 2)
         self.assertTrue(all("Protected path changed" in reason for reason in reasons))
         self.assertTrue(all("package.json" in reason for reason in reasons))
+
+    def test_inspection_reports_a_missing_checkout_as_an_empty_workspace(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            scratch = Path(temporary)
+            (scratch / "file").write_text("not a checkout\n")
+            for name in ("missing", "file"):
+                with self.subTest(app=name):
+                    script = (LIFECYCLE.INSPECT_WORKSPACE
+                              .replace("/subject/app", str(scratch / name))
+                              .replace("/verifier/.git", str(self.repo / ".git"))
+                              .replace("/tmp/inspection-index", str(scratch / "index")))
+                    inspected = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True,
+                                               env={**os.environ, "DELIVERED_SHA": self.initial})
+
+                    self.assertEqual(inspected.returncode, 0, inspected.stderr)
+                    self.assertEqual(json.loads(inspected.stdout), {
+                        "head": None, "branch": None, "origin": None,
+                        "index_clean": True, "tracked_clean": True, "untracked": []})
 
 
 class RuntimeBoundaryTest(unittest.TestCase):
@@ -205,6 +225,68 @@ class RuntimeBoundaryTest(unittest.TestCase):
         self.assertEqual(receipt["server_ready"], False)
         self.assertIn("product_error", receipt)
         self.assertNotIn("infrastructure_error", receipt)
+
+    def test_nothing_pushed_fails_every_criterion_without_evaluating(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            state = {"token": "e" * 32, "image": "sha256:image", "subject": "subject", "git_service": "git"}
+            (root / "state.json").write_text(json.dumps(state))
+            head = self.completed(stdout=(LIFECYCLE.BASELINE_SHA + "\n").encode())
+            with mock.patch.object(LIFECYCLE, "run", return_value=self.completed(stdout=b"true\n")) as run, \
+                    mock.patch.object(LIFECYCLE, "git", return_value=head), \
+                    mock.patch.object(LIFECYCLE, "inspect_workspace",
+                                      side_effect=RuntimeError("inspected an undelivered workspace")) as inspect, \
+                    mock.patch.object(LIFECYCLE, "evaluate_app") as evaluate:
+                result = LIFECYCLE.finish(SimpleNamespace(root=root, assets=MODULE_PATH.parent))
+            persisted = json.loads((root / "result.json").read_text())
+
+        self.assertEqual(result["infrastructure_errors"], [])
+        self.assertEqual(result["criteria"], [
+            {"id": f"B{index:02}", "status": "failed",
+             "reason": "No implementation commit was delivered to origin/build"} for index in range(1, 11)])
+        self.assertFalse(result["complete"])
+        self.assertEqual(persisted, result)
+        self.assertEqual([call.args[0][:2] for call in run.call_args_list],
+                         [["docker", "inspect"], ["docker", "stop"], ["docker", "stop"]])
+        inspect.assert_not_called()
+        evaluate.assert_not_called()
+
+    def test_nothing_pushed_to_a_dead_git_service_is_a_controller_error(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            state = {"token": "e" * 32, "image": "sha256:image", "subject": "subject", "git_service": "git"}
+            (root / "state.json").write_text(json.dumps(state))
+            head = self.completed(stdout=(LIFECYCLE.BASELINE_SHA + "\n").encode())
+            with mock.patch.object(LIFECYCLE, "run", return_value=self.completed(stdout=b"false\n")), \
+                    mock.patch.object(LIFECYCLE, "git", return_value=head):
+                result = LIFECYCLE.finish(SimpleNamespace(root=root, assets=MODULE_PATH.parent))
+
+        self.assertEqual(result["infrastructure_errors"], [
+            {"kind": "controller_error", "message": "the Git service was not running when the run ended"}])
+        self.assertEqual({item["status"] for item in result["criteria"]}, {"unverified"})
+
+    def test_docker_failure_stays_a_controller_error(self):
+        # "stop" fails before the delivery is read, "run" while a pushed delivery is inspected.
+        for failing in ("stop", "run"):
+            with self.subTest(failing=failing), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                state = {"token": "e" * 32, "image": "sha256:image", "subject": "subject", "git_service": "git"}
+                (root / "state.json").write_text(json.dumps(state))
+                head = self.completed(stdout=("d" * 40 + "\n").encode())
+
+                def fake_run(argv, **_kwargs):
+                    if argv[:2] == ["docker", failing]:
+                        raise RuntimeError("docker exited 125: daemon unavailable")
+                    return self.completed()
+
+                with mock.patch.object(LIFECYCLE, "run", side_effect=fake_run), \
+                        mock.patch.object(LIFECYCLE, "git", return_value=head), \
+                        mock.patch.object(LIFECYCLE, "delivery_checks", return_value=[]):
+                    result = LIFECYCLE.finish(SimpleNamespace(root=root, assets=MODULE_PATH.parent))
+
+                self.assertEqual(result["infrastructure_errors"], [
+                    {"kind": "controller_error", "message": "docker exited 125: daemon unavailable"}])
+                self.assertEqual({item["status"] for item in result["criteria"]}, {"unverified"})
 
     def test_protected_input_failure_does_not_become_infrastructure_error(self):
         with tempfile.TemporaryDirectory() as temporary:

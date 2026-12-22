@@ -1527,7 +1527,7 @@ todo_worker_simple sha256:beadcfc64320a3ce00078ed803b646876a0ef1eb75c89cd857a19d
 todo_worker_planned sha256:2e202de0eec7c1fd001245504c476e044ee61798322053de54d8776b9677bd7b
 engineering_endurance_ladder sha256:d7c4d3a38fd206e5d74762a52a607ac6ac9c5cab76269590dd73e01e91e439f7
 git_regression_forensics sha256:cac94ebe41ea0749e322d127bdd611e298fcad24becc15befbd8175ccb6b45f3
-alertmanager_route_match sha256:b07a05a60978bf5caad6c9cae25c2e7b4f6a29f362323a2a3ff9c03b32a82f24
+alertmanager_route_match sha256:f284451983a597c6ac29fcede1525123682ed35a0720d5f08333aaadd0ed95c2
 mechanical_reaction sha256:455a87f19559c0f0ba192915fab3f3f94472062b88cab327ef6c79763c333b59
 timer_wake sha256:5262724e1b529d1742227908bcecfe7a18633e306398e6c58539f4bbaa42e5db
 receiving_operation sha256:c165a668c43f005371269dc9353bfe296f8606a7b1926a8ece7c296f12e9febe
@@ -1551,7 +1551,7 @@ form_flow_build sha256:dc0b5a73cc5bc762879c5776bd86bb17abc0269c674e59e3ea56a875d
 state_machine_canvas_build sha256:7439086985f0fd07ffa36d7dd545793c5f58ddd11e32bdae08477629c6c01d39
 chess_play_ladder sha256:93c9f26b6f20f060338e0a32b32ef076aacab524e0566cf5370eb580e60f12ce
 trend_blog sha256:3c3434652032c9bf4e7f0c3d0bdb68c6ea4fd15d55dd57de4e28583c88d9925b
-trending_topics_build sha256:ed5dee1ef9a8593f753d17370be340a234677650aada93001d3ca1d562f4e61f
+trending_topics_build sha256:3f18f68502320620d366a1db7478e945cd13390d6bf05af8f61a2f837475c7d6
 typescript_chat_service sha256:5ed2f47723600fc7aa515a8a6b8f00257e5933531772eda05f5852a4ae1c142e
 tool_contract_recovery sha256:28e4b08a40e4df5d5410678fd4c0afddabf3bd326f99dc7ccac7d6fe549a3f57
 policy_bound_action sha256:1f91a05a93f084603b89a3e3cde743b504cd0fae59e57981a9f924ea85ba1594
@@ -1640,6 +1640,7 @@ terminal_client_review sha256:45bc424a3499502cc36835f42ef3e2a7de299bd6d706ef4967
             (ScenarioId::GitRegressionForensics, 2),
             (ScenarioId::RegistryImplementation, 1),
             (ScenarioId::ShellCoderSandbox, 1),
+            (ScenarioId::TrendingTopicsBuild, 1),
         ] {
             assert_eq!(definition(id)["grader_revision"], revision, "{id:?}");
         }

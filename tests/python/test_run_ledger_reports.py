@@ -445,9 +445,20 @@ class DispatchTests(unittest.TestCase):
             self.assertEqual(prepare_execution.stack_withheld(stack), ["OPENAI_API_KEY"], name)
             self.assertNotIn("withhold_credentials", prepare_execution.compose_of(stack))
         self.assertEqual(prepare_execution.stack_withheld(prepare_execution.load_stack("default")[1]), [])
-        for wrong, said in (("OPENAI_API_KEY", "must be a list"), (["OPENAI_KEY"], "names OPENAI_KEY")):
+        self.assertEqual(prepare_execution.stack_withheld({"withhold_credentials": None}), [])
+        for wrong, said in (("OPENAI_API_KEY", "must be a list"), (False, "must be a list"), ("", "must be a list"),
+                            ({}, "must be a list"), (["OPENAI_KEY"], "names OPENAI_KEY")):
             with self.assertRaisesRegex(prepare_execution.ResolutionError, said):
                 prepare_execution.stack_withheld({"withhold_credentials": wrong})
+
+    def test_the_base_kit_stack_is_the_workflow_stack_plus_the_base_kit(self):
+        inputs = {"suite": "workflow", "model": "zai/glm-5.1"}
+        plain = prepare_execution.read_dispatch({**inputs, "stack": "workflow"})
+        dispatch = prepare_execution.read_dispatch({**inputs, "stack": "workflow-base-kit"})
+        self.assertEqual(prepare_execution.stack_kits(plain["stack"]), ["iii/workflow@0.2.5"])
+        self.assertEqual(prepare_execution.stack_kits(dispatch["stack"]), ["iii/workflow@0.2.5", "iii/base@0.1.2"])
+        self.assertEqual(dispatch["execution"]["profile"], plain["execution"]["profile"])
+        self.assertEqual({**dispatch["stack"], "kits": None}, {**plain["stack"], "kits": None})
 
     def test_a_suite_and_a_stack_may_be_stated_whole(self):
         dispatch = prepare_execution.read_dispatch({
