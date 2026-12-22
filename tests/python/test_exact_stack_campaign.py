@@ -1078,6 +1078,16 @@ project_trigger() {
         # The runner learns their names, to redact their values in what it writes.
         self.assertLess(runner.index("credentials-env"), runner.index("harness-e2e.HARNESS_E2E_CREDENTIALS=$credential_names"))
 
+    def test_a_subscription_token_the_stack_withholds_writes_no_login(self):
+        for provider, variable in (("openai-codex", "CODEX_ACCESS_TOKEN"), ("claude-code", "CLAUDE_CODE_ACCESS_TOKEN")):
+            contract = campaign_contract()
+            contract["suite"]["subject"]["provider"] = provider
+            contract["runtime"]["withheld_credentials"] = [variable]
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory) / "login"
+                self.assertIsNone(MODULE.subscription_login(contract, {variable: "synthetic-token"}, root, 0))
+                self.assertFalse(root.exists())
+
     def test_a_subscription_provider_signs_in_with_the_access_token_alone(self):
         now = 1_800_000_000
         token = "eyJhbGciOiJub25lIn0." + base64.urlsafe_b64encode(json.dumps(

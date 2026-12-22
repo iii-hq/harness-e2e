@@ -1246,12 +1246,16 @@ def subscription_login(
     (mode 700, the file 600) from the access token the group received and
     nothing else: the provider's environment assignment pointing at it, and
     evidence of it without the token. None when the subject's provider takes
-    an API key, or when its token was not given, which is said out loud: the
-    provider starts signed out. A token that is already dead is an error."""
+    an API key, or when its token was not given or the stack withholds it,
+    which is said out loud: the provider starts signed out. A token that is already dead is an error."""
     provider = contract["suite"]["subject"]["provider"]
     if provider not in SUBSCRIPTION_LOGINS:
         return None
     variable, home, name = SUBSCRIPTION_LOGINS[provider]
+    if variable in withheld_credentials(contract):
+        print(f"[WARN] {variable} is withheld by the stack; provider-{provider} starts without a credential",
+              file=sys.stderr)
+        return None
     token = environ.get(variable, "")
     if not token:
         print(f"[WARN] {variable} is not set; provider-{provider} starts without a credential", file=sys.stderr)
