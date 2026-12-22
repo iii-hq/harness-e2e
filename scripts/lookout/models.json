@@ -1,0 +1,8 @@
+{
+  "claude": {
+    "claude-opus-5-5": {"api_id": "claude-opus-5-5", "cli": "claude-opus-5-5", "iii": "claude-code/claude-opus-5-5"}
+  },
+  "codex": {
+    "gpt-6.2-sol": {"api_id": "gpt-6.2-sol", "cli": "gpt-6.2-sol", "iii": "codex/gpt-6.2-sol"}
+  }
+}

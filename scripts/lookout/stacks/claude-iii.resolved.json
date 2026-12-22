@@ -1,0 +1,13 @@
+{
+  "context-manager": "1.4.1",
+  "cron": "0.23.1",
+  "harness": "1.24.0",
+  "ide": "0.13.17",
+  "iii-directory": "1.5.0",
+  "llm-router": "1.7.3",
+  "provider-claude-code": "0.10.0",
+  "queue": "0.22.7",
+  "secrets": "0.2.6",
+  "session-manager": "1.7.3",
+  "state": "0.24.1"
+}
