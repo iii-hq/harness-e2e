@@ -394,6 +394,19 @@ describe('stack builder', () => {
       tag: 'added for visual tests',
       off: false,
     })
+    // A template's old package name is found by the current one.
+    expect(
+      pickerGroups({
+        query: 'ade',
+        template: 'old',
+        tpl: template('old', ['console', 'state']),
+        declared: [],
+        lookups: {},
+        stacks: [],
+        templates: [],
+        showAll: false,
+      })[0].items.map((item) => item.name),
+    ).toEqual(['console'])
     expect(groups[2].items.map((item) => item.name)).not.toContain(
       'provider-anthropic',
     )

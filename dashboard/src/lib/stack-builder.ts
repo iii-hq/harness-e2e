@@ -482,7 +482,11 @@ export function pickerGroups({
     .sort()
   const groups: PickGroup[] = []
   if (tpl) {
-    const inT = tplWorkers.filter((worker) => match(worker.name))
+    const inT = tplWorkers.filter(
+      (worker) =>
+        match(worker.name) ||
+        match(RENAMED[packageName(worker.worker) ?? ''] ?? ''),
+    )
     const shown = q || showAll ? inT : inT.slice(0, 4)
     const items = shown.map((worker) => item(worker.name, worker.worker))
     if (shown.length < inT.length)
