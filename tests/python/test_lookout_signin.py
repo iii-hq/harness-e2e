@@ -225,7 +225,9 @@ class LookoutSignin(unittest.TestCase):
             "provider-claude-code": package(
                 "provider-claude-code", start_after=["state", "llm-router"],
                 environment={"CLAUDE_CONFIG_DIR": f"{self.trial}/cred/claude-code"},
-                config_override={"harness": {"enabled": False}})})
+                working_dir=f"{self.trial}/provider-claude-code")})
+        self.assertEqual(Path(self.trial, "provider-claude-code/config.yaml").read_text(),
+                         "harness: {enabled: false}\n")
         self.assertEqual(stacks[1], {
             "state": package("state"), "secrets": package("secrets"), "llm-router": package("llm-router"),
             "provider-openai-codex": package(

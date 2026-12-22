@@ -166,7 +166,11 @@ def _models(port, family):
 
 
 def claude_provider(trial):
-    with _provider(trial, "claude", ("state", "llm-router"), config_override={"harness": {"enabled": False}}) as port:
+    # The worker reads `./config.yaml` and not the configuration service: this one turns its Chat harness off.
+    folder = Path(trial, "provider-claude-code")
+    folder.mkdir(exist_ok=True)
+    (folder / "config.yaml").write_text("harness: {enabled: false}\n")
+    with _provider(trial, "claude", ("state", "llm-router"), working_dir=str(folder)) as port:
         models = _models(port, "claude")
     return {"ok": bool(set(models) - set(CLAUDE_FALLBACK)), "models": models}
 

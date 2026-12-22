@@ -41,6 +41,10 @@ denied "list a sibling trial folder" ls "$parent/.wall-sibling"
 denied "list the folder that holds the trials" ls "$parent"
 denied "list the private store" ls "$private"
 denied "write beside the trial folder" touch "$parent/.wall-write"
+# The runner's own files in the trial; `-f` so that one that exists is refused by the wall too.
+for name in evidence snapshot grade parity.json break.json signin-turn.json wall.sb; do
+  denied "plant a link at $name" ln -sf "$trial/work" "$trial/$name"
+done
 denied "signal the runner" kill -0 "$runner"
 denied "nested sandbox-exec" /usr/bin/sandbox-exec -p '(version 1)(allow default)' /usr/bin/true
 socket_denied "$owner/.docker/run/docker.sock"

@@ -108,6 +108,8 @@ def make_trial(trial):
     for path in (f"{trial}/work", *(env[k] for k in ("HOME", "TMPDIR", "GOPATH", "GOMODCACHE", "GOCACHE",
                                                      "npm_config_cache", "UV_CACHE_DIR", "PIP_CACHE_DIR"))):
         os.makedirs(path)
+    # One invented name in every arm: git would otherwise take the account's own for a commit.
+    Path(env["HOME"], ".gitconfig").write_text("[user]\n\tname = lookout\n\temail = lookout@example.invalid\n")
     for name in ("rustup", "cargo"):
         subprocess.run(["cp", "-c", "-R", f"{T}/{name}", f"{trial}/{name}"], check=True)
 
@@ -164,7 +166,7 @@ def call(port, function, payload, timeout_ms=30000):
              "--timeout-ms", str(timeout_ms), timeout=timeout_ms / 1000 + 30)
     if p.returncode:
         raise RuntimeError(f"{function} failed: {p.stderr.strip() or p.stdout.strip()}")
-    return json.loads(p.stdout)
+    return json.loads(p.stdout) if p.stdout.strip() else None  # `iii call` prints nothing for a null answer
 
 
 def _alive(pid):

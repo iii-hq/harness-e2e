@@ -88,6 +88,8 @@ class LookoutStack(unittest.TestCase):
         self.assertEqual(got["argv"], ["call", "--engine", "ws://127.0.0.1:47100", "hello::node",
                                        "--json", '{"a": 1}', "--timeout-ms", "5000"])
         self.assertIsNone(got["url"])
+        self.fake("iii", "exit 0\n")  # a null answer, such as the status of a session that has no turn
+        self.assertIsNone(STACK.call(47100, "harness::status", {}))
         self.fake("iii", "echo 'no such function' >&2; exit 1\n")
         with self.assertRaisesRegex(RuntimeError, "no such function"):
             STACK.call(47100, "hello::node", {})
@@ -153,11 +155,21 @@ class LookoutStack(unittest.TestCase):
         back = [f'(allow file-read-data file-write* (subpath "{self.trial}"))',
                 f'(allow file-read-data (subpath "{self.tool}"))']
         self.assertEqual(rules[4:6], back)
+        self.assertTrue(rules[6].startswith(f'(deny file-write* (subpath "{self.trial}/evidence") '))
+        for name in ("snapshot", "grade", "parity.json", "break.json", "signin-turn.json", "wall.sb"):
+            self.assertIn(f'"{self.trial}/{name}")', rules[6])
         self.assertTrue(rules[2].startswith('(deny file-read-data (subpath "/Volumes") '))
         self.assertTrue(rules[3].startswith('(deny file-write* (subpath "/Volumes") '))
         self.assertEqual(rules[-2:], ["(deny signal)", "(allow signal (target same-sandbox))"])
         self.assertNotIn("allow file-read*", profile)
         self.assertNotIn("@", profile)
+
+    def test_every_trial_commits_under_one_invented_name(self):
+        self.fake("cp", "exit 0\n")  # the toolchain's clones
+        trial = f"{self.tmp}/fresh"
+        STACK.make_trial(trial)
+        self.assertEqual(Path(trial, "home/.gitconfig").read_text(),
+                         "[user]\n\tname = lookout\n\temail = lookout@example.invalid\n")
 
     def test_up_starts_inside_the_trial_folder(self):
         got, _ = self.start()

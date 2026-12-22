@@ -5,6 +5,8 @@
 ; The allow-back names the operation: "file-read*" does not give file-read-data back.
 (allow file-read-data file-write* (subpath "@TRIAL@"))
 (allow file-read-data (subpath "@T@"))
+; The runner's own files: a link an agent planted there would be followed by the runner or the grader.
+(deny file-write* (subpath "@TRIAL@/evidence") (subpath "@TRIAL@/snapshot") (subpath "@TRIAL@/grade") (literal "@TRIAL@/parity.json") (literal "@TRIAL@/break.json") (literal "@TRIAL@/signin-turn.json") (literal "@TRIAL@/wall.sb"))
 (deny network-outbound (remote unix-socket (path-literal "@HOME@/.docker/run/docker.sock")))
 (deny network-outbound (remote unix-socket (path-literal "/private/var/run/docker.sock")))
 (deny network-outbound (remote unix-socket (path-regex #"^/private/var/run/com\.apple\.launchd\.[^/]+/Listeners$")))
