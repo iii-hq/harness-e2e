@@ -109,6 +109,41 @@ no quota. It prints `OK` or `FAIL` per line and records no token. If `codex logi
 and ask the owner before using `--move-codex-login`: that flag moves the dedicated login into the trial
 folder and back.
 
+## The task and its cases
+
+`seed/` is the folder a trial starts in: the prompt (`TASK.md`), the product (`PRODUCT.md`), the
+contract, sample requests, the model, and the public cases with their runner. `lk_seed.make(dest, level)`
+copies it for one level. Below the whole product (`L4`) it cuts the contract and the public cases to
+the level's functions and states the level's minutes; the private rubric names the levels.
+
+The cases are generated, and their answers come from the oracles of the private store:
+
+```bash
+$PY scripts/lookout/lk_cases.py
+```
+
+It keeps the hidden seed and writes the hidden cases, `seed/tests/public/cases.json` and the private
+index again. Run it only when a generator, the contract or an oracle changes: every case changes with
+it, so never between two trials that are compared.
+
+## Grade a delivery
+
+```bash
+$PY -I scripts/lookout/lk_grade.py --snapshot <snapshot folder | work.tar> --ref work --level <id> --out <fresh folder>
+```
+
+The grader starts the delivery's workers behind the wall, on a clean engine with the four packages
+`PRODUCT.md` names. It waits for the level's functions, 45 minutes at most, runs the hidden cases and
+writes `<out>/grade.json`; `stage` there says how far the delivery came. It refuses while another
+`iii` process runs: the wall does not keep a delivery from another engine's port.
+
+`$LOOKOUT_ROOT/grade-cache`, when it exists, seeds the caches of every grading run. Fill it once from
+a graded reference delivery, never from a trial:
+
+```bash
+cp -c -R <out>/run/cache "$LOOKOUT_ROOT/grade-cache"
+```
+
 ## What the iii note reaches
 
 A vendor agent learns iii from the `iii` skill that `iii-directory` serves. `lk_reach.py` reads that

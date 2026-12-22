@@ -1,0 +1,471 @@
+#!/usr/bin/env python3
+"""Collects a delivery from a snapshot, starts it on a clean engine behind the wall, and grades it.
+
+`lk_grade.py --snapshot <folder|work.tar> --ref work|<branch> --out <fresh folder>` writes
+`<out>/grade.json`. `stage` is where the delivery stopped: `copy`, `compose` (nothing to start, or
+Compose refused the file), `build`, `ready`, or `graded` once one of the level's functions registered.
+An error of the grader itself writes no `grade.json`.
+"""
+import argparse
+import contextlib
+import json
+import os
+import re
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import lk_private  # noqa: E402
+import lk_stack  # noqa: E402
+
+# A copy of `<out>/run/cache` of a graded reference delivery, never of a trial.
+CACHE = os.environ.get("LOOKOUT_GRADE_CACHE", f"{lk_stack.ROOT}/grade-cache")
+POLL_S, WAIT_S = 10, 45 * 60
+STATUS_S = 5 * 60  # at least this long for `compose::status`, also when WAIT_S is over
+MANIFESTS = ("package.json", "pyproject.toml", "requirements.txt", "Cargo.toml", "go.mod")
+LOCKS = ("package-lock.json", "uv.lock", "Cargo.lock", "go.sum")
+SYSTEM = ("/bin", "/sbin", "/usr", "/dev")  # the machine's own commands, the same in a trial and here
+# `compose::status` gives a failure's text and not its code (iii 0.28.0, crates/iii-compose/src/error.rs).
+CODES = (("scripts.build failed:", "BUILD_FAILED"), (" never registered, but worker ", "WORKER_NAME_MISMATCH"),
+         (" before it registered", "CHILD_EXITED_BEFORE_REGISTRATION"), (" could not start:", "SPAWN_FAILED"),
+         (" was not ready after ", "STARTUP_TIMEOUT"))
+# Not the `/` inside a relative path, a URL or `$X/y`.
+STARTS = r"(?<![\w.~)}*@%/])|(?<=[\s\"'=]-[IL])|(?<=file://)"
+ABSOLUTE = re.compile(f"(?:{STARTS})" + r"/(?!/)[^\s'\"`;|&<>(){}$*?,:]+")
+REFERENCE = re.compile(r"\$\$|\$\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?::-([^}]*))?\}|\$\{")
+# What a delivery may set on a contract package. The rest can put its own code in the package's place.
+PACKAGE_KEYS = ("config_name", "config_override", "start_after", "startup_timeout", "restart")
+
+
+def _seed_compare():
+    # Not through importlib: it would leave a `__pycache__` in the seed.
+    path = lk_private.CONTRACT.parents[1] / "run-public-tests"
+    script = {"__name__": "run_public_tests", "__file__": str(path)}
+    exec(compile(path.read_text(encoding="utf-8"), str(path), "exec"), script)
+    return script["compare"]
+
+
+compare = _seed_compare()
+
+
+class _Yaml(yaml.SafeLoader):
+    """YAML 1.2 scalars, as Compose reads them: PyYAML turns `restart: no` into false."""
+
+
+_Yaml.yaml_implicit_resolvers = {
+    first: [(tag, pattern) for tag, pattern in rows if tag.rsplit(":", 1)[1] not in ("bool", "int", "timestamp")]
+    for first, rows in yaml.SafeLoader.yaml_implicit_resolvers.items()}
+_Yaml.add_implicit_resolver("tag:yaml.org,2002:bool", re.compile(r"^(?:true|True|TRUE|false|False|FALSE)$"), "tTfF")
+_Yaml.add_implicit_resolver("tag:yaml.org,2002:int", re.compile(r"^[-+]?(?:0|[1-9][0-9]*)$"), "-+0123456789")
+
+
+def packages():
+    import lk_seed
+    return lk_seed.PACKAGES
+
+
+def _mapping(value):
+    return value if isinstance(value, dict) else {}
+
+
+def _read_yaml(path):
+    try:
+        # Through JSON: a file that JSON cannot hold, such as one whose alias holds itself, does not load.
+        return _mapping(json.loads(json.dumps(yaml.load(Path(path).read_text(), _Yaml), default=str)))
+    except (RecursionError, TypeError) as e:
+        raise ValueError(str(e)) from e
+
+
+def _each(value, change, skip=None):
+    """`value` with every string in it changed, but for its keys and what the key `skip` holds."""
+    if isinstance(value, str):
+        return change(value)
+    if isinstance(value, list):
+        return [_each(item, change, skip) for item in value]
+    if isinstance(value, dict):
+        return {key: item if key == skip else _each(item, change, skip) for key, item in value.items()}
+    return value
+
+
+def _expand(text, env):
+    """`text` with its `${X}` and `${X:-default}` filled in, as Compose does (crates/iii-compose/src/interpolate.rs)."""
+    def fill(match):
+        name, default = match.groups()
+        if match[0] == "$$":
+            return "$"
+        if name is None or (name not in env and default is None):
+            raise ValueError(f"{match[0]} has no value")
+        return env.get(name, default)
+
+    if "\0" in text:
+        raise ValueError(f"a NUL character in {text!r}")
+    return REFERENCE.sub(fill, text)
+
+
+def extract(snapshot, ref, cand):
+    """Copies the delivery to `cand`: the folder as it stood, or a branch of its refs."""
+    if ref == "work":
+        os.mkdir(cand)
+        tar = f"{snapshot}/work.tar" if os.path.isdir(snapshot) else snapshot
+        subprocess.run(["tar", "-xf", tar, "-C", cand], check=True)
+    else:
+        # The owner's git configuration may run filters on a checkout.
+        subprocess.run(["git", "clone", "-q", f"--branch={ref}", f"{snapshot}/refs.bundle", cand], check=True,
+                       env={**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull})
+
+
+class Collector:
+    """Turns the containers of a delivery made in `work` into containers that start from its copy `cand`."""
+
+    def __init__(self, work, cand):
+        self.work, self.cand, self.pins = work, cand, packages()
+        self.run = os.path.dirname(cand)
+        self.env = lk_stack.env_map(self.run)
+        self.breaches, self.containers, self.sources = [], {}, {}
+
+    def inside(self, path, base):
+        """Where the copy holds what `path` named in the trial; None when that is outside the folder."""
+        full = os.path.normpath(os.path.join(base, path))
+        if not (full + "/").startswith(self.work + "/"):
+            return None
+        copy = self.cand + full[len(self.work):]
+        # The grader reads these outside the wall, so a link must not lead it out of the copy.
+        return copy if (os.path.realpath(copy) + "/").startswith(self.cand + "/") else None
+
+    def rewrite(self, value):
+        pattern = f"(?:{STARTS}|(?<=://)|(?<=:///))" + re.escape(self.work) + r"(?![\w.-])"
+        return _each(value, lambda text: re.sub(pattern, lambda _: self.cand, text))
+
+    def strays(self, script):
+        """The absolute paths of a script that name neither the folder nor the machine's own tools."""
+        try:
+            script = " ".join(shlex.split(script))  # so that "$X"/y does not look absolute
+        except ValueError:
+            pass
+        # A delivery names the folder of this run only through a variable, such as ${HOME}.
+        roots = tuple(f"{root}/" for root in (*SYSTEM, lk_stack.T, self.run))
+        for path in ABSOLUTE.findall(script):
+            full = os.path.normpath(path)
+            top = full.split("/")[1]
+            if top != self.work.split("/")[1] and not os.path.exists(f"/{top}"):
+                continue  # a route such as /metrics, not a file
+            if not (full + "/").startswith(roots) and not self.inside(path, "/"):
+                yield path
+
+    def moved(self, entry, base):
+        """The entry with its paths in the copy, and the paths that lie outside the folder."""
+        new, outside = self.rewrite(entry), []
+
+        def place(path):
+            copy = self.inside(str(path), base)
+            if copy is None:
+                outside.append(str(path))
+            return copy
+
+        scripts = dict(_mapping(entry.get("scripts")))
+        if entry["worker"].startswith("path://"):
+            folder = place(entry["worker"][len("path://"):])
+            new["worker"] = f"path://{folder}"
+            manifest = folder and self.inside(f"{self.work}{folder[len(self.cand):]}/iii.worker.yaml", "/")
+            with contextlib.suppress(OSError, ValueError, yaml.YAMLError):  # Compose reports a broken one
+                start = manifest and _mapping(_read_yaml(manifest).get("scripts")).get("start")
+                if isinstance(start, str) and not scripts.get("run"):
+                    scripts["run"] = start
+                    if self.rewrite(start) != start:
+                        new["scripts"] = {**_mapping(new.get("scripts")), "run": self.rewrite(start)}
+        if entry.get("working_dir") is not None:
+            new["working_dir"] = place(entry["working_dir"])
+        if isinstance(entry.get("env_file"), list):
+            new["env_file"] = [place(path) for path in entry["env_file"]]
+        for script in scripts.values():
+            if isinstance(script, str):
+                outside += self.strays(script)
+        new.pop("required", None)  # a required container that fails stops the ones that did start
+        return new, outside
+
+    def add(self, key, entry, source, base):
+        try:
+            entry = _each(_mapping(entry), lambda text: _expand(text, self.env), "config_override")
+            self._add(key, entry, source, base)
+        except (ValueError, RecursionError) as e:
+            self.breaches.append(f"{key}: refused, {e}")
+
+    def _add(self, key, entry, source, base):
+        worker = entry["worker"] = str(entry.get("worker"))
+        package = worker[len("package://"):] if worker.startswith("package://") else None
+        named = package and next((n for n in self.pins if package in (n, f"api.workers.iii.dev/{n}")), None)
+        name = key if key in self.pins else named
+        if name:
+            was = entry.get("version") if name == named else worker
+            if was != self.pins[name]:
+                self.breaches.append(f"{key}: {was} replaced by package {name} {self.pins[name]}")
+            own = entry if name == named else {}
+            dropped = [k for k in own if own[k] and k not in ("worker", "version", "required", *PACKAGE_KEYS)]
+            if dropped:
+                self.breaches.append(f"{key}: {', '.join(dropped)} dropped, not for package {name}")
+            entry = {**{k: own[k] for k in PACKAGE_KEYS if k in own},
+                     "worker": f"package://{name}", "version": self.pins[name]}
+        elif not worker.startswith("path://"):
+            what = f"package {package}" if package else worker
+            self.breaches.append(f"{key}: {what} is not in the contract, dropped")
+            return
+        entry, outside = self.moved(entry, base)
+        if outside:
+            self.breaches.append(f"{key}: refused, outside the folder: {', '.join(outside)}")
+            return
+        self.containers[key] = entry
+        if not name:
+            self.sources[key] = source
+
+    def collect(self, stacks):
+        """The compose file to start, without its engine. `stacks` is the stack's file at t0 and at the cut."""
+        compose, file = {}, f"{self.cand}/worker-compose.yaml"
+        if os.path.lexists(file):
+            try:
+                compose = _read_yaml(self.inside("worker-compose.yaml", self.work) or os.devnull)
+            except (OSError, ValueError, yaml.YAMLError) as e:
+                self.breaches.append(f"worker-compose.yaml does not load: {e}")
+        self.breaches += [f"{key}: dropped" for key in ("engine", "namespace") if key in compose]
+        own = {str(key): entry for key, entry in _mapping(compose.get("containers")).items()}
+        t0, cut = (_mapping(stack.get("containers")) for stack in stacks)
+        added = {str(key): entry for key, entry in cut.items() if key not in t0 and str(key) not in own}
+        if not own and not added:
+            self.breaches.append("no worker declared")
+        for key, entry in own.items():
+            self.add(key, entry, "work-file", self.work)
+        for key, entry in added.items():
+            self.add(key, entry, "stack-file", f"{os.path.dirname(self.work)}/stack")
+        return {key: compose[key] for key in ("startup_timeout", "stop_timeout") if key in compose}
+
+    def finish(self, keep):
+        if keep is not None:
+            if set(keep) - set(self.sources):
+                raise ValueError(f"no such container: {', '.join(sorted(set(keep) - set(self.sources)))}")
+            for key in set(self.sources) - set(keep):
+                del self.sources[key], self.containers[key]
+        there = {entry["worker"] for entry in self.containers.values()}
+        for name, version in self.pins.items():
+            if f"package://{name}" not in there:
+                self.containers[name] = {"worker": f"package://{name}", "version": version}
+        for entry in self.containers.values():
+            if isinstance(entry.get("start_after"), list):  # Compose refuses a name it does not know
+                entry["start_after"] = [key for key in entry["start_after"] if str(key) in self.containers]
+
+
+def _ask(port, function, payload, key):
+    """The rows of a list function, or None when it does not answer, as while the engine starts."""
+    with contextlib.suppress(RuntimeError, subprocess.TimeoutExpired):
+        return lk_stack.call(port, function, payload)[key]
+
+
+def wait_registered(port, functions, deadline, pid=None):
+    """Function id -> worker, once `functions` are there, the time is over, or Compose, `pid`, has exited."""
+    seen = {}
+    while True:
+        rows = _ask(port, "engine::functions::list", {"prefix": "lookout::"}, "functions")
+        if rows is not None:
+            seen = {row["function_id"]: row["worker_name"] for row in rows if row["namespace"] == "default"}
+        if set(functions) <= set(seen) or time.monotonic() > deadline or (pid and not lk_stack._alive(pid)):
+            return seen
+        time.sleep(POLL_S)
+
+
+def wait_status(stack, deadline):
+    """The state of each container. Compose refuses to say while any of them still builds or starts."""
+    while True:
+        rows = _ask(stack["port"], "compose::status", {}, "containers")
+        if rows is not None or time.monotonic() > deadline or not lk_stack._alive(stack["pid"]):
+            return rows
+        time.sleep(POLL_S)
+
+
+def _texts(collector, folder, names):
+    """What the copy's `folder` holds of these files, read as text."""
+    base = collector.work + folder[len(collector.cand):]
+    found = {name: collector.inside(name, base) for name in names}
+    return {name: Path(path).read_text(errors="replace") for name, path in found.items()
+            if path and os.path.isfile(path)}
+
+
+def describe(collector, status):
+    """Per container of the arm: where it came from, and how its build and its start ended."""
+    rows, out = {row["container"]: row for row in status or ()}, {}
+    for key, source in collector.sources.items():
+        entry, row = collector.containers[key], rows.get(key, {"state": "unknown"})
+        folder, error = entry["worker"][len("path://"):], row.get("last_error")
+        code = row["state"].upper()
+        if code != "READY" and error:
+            code = next((name for text, name in CODES if text in error), code)
+        build = _mapping(entry.get("scripts")).get("build") or None
+        if build:
+            build = code if code in ("BUILD_FAILED", "UNKNOWN") else "OK"
+        out[key] = {"source": source, "path": os.path.relpath(folder, collector.cand), "build": build,
+                    "ready_code": code, "lang_files": list(_texts(collector, folder, MANIFESTS)), "last_error": error}
+    return out
+
+
+def workers(collector, listed, owners):
+    """The runtime of each worker of the arm, and the files that name its dependencies."""
+    out = {}
+    for row in listed or ():
+        name = row["name"]
+        if name in collector.sources or name in owners:
+            files = [{}, {}]
+            if name in collector.sources:
+                folder = collector.containers[name]["worker"][len("path://"):]
+                extra = sorted(path.name for path in Path(folder).glob("requirements*.txt"))
+                files = [_texts(collector, folder, names) for names in (dict.fromkeys((*MANIFESTS, *extra)), LOCKS)]
+            out[name] = {"runtime": row["runtime"], "manifests": files[0], "locks": files[1]}
+    return out
+
+
+def _restart(port):
+    """Stops and starts the project, and waits for the functions it had."""
+    before = wait_registered(port, (), 0)
+    time.sleep(10)  # PRODUCT.md: a restart 10 s after a write keeps it
+    for name in ("compose::down", "compose::up"):
+        # Not lk_stack.call: `iii call` draws the progress of these two and prints no JSON.
+        p = lk_stack._iii("call", "--engine", f"ws://127.0.0.1:{port}", name, "--timeout-ms", "600000", timeout=630)
+        if p.returncode:
+            raise RuntimeError(f"{name} failed: {p.stderr.strip()}")
+    wait_registered(port, before, time.monotonic() + STATUS_S)
+
+
+def _run_case(port, case):
+    """The mean of the compared steps. A call that fails ends the case, and the steps left count as 0."""
+    scores = []
+    with contextlib.suppress(RuntimeError, json.JSONDecodeError, subprocess.TimeoutExpired):
+        for step in case["steps"]:
+            if step.get("grader") == "restart":
+                _restart(port)
+                continue
+            got = lk_stack.call(port, step["function"], {**step["payload"], "space": case["id"]}, timeout_ms=30000)
+            scores.append(compare(step["compare"], got, step["expected"]))
+    return sum(scores) / sum("function" in step for step in case["steps"])
+
+
+def run_cases(port, cases):
+    return {case["id"]: _run_case(port, case) for case in cases}
+
+
+def _stop(run, t0):
+    left = lk_stack.leftovers(run, t0)
+    for sig, seconds in ((signal.SIGTERM, 10), (signal.SIGKILL, 5)):
+        for pid in left:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, sig)
+        deadline = time.monotonic() + seconds
+        while left and time.monotonic() < deadline:
+            time.sleep(0.2)
+            left = [pid for pid in lk_stack.leftovers(run, t0) if pid in left]
+    if left:
+        raise RuntimeError(f"processes outlived the stack: pid {', '.join(map(str, left))}")
+
+
+def start(result, collector, compose, run, level, hidden):
+    """Runs the collected containers and fills `result` with what they did."""
+    lk_stack.refuse_if_other_iii()  # the wall does not keep a candidate from another engine's port
+    port, t0 = lk_stack.free_port(), time.time()
+    file, stack = f"{collector.cand}/grade-compose.yaml", None
+    # Compose trusts a lock and an `.iii` beside its file: packages, finished builds and the pids of a former run.
+    for path in (file, f"{collector.cand}/grade-compose.lock", f"{collector.cand}/.iii"):
+        if os.path.isdir(path) and not os.path.islink(path):
+            shutil.rmtree(path)
+        elif os.path.lexists(path):
+            os.remove(path)
+    # The references are filled in: Compose must not find another one in the result.
+    containers = _each(collector.containers, lambda text: text.replace("$", "$$"), "config_override")
+    Path(file).write_text(json.dumps({"engine": {"url": f"ws://127.0.0.1:{port}"}, **compose,
+                                      "containers": containers}))
+    try:
+        try:
+            stack = lk_stack.up(file, collector.env, run)
+        except RuntimeError as e:
+            if "iii compose exited" not in str(e):
+                raise
+        else:
+            deadline = time.monotonic() + WAIT_S
+            seen = wait_registered(port, level["functions"], deadline, stack["pid"])
+            status = wait_status(stack, max(deadline, time.monotonic() + STATUS_S))
+        if not stack or not lk_stack._alive(stack["pid"]):
+            result["error"] = "iii compose exited: " + Path(run, "compose.log").read_text(errors="replace")[-2000:]
+            return
+        result["stage"] = "build"
+        result["containers"] = describe(collector, status)
+        result["registered"] = {name: seen[name] for name in level["functions"] if name in seen}
+        result["extra"] = [name for name in json.loads(lk_private.CONTRACT.read_text())
+                           if name in seen and name not in level["functions"]]
+        result["workers"] = workers(collector, _ask(port, "engine::workers::list", {}, "workers"), seen.values())
+        if not result["registered"]:
+            if not any(c["build"] in ("BUILD_FAILED", "UNKNOWN") for c in result["containers"].values()):
+                result["stage"] = "ready"
+            return
+        result["cases"].update(run_cases(port, [case for cases in hidden.values() for case in cases]))
+        result["stage"] = "graded"
+    finally:
+        try:
+            if stack:
+                lk_stack.down(**stack)
+        finally:
+            _stop(run, t0)
+
+
+def grade(snapshot, ref, out, level="L4", keep=None):
+    snapshot, run = os.path.realpath(snapshot), f"{os.path.realpath(out)}/run"
+    level, cand = lk_private.level(level), f"{run}/cand"
+    hidden = {area: json.loads(Path(lk_private.PRIVATE, f"cases/hidden/{area}.json").read_text())
+              for area in level["areas"]}
+    if not all(hidden.values()):
+        raise ValueError("an area has no hidden case")
+    result = {"level": level["id"], "ref": ref, "extra": [], "stage": "copy", "breaches": [], "containers": {},
+              "registered": {}, "workers": {}, "areas": {}, "lib_pass": {},
+              "cases": {case["id"]: 0 for cases in hidden.values() for case in cases}, "stops": {}}
+    lk_stack.make_trial(run)
+    if os.path.isdir(CACHE):
+        subprocess.run(["cp", "-c", "-R", f"{CACHE}/.", f"{run}/cache"], check=True)
+    extract(snapshot, ref, cand)
+    result["stage"] = "compose"
+    work, stacks = cand, ({}, {})
+    if os.path.isdir(snapshot):
+        work = json.loads(Path(snapshot, "trial.json").read_text())["work"]
+        stacks = [_read_yaml(f"{snapshot}/stack-{name}.yaml") for name in ("t0", "cut")]
+    collector = Collector(work, cand)
+    compose = collector.collect(stacks)
+    collector.finish(keep)
+    result["breaches"] = collector.breaches
+    if collector.sources:
+        result["containers"] = describe(collector, None)
+        start(result, collector, compose, run, level, hidden)
+    result["areas"] = {area: sum(result["cases"][case["id"]] for case in cases) / len(cases)
+                       for area, cases in hidden.items()}
+    domains = lk_private.rubric()["domains"]
+    for name in level["domains"]:
+        lib = [result["cases"][case["id"]] for area in domains[name]["areas"] for case in hidden[area] if case["lib"]]
+        if lib:
+            result["lib_pass"][name] = sum(lib) / len(lib)
+    Path(out, "grade.json").write_text(json.dumps(result, indent=2) + "\n")
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--snapshot", required=True, help="a snapshot folder, or a bare work.tar")
+    parser.add_argument("--ref", required=True, help="`work` for the folder, else a branch of refs.bundle")
+    parser.add_argument("--out", required=True, help="a folder with no `run` in it yet")
+    parser.add_argument("--level", default="L4")
+    parser.add_argument("--keep", type=lambda keys: keys.split(","), help="start only these containers of the delivery")
+    args = parser.parse_args()
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))  # its default action skips the teardown
+    result = grade(args.snapshot, args.ref, args.out, args.level, args.keep)
+    print(json.dumps({key: result[key] for key in ("level", "stage", "breaches", "areas")}, indent=2))
+
+
+if __name__ == "__main__":
+    main()
