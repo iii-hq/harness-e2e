@@ -52,6 +52,9 @@ impl ObserveHub {
     }
 
     pub fn push(&self, event: TurnCompletedEvent) {
+        // The queue lock first, as in `subscribe`: a subscription made on an
+        // empty queue then cannot start past an event about to be queued.
+        let mut events = self.lock_events();
         let sequence = {
             let mut next = self
                 .inner
@@ -62,7 +65,6 @@ impl ObserveHub {
             *next = next.saturating_add(1);
             sequence
         };
-        let mut events = self.lock_events();
         events.push_back((sequence, event));
         while events.len() > MAX_RETAINED_EVENTS {
             events.pop_front();
@@ -782,6 +784,17 @@ mod tests {
         let error = missing_turn_completed_trigger().to_string();
         assert!(error.contains("unsupported"), "{error}");
         assert!(error.contains(TURN_COMPLETED_TRIGGER), "{error}");
+    }
+
+    /// A turn can end before the runner starts to wait for it: the hub
+    /// keeps the event for the subscription made afterwards.
+    #[tokio::test]
+    async fn an_event_pushed_before_the_subscription_is_delivered_to_it() {
+        let hub = ObserveHub::new();
+        hub.push(event("root", "turn-1", TurnStatus::Completed, true, None));
+        let late = hub.subscribe();
+        let seen = late.wait_event(Duration::from_millis(20)).await.unwrap();
+        assert_eq!(seen.turn_id, "turn-1");
     }
 
     #[tokio::test]

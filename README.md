@@ -1158,6 +1158,9 @@ cargo run --locked --bin harness-e2e -- run \
   gets no score and stays out of the mean.
 - A provider stall is not detected on another harness, so a run cut short by
   its provider counts against the subject there.
+- A run that fails is graded on what it left behind, as in iii, once its
+  turn has ended. The other harness's background work is not stopped first,
+  so those files can still change while they are graded.
 - Test plans and Release Control dispatches always run in iii.
 
 ## Scenarios

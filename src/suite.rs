@@ -2882,7 +2882,15 @@ async fn execute(
                     // A subject failure still counts in Trends.
                     capture_harness_trends(context, session_id, report, HARNESS_TREND_READS).await;
                     capture_failed_subject_assets(
-                        context, module, spec, case, session_id, output, control, report,
+                        context,
+                        module,
+                        spec,
+                        case,
+                        session_id,
+                        output,
+                        control,
+                        subject.foreign(),
+                        report,
                     )
                     .await;
                     return Err(failure);
@@ -3574,6 +3582,7 @@ async fn capture_failed_subject_assets(
     session_id: &str,
     output: &Path,
     control: Option<&SuiteControl>,
+    foreign: bool,
     report: &mut E2eRunReport,
 ) {
     if control.is_some_and(|control| *control.cancellation.borrow()) {
@@ -3604,6 +3613,7 @@ async fn capture_failed_subject_assets(
         case,
         &status,
         control.is_some_and(|control| *control.cancellation.borrow()),
+        foreign,
         output,
         report,
     )
@@ -3618,10 +3628,13 @@ async fn capture_confirmed_failed_subject_assets(
     case: &ScenarioCase,
     status: &StatusReport,
     cancelled: bool,
+    foreign: bool,
     output: &Path,
     report: &mut E2eRunReport,
 ) {
-    let Some(mut observation) = failed_subject_observation(case, report, status, cancelled) else {
+    let Some(mut observation) =
+        failed_subject_observation(case, report, status, cancelled, foreign)
+    else {
         return;
     };
     report.terminal_status = Some(status.clone());
@@ -3680,12 +3693,19 @@ fn failed_subject_observation(
     report: &E2eRunReport,
     status: &StatusReport,
     cancelled: bool,
+    foreign: bool,
 ) -> Option<ScenarioObservation> {
     let metrics = report.metrics.as_ref()?;
     let transcript = report.transcript.as_ref()?;
     if cancelled
         || !case.deliverable_contract.capture_before_cleanup
-        || !metrics.complete
+        // Another harness's metrics never read complete: its ended turn,
+        // tested below, stands for the settled tree.
+        // shortcut: that end does not prove its agent stopped (no job is
+        // killed, and a stop past its deadline ends the turn unconfirmed), so
+        // the files may still change while they are graded; goes when
+        // `harness::status` reports a confirmed stop.
+        || !(metrics.complete || foreign)
         || !matches!(status.status, TurnStatus::Failed | TurnStatus::Cancelled)
         || !status.pending_function_calls.is_empty()
     {
@@ -4398,6 +4418,7 @@ mod tests {
             &failed_capture_case(),
             &terminal_status(TurnStatus::Failed, Vec::new()),
             false,
+            false,
             output.path(),
             &mut report,
         )
@@ -4435,6 +4456,7 @@ mod tests {
             &failed_capture_case(),
             &terminal_status(TurnStatus::Cancelled, Vec::new()),
             false,
+            false,
             output.path(),
             &mut report,
         )
@@ -4463,6 +4485,7 @@ mod tests {
             &failed_capture_spec(),
             &failed_capture_case(),
             &terminal_status(TurnStatus::Failed, Vec::new()),
+            false,
             false,
             output.path(),
             &mut report,
@@ -4729,7 +4752,8 @@ mod tests {
         ]));
         let status = terminal_status(TurnStatus::Failed, Vec::new());
 
-        let observation = failed_subject_observation(&case, &report, &status, false).unwrap();
+        let observation =
+            failed_subject_observation(&case, &report, &status, false, false).unwrap();
 
         assert!(report.metrics.as_ref().unwrap().complete);
         assert!(!observation.metrics.complete);
@@ -4773,7 +4797,8 @@ mod tests {
         report.child_transcripts.insert("child".into(), batch);
         let status = terminal_status(TurnStatus::Failed, Vec::new());
 
-        let observation = failed_subject_observation(&case, &report, &status, false).unwrap();
+        let observation =
+            failed_subject_observation(&case, &report, &status, false, false).unwrap();
 
         let calls = common::function_calls(&observation.transcript);
         let functions: Vec<_> = calls.iter().map(|call| call.function_id.as_str()).collect();
@@ -4799,12 +4824,14 @@ mod tests {
             &report,
             &terminal_status(TurnStatus::Failed, Vec::new()),
             true,
+            false,
         )
         .is_none());
         assert!(failed_subject_observation(
             &case,
             &report,
             &terminal_status(TurnStatus::Running, Vec::new()),
+            false,
             false,
         )
         .is_none());
@@ -4814,12 +4841,14 @@ mod tests {
             &report,
             &terminal_status(TurnStatus::Cancelled, Vec::new()),
             false,
+            false,
         )
         .is_some());
         assert!(failed_subject_observation(
             &case,
             &report,
             &terminal_status(TurnStatus::Failed, vec!["browser::screenshot".into()]),
+            false,
             false,
         )
         .is_none());
@@ -4830,6 +4859,25 @@ mod tests {
             &report,
             &terminal_status(TurnStatus::Failed, Vec::new()),
             false,
+            false,
+        )
+        .is_none());
+        // Another harness's metrics never read complete: its ended turn is
+        // the evidence, and a turn still running is not.
+        assert!(failed_subject_observation(
+            &case,
+            &report,
+            &terminal_status(TurnStatus::Cancelled, Vec::new()),
+            false,
+            true,
+        )
+        .is_some());
+        assert!(failed_subject_observation(
+            &case,
+            &report,
+            &terminal_status(TurnStatus::Running, Vec::new()),
+            false,
+            true,
         )
         .is_none());
         report.metrics = Some(terminal_metrics(true));
@@ -4838,6 +4886,7 @@ mod tests {
             &case,
             &report,
             &terminal_status(TurnStatus::Failed, Vec::new()),
+            false,
             false,
         )
         .is_none());
