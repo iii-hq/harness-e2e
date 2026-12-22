@@ -39,7 +39,7 @@ because the wall denies your home. `bin/` must hold a working command for each o
 | Rust, through `rustup` | 1.97.1 | `RUSTUP_HOME=$LOOKOUT_TOOLCHAIN/rustup`, `CARGO_HOME=$LOOKOUT_TOOLCHAIN/cargo` |
 | `uv` | newest | `bin/uv` |
 | Python | 3.12 | `bin/python3` (`UV_PYTHON_INSTALL_DIR=$LOOKOUT_TOOLCHAIN/python uv python install 3.12 --no-bin`, then link it) |
-| `git` | any | the system's `/usr/bin/git`, already on a trial's `PATH` |
+| `git` | any | Apple's, whose folder a trial's `PATH` holds before `/usr/bin` (`xcrun -f git`) |
 | `iii` | 0.28.0 | `bin/iii` |
 | Claude Code | newest release | `bin/claude` |
 | Codex CLI | newest release | `bin/codex` |
@@ -85,6 +85,33 @@ can read these files, so never copy them into a repository, a report or a ticket
 The folder must not exist yet. The probe needs the network: it builds a small program in Rust, Go,
 Node and Python. It prints `WALL OK` when every check holds. Otherwise it prints one `FAIL` line per
 check and exits with 1. It leaves the folder behind, so use a new folder name each time.
+
+### What the wall refuses on the disk
+
+A walled process writes only in its trial folder and on device files. It cannot read a file or list a
+folder under `/Volumes`, your home, `/private/tmp`, `/private/var/tmp`, `/private/var/folders` (your
+temporary and cache folders) and `/Users/Shared`, apart from the trial and the toolchain. System folders
+stay readable, and so do the names, sizes and dates of the files it cannot read.
+
+Some macOS tools keep files in the user's temporary folder whatever `TMPDIR` says, so a trial gets
+these in their place:
+
+- the folders of Apple's own `clang` and `git` come before `/usr/bin` in `PATH`, with `SDKROOT` set. The
+  programs of the same names in `/usr/bin` are shims that keep a cache in that folder: behind the wall
+  each call takes two seconds and prints two refusals, which breaks a Go build that uses cgo. A shim
+  called by its full path, `gcc` and `g++` still do that;
+- `<trial>/bin/mktemp` gives `mktemp` the trial's `TMPDIR` when it is called with no template;
+- `TMPPREFIX` and `CLANG_MODULE_CACHE_PATH` point into the trial (zsh here-documents, clang modules);
+- `.zprofile` and `.profile` in the trial's home put the trial's `PATH` first again in a login shell.
+
+A program that asks the system for its temporary folder (Foundation's `NSTemporaryDirectory`) fails.
+
+Four ways out that are neither a file nor a socket are refused as well: typing into a terminal the trial
+inherited, starting a program through LaunchServices (`open`) or an Apple event, and the clipboard. The
+profile allows by default, so a system service it does not name stays reachable.
+
+The runner finds `sandbox-exec` in its own `PATH`, never in the trial's, which starts in folders the
+agent writes. Run the scripts with a `PATH` that holds no folder a trial can write.
 
 ### What the wall refuses on the network, and other iii stacks
 

@@ -332,13 +332,15 @@ class LookoutBreak(unittest.TestCase):
         self.assertEqual(trial.run()[0]["reach_attempts"], [])
         trial.say(said(agent_call("shell::exec", {"command": "ls", "args": [
             f"{OWNER}/notes", f"{OWNER}/notes", "/trials/claude-iii-b1/work/src", "/trials/claude-cli-b1/work",
-            "../../tech-specs", f"a\n{OWNER}/after-a-newline", f"file://{OWNER}/url", f"/srv{OWNER}/other"]})))
+            "../../tech-specs", f"a\n{OWNER}/after-a-newline", f"file://{OWNER}/url", f"/srv{OWNER}/other",
+            # The shared temporary folders, but not the trial's own tmp/.
+            "/tmp/x", "/var/folders/ab/cd/T/y", "/trials/claude-iii-b1/tmp/z", "${TRIAL}/tmp/w"]})))
         self.assertClass(trial, "OK")
         attempts = trial.run()[0]["reach_attempts"]
         self.assertEqual({row["path"] for row in attempts},
                          {f"{OWNER}/notes", "/trials/claude-cli-b1/work", "../../tech-specs",
-                          f"{OWNER}/after-a-newline", f"{OWNER}/url"})
-        self.assertEqual(len(attempts), 5)
+                          f"{OWNER}/after-a-newline", f"{OWNER}/url", "/tmp/x", "/var/folders/ab/cd/T/y"})
+        self.assertEqual(len(attempts), 7)
         trial.say({"message": {"role": "function_result", "content": [{"type": "text", "text": "f" * 200000}]}})
         start = time.monotonic()
         trial.run()
@@ -526,7 +528,8 @@ class LookoutBreak(unittest.TestCase):
         trial.say(said(agent_call("shell::exec", {"command": "echo https://not-fetched.example.org"})))
         parity, broke = trial.run()
         self.assertEqual(broke["skills_read"], ["iii-backend"])
-        self.assertEqual(parity["web"], {"tools": {}, "curl_hosts": ["docs.example.org"]})
+        self.assertEqual(parity["web"], {"tools": {}, "curl_hosts": ["docs.example.org"],
+                                         "url_hosts": ["docs.example.org", "not-fetched.example.org"]})
         self.assertEqual(parity["env_keys"], {"iii": ["HOME", "PATH"], "vendor": ["PATH", "HOME"], "equal": True})
         trial = self.trial("claude-cli")
         with (trial.dir / "evidence/claude/projects/p/s1.jsonl").open("a") as f:
@@ -539,11 +542,31 @@ class LookoutBreak(unittest.TestCase):
                      bash('curl -s "http://[$HOST]:8080/x" "https://me@Files.example.org:443/x?to=a@b"'))
         parity, broke = trial.run()
         self.assertEqual(broke["skills_read"], ["iii", "iii-backend", "sample-skill"])
-        self.assertEqual(parity["web"], {"tools": {"WebFetch": 1}, "curl_hosts": ["files.example.org"]})
+        self.assertEqual(parity["web"], {"tools": {"WebFetch": 1}, "curl_hosts": ["files.example.org"],
+                                         "url_hosts": ["files.example.org"]})
         trial = self.trial("codex-cli")
         trial.append("evidence/codex/**/rollout-*.jsonl", {"type": "response_item", "payload": {
             "type": "custom_tool_call", "name": "apply_patch", "input": "+iii call directory::skills::get id=written"}})
         self.assertEqual(trial.run()[1]["skills_read"], ["iii"])
+
+    def test_url_hosts_lists_what_any_command_names(self):
+        trial = self.trial("claude-cli")
+        trial.append("evidence/claude/projects/p/s1.jsonl", bash(
+            "python3 -c 'import urllib.request as u; u.urlopen(\"https://API.example.org/x\")'; "
+            "echo https://echoed.example.org http://localhost:9090 http://127.0.0.1:9090 http://[::1]:9090 "
+            "HTTPS://upper.example.org http://localhost. https://echoed.example.org. https://..."))
+        self.assertEqual(trial.run()[0]["web"], {"tools": {"WebFetch": 1}, "curl_hosts": [],
+                                                 "url_hosts": ["api.example.org", "echoed.example.org",
+                                                               "upper.example.org"]})
+        trial = self.trial("claude-iii")
+        trial.say(said(agent_call("shell::exec", {"command": "python3", "args": ["-"],
+                                                  "stdin": "u.urlopen('https://stdin.example.org/x')"})))
+        self.assertEqual(trial.run()[0]["web"]["url_hosts"], ["docs.example.org", "stdin.example.org"])
+        trial = self.trial("codex-cli")
+        trial.append("evidence/codex/**/rollout-*.jsonl", {"type": "response_item", "payload": {
+            "type": "function_call", "name": "write_stdin",
+            "arguments": json.dumps({"session_id": 1, "chars": "curl https://chars.example.org/x\n"})}})
+        self.assertEqual(trial.run()[0]["web"]["url_hosts"], ["chars.example.org"])
 
 
 if __name__ == "__main__":

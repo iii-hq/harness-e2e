@@ -131,6 +131,18 @@ class LookoutGradeStart(unittest.TestCase):
         (folder / "trial.json").write_text(json.dumps({"work": WORK}))
         return str(folder)
 
+    def test_the_stack_log_is_read_without_following_a_link(self):
+        secret, log = Path(self.tmp, "secret"), Path(self.tmp, "compose.log")
+        secret.write_text("answer key")
+        log.write_text("bad file")
+        self.assertEqual(GRADE._log(str(log)), "bad file")
+        log.unlink()
+        log.symlink_to(secret)  # the delivery's workers can write the folder the log is in
+        self.assertNotIn("answer key", GRADE._log(str(log)))
+        log.unlink()
+        os.mkfifo(log)
+        self.assertEqual(GRADE._log(str(log)), "(the log is not a file)")  # with no wait for a writer
+
     def grade(self, snapshot, **options):
         """grade.json, and what the wall was asked to start (None when nothing was)."""
         out = tempfile.mkdtemp(dir=self.tmp) + "/out"

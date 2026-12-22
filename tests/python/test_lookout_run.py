@@ -381,13 +381,14 @@ class LookoutRun(unittest.TestCase):
 
         def look():
             trial = Path(self.iii.folder())
-            found.update({name: [str(p.relative_to(trial)) for p in (trial / name).rglob("*") if p.is_file()]
+            found.update({name: sorted(str(p.relative_to(trial)) for p in (trial / name).rglob("*") if p.is_file())
                           for name in ("cache", "tmp", "home")})
 
         self.iii.on["harness::send"] = look
         self.run_trial("claude-iii")
-        # The one file of the home is the name every arm commits under.
-        self.assertEqual(found, {"cache": [], "tmp": [], "home": ["home/.gitconfig"]})
+        # The home holds the name every arm commits under, and the PATH of a login shell.
+        self.assertEqual(found, {"cache": [], "tmp": [],
+                                 "home": ["home/.gitconfig", "home/.profile", "home/.zprofile"]})
 
     def test_trial_folder_must_not_exist(self):
         self.run_trial("claude-iii")

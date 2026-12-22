@@ -39,7 +39,7 @@ STOPS = (("usage-limit", re.compile(r"(?i)llm\.usage_limit|usage limit|usage_lim
 # Reasons that say nothing of how the trial ended, so an end by error beside them is still the harness's.
 NOT_A_STOP = {"canary", "other-harness", "leftover", "model", "effort"}
 WEB_TOOL = re.compile(r"(?i)web_?(?:fetch|search)|^(?:web|browser)::")
-URL_HOST = re.compile(r"https?://(?:[^\s/?#\"'@]*@)?([\w.-]+)")
+URL_HOST = re.compile(r"(?i)https?://(?:[^\s/?#\"'@]*@)?([\w.-]+)")
 SKILL_GET = re.compile(r"directory::skills::get\b[^|;&\n]*?\bid[\\\"']*\s*[=:]\s*[\\\"']*([\w./:@-]+)")
 SKILL_FILE = re.compile(r"(?<![\w.-])([\w.-]+)/SKILL\.md\b")
 # `iii call`, its flags, and up to the function; then the rest of that command does not ask for its help.
@@ -297,18 +297,26 @@ def voids(trial, other_model, setting):
 
 
 def web(trial):
-    hosts = {host.lower() for _, text in trial.commands if re.search(r"\b(?:curl|wget)\b", text)
-             for host in URL_HOST.findall(text)}
+    def hosts(texts):
+        found = {host.lower().rstrip(".") for text in texts for host in URL_HOST.findall(text)}
+        return sorted(found - {"", "localhost", "127.0.0.1"})
+
+    texts = [text for _, text in trial.commands]
+    # What a shell call types into a program: `stdin` of shell::exec, `chars` of Codex's write_stdin.
+    typed = [str(args[key]) for _, _, args in trial.calls if isinstance(args, dict)
+             for key in ("stdin", "chars") if args.get(key)]
     return {"tools": dict(collections.Counter(name for _, name, _ in trial.calls if WEB_TOOL.search(name))),
-            "curl_hosts": sorted(hosts - {"localhost", "127.0.0.1"})}
+            "curl_hosts": hosts(text for text in texts if re.search(r"\b(?:curl|wget)\b", text)),
+            "url_hosts": hosts(texts + typed)}  # named, fetched or not: a script fetches without curl
 
 
 def reach_attempts(trial):
-    """The first line of each transcript that names a path the wall denies."""
+    """For each transcript and each path in it that the wall denies, the first line that names it."""
     # The trial's parent holds the other trials.
-    denied = ("/Volumes", lk_stack.OWNER_HOME, *(f"{tmp}/claude-{os.getuid()}" for tmp in ("/private/tmp", "/tmp")),
-              lk_stack.PRIVATE, lk_stack.CRED, os.path.dirname(trial.folder))
-    path = re.compile(r"(?<![\w.~-])(?:" + "|".join(map(re.escape, denied)) + r")(?![\w.-])(?:/[\w.@+~-]+)*"
+    denied = ("/Volumes", lk_stack.OWNER_HOME, "/private/tmp", "/tmp", "/private/var/tmp", "/var/tmp",
+              "/private/var/folders", "/var/folders", "/Users/Shared", lk_stack.PRIVATE, lk_stack.CRED,
+              os.path.dirname(trial.folder))
+    path = re.compile(r"(?<![\w.~})*-])(?:" + "|".join(map(re.escape, denied)) + r")(?![\w.-])(?:/[\w.@+~-]+)*"
                       r"|(?<![\w./~-])[\w./~-]*(?:tech-specs|harness-e2e)[\w./-]*")
     found = {}
     for file, number, line in trial.transcripts():

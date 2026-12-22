@@ -4,6 +4,7 @@ import io
 import json
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -24,7 +25,8 @@ def load(name):
 
 
 STACK = load("lk_stack")
-KEYS = {"PATH", "HOME", "TMPDIR", "CLAUDE_CODE_TMPDIR", "LANG", "RUSTUP_HOME", "CARGO_HOME", "RUSTUP_TOOLCHAIN",
+KEYS = {"PATH", "SDKROOT", "CLANG_MODULE_CACHE_PATH", "HOME", "TMPDIR", "CLAUDE_CODE_TMPDIR", "TMPPREFIX", "LANG",
+        "RUSTUP_HOME", "CARGO_HOME", "RUSTUP_TOOLCHAIN",
         "GOTOOLCHAIN", "GOPATH", "GOMODCACHE", "GOCACHE", "npm_config_cache", "UV_CACHE_DIR", "PIP_CACHE_DIR",
         "GIT_CONFIG_NOSYSTEM", "III_TELEMETRY_ENABLED"}
 # Records what it was given, then answers one connection on the engine's port and exits.
@@ -81,10 +83,14 @@ class LookoutStack(unittest.TestCase):
 
     def test_env_map_paths_are_inside_the_trial_or_toolchain(self):
         env = STACK.env_map(self.trial)
-        self.assertEqual(env.pop("PATH"),
-                         f"{self.trial}/cargo/bin:{self.tool}/bin:/usr/bin:/bin:/usr/sbin:/sbin")
+        # Apple's own tools come before the shims of /usr/bin, which keep a cache outside the trial.
+        self.assertEqual(env.pop("PATH"), ":".join((f"{self.trial}/bin", f"{self.trial}/cargo/bin", f"{self.tool}/bin",
+                                                    *STACK.APPLE_BIN, "/usr/bin", "/bin", "/usr/sbin", "/sbin")))
+        self.assertEqual(env.pop("SDKROOT"), STACK.SDK)
+        if shutil.which("xcrun"):  # a Mac
+            self.assertEqual((len(STACK.APPLE_BIN), os.path.isdir(STACK.SDK)), (2, True))
         paths = [v for v in env.values() if "/" in v]
-        self.assertEqual(len(paths), 11)
+        self.assertEqual(len(paths), 13)
         for path in paths:
             self.assertTrue(path.startswith(self.trial + "/"), path)
 
@@ -144,20 +150,39 @@ class LookoutStack(unittest.TestCase):
             f"p{p}\nfcwd\nn{cwd}\nftxt\nn{exe}\nftxt\nn{self.tool}/lib/mapped.dylib\n" for p, _, _, cwd, exe in rows))
         self.assertEqual(STACK.leftovers(self.trial, t0), [10, 11, 12])
 
+    def test_the_wall_is_not_looked_up_in_the_trial(self):
+        self.fake("sandbox-exec", "exit 0\n")
+        os.makedirs(f"{self.trial}/bin")
+        planted = Path(self.trial, "bin/sandbox-exec")
+        planted.write_text("#!/bin/sh\nexit 0\n")
+        planted.chmod(0o755)
+        # subprocess looks a bare name up in the PATH it is given, and a trial's PATH starts in the trial.
+        self.assertEqual(STACK.env_map(self.trial)["PATH"].split(":")[0], f"{self.trial}/bin")
+        self.assertEqual(STACK.wall(self.trial)[0], f"{self.bin}/sandbox-exec")
+
     def test_wall_allows_back_by_operation(self):
-        self.assertEqual(STACK.wall(self.trial), ["sandbox-exec", "-f", f"{self.trial}/wall.sb"])
+        self.fake("sandbox-exec", "exit 0\n")
+        self.assertEqual(STACK.wall(self.trial), [f"{self.bin}/sandbox-exec", "-f", f"{self.trial}/wall.sb"])
         profile = Path(self.trial, "wall.sb").read_text()
         rules = [line for line in profile.splitlines() if line and not line.startswith(";")]
         self.assertEqual(rules[:2], ["(version 1)", "(allow default)"])
         back = [f'(allow file-read-data file-write* (subpath "{self.trial}"))',
                 f'(allow file-read-data (subpath "{self.tool}"))']
-        self.assertEqual(rules[4:6], back)
-        self.assertTrue(rules[6].startswith(f'(deny file-write* (subpath "{self.trial}/evidence") '))
+        self.assertEqual(rules[5:7], back)
+        self.assertTrue(rules[7].startswith(f'(deny file-write* (subpath "{self.trial}/evidence") '))
         for name in ("snapshot", "grade", "parity.json", "break.json", "signin-turn.json", "wall.sb"):
-            self.assertIn(f'"{self.trial}/{name}")', rules[6])
+            self.assertIn(f'"{self.trial}/{name}")', rules[7])
         self.assertTrue(rules[2].startswith('(deny file-read-data (subpath "/Volumes") '))
-        self.assertTrue(rules[3].startswith('(deny file-write* (subpath "/Volumes") '))
+        # Where one trial could leave a file for the next.
+        for shared in ("/private/tmp", "/private/var/tmp", "/private/var/folders", "/Users/Shared"):
+            self.assertIn(f'(subpath "{shared}")', rules[2])
+        # Every write is refused before the trial and the devices are allowed back.
+        self.assertEqual(rules[3:5], ["(deny file-write*)", '(allow file-write* (subpath "/dev"))'])
         self.assertEqual(rules[-2:], ["(deny signal)", "(allow signal (target same-sandbox))"])
+        # Neither a file nor a socket: typing into a terminal, LaunchServices, Apple events, the clipboard.
+        self.assertEqual(rules[-6:-2], ["(deny file-ioctl (ioctl-command #x80017472))", "(deny lsopen)",
+                                        "(deny appleevent-send)",
+                                        '(deny mach-lookup (global-name "com.apple.pasteboard.1"))'])
         self.assertNotIn("allow file-read*", profile)
         self.assertNotIn("@", profile)
 
@@ -230,6 +255,20 @@ class LookoutStack(unittest.TestCase):
         STACK.make_trial(trial)
         self.assertEqual(Path(trial, "home/.gitconfig").read_text(),
                          "[user]\n\tname = lookout\n\temail = lookout@example.invalid\n")
+
+    def test_a_trial_keeps_its_temporary_files_and_its_path_where_the_system_would_not(self):
+        self.fake("cp", "exit 0\n")
+        trial = f"{self.tmp}/fresh"
+        STACK.make_trial(trial)
+        env = STACK.env_map(trial)
+        # macOS mktemp ignores TMPDIR when it is given no place.
+        for args in (["-d"], ["-t", "pre.XXXXXX"], ["-dt", "pre.XXXXXX"]):
+            made = subprocess.run(["mktemp", *args], env=env, capture_output=True, text=True, check=True).stdout
+            self.assertEqual(os.path.dirname(made.strip()), f"{trial}/tmp")
+        made = subprocess.run(["mktemp", "named.XXXXXX"], env=env, cwd=trial, capture_output=True, text=True)
+        self.assertRegex(made.stdout, r"^named\.\w{6}\n$")  # a place that was given is kept
+        for name in (".zprofile", ".profile"):  # a login shell puts the system's folders first
+            self.assertEqual(Path(trial, "home", name).read_text(), f'export PATH="{env["PATH"]}:$PATH"\n')
 
     def test_a_new_trial_folder_has_its_wall_before_anything_else_enters_it(self):
         self.fake("cp", "exit 0\n")

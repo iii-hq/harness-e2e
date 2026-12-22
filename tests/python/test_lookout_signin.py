@@ -40,8 +40,10 @@ class LookoutSignin(unittest.TestCase):
         self.cred, self.tool, self.trial = (Path(self.tmp, n) for n in ("store", "toolchain", "trial"))
         for folder in (self.cred / "codex-home", self.tool / "bin", self.trial / "work"):
             os.makedirs(folder)
-        for key, value in (("CRED", str(self.cred)), ("T", str(self.tool)), ("listeners", lambda: [])):
-            patch = mock.patch.object(SIGNIN.lk_stack, key, value)
+        # The wall's own command is found in the runner's PATH, not in the trial's.
+        for patch in (mock.patch.dict(os.environ, PATH=f"{self.tool}/bin:/usr/bin:/bin"),
+                      *(mock.patch.object(SIGNIN.lk_stack, key, value) for key, value in (
+                          ("CRED", str(self.cred)), ("T", str(self.tool)), ("listeners", lambda: [])))):
             patch.start()
             self.addCleanup(patch.stop)
         self.out = io.StringIO()

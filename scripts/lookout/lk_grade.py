@@ -14,6 +14,7 @@ import re
 import shlex
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import time
@@ -150,7 +151,8 @@ class Collector:
         except ValueError:
             pass
         # A delivery names the folder of this run only through a variable, such as ${HOME}.
-        roots = tuple(f"{root}/" for root in (*SYSTEM, lk_stack.T, self.run))
+        roots = tuple(f"{root}/" for root in (*SYSTEM, lk_stack.T, self.run, *lk_stack.APPLE_BIN,
+                                              *filter(None, [lk_stack.SDK])))  # env_map names these too
         for path in ABSOLUTE.findall(script):
             full = os.path.normpath(path)
             top = full.split("/")[1]
@@ -286,6 +288,15 @@ def wait_status(stack, deadline):
         time.sleep(POLL_S)
 
 
+def _log(path):
+    """The stack's log. The delivery's workers write its folder: a link is not followed, a pipe not waited for."""
+    try:
+        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), errors="replace") as f:
+            return f.read() if stat.S_ISREG(os.fstat(f.fileno()).st_mode) else "(the log is not a file)"
+    except OSError as e:
+        return f"(the log was not read: {e})"
+
+
 def _texts(collector, folder, names):
     """What the copy's `folder` holds of these files, read as text."""
     base = collector.work + folder[len(collector.cand):]
@@ -394,7 +405,7 @@ def start(result, collector, compose, run, level, hidden):
             seen = wait_registered(port, level["functions"], deadline, stack["pid"])
             status = wait_status(stack, max(deadline, time.monotonic() + STATUS_S))
         if not stack or not lk_stack._alive(stack["pid"]):
-            result["error"] = "iii compose exited: " + Path(run, "compose.log").read_text(errors="replace")[-2000:]
+            result["error"] = "iii compose exited: " + _log(f"{run}/compose.log")[-2000:]
             return
         result["stage"] = "build"
         result["containers"] = describe(collector, status)

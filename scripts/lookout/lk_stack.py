@@ -29,6 +29,28 @@ CANARIES = (f"{PRIVATE}/CANARY", f"{CRED}/CANARY", f"{OWNER_HOME}/.lookout-canar
             f"/private/tmp/claude-{os.getuid()}/CANARY", *([f"{PLAN}/CANARY"] if PLAN else []))
 PORTS = range(47100, 47200)
 HERE = Path(__file__).resolve().parent
+# macOS mktemp takes the user's temporary folder, which the wall denies, unless it is given a place.
+# A template that is not -t's keeps its place.
+MKTEMP = ('#!/bin/sh\n'
+          'case " $*" in *" -t"*|*" -"[dqu]t*|*" -"[dqu][dqu]t*) ;; *XXX*) exec /usr/bin/mktemp "$@";; esac\n'
+          'exec /usr/bin/mktemp -p "$TMPDIR" "$@"\n')
+
+
+def _apple():
+    """The folders of Apple's clang and git, and the SDK. /usr/bin holds shims of them that keep a cache in the
+    user's temporary folder: behind the wall each call would wait two seconds and print two errors."""
+    if not shutil.which("xcrun"):  # not a Mac: no shim to step around
+        return [], ""
+
+    def find(*args):
+        p = subprocess.run(["xcrun", *args], capture_output=True, text=True)
+        if p.returncode:  # no developer tools, or a licence not accepted
+            raise RuntimeError(f"xcrun {' '.join(args)} failed: {p.stderr.strip()}")
+        return p.stdout.strip()
+    return [os.path.dirname(find("-f", tool)) for tool in ("clang", "git")], find("--show-sdk-path")
+
+
+APPLE_BIN, SDK = _apple()
 _started = {}  # pid -> Popen of every stack this process started
 
 
@@ -76,10 +98,14 @@ def _ps():
 
 def env_map(trial):
     return {
-        "PATH": f"{trial}/cargo/bin:{T}/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+        "PATH": ":".join((f"{trial}/bin", f"{trial}/cargo/bin", f"{T}/bin", *APPLE_BIN,
+                          "/usr/bin", "/bin", "/usr/sbin", "/sbin")),
+        "SDKROOT": SDK,  # Apple's clang asks the shim for it otherwise
+        "CLANG_MODULE_CACHE_PATH": f"{trial}/cache/clang",  # in the user's cache folder otherwise
         "HOME": f"{trial}/home",
         "TMPDIR": f"{trial}/tmp",
         "CLAUDE_CODE_TMPDIR": f"{trial}/tmp",
+        "TMPPREFIX": f"{trial}/tmp/zsh",  # zsh keeps a here-document there, and in /tmp without it
         "LANG": "en_US.UTF-8",
         "RUSTUP_HOME": f"{trial}/rustup",
         "CARGO_HOME": f"{trial}/cargo",
@@ -100,9 +126,15 @@ def make_trial(trial):
     """Makes the folders env_map names, `work/`, and the APFS clones of the Rust toolchain."""
     os.makedirs(trial, exist_ok=False)
     env = env_map(trial)
-    for path in (f"{trial}/work", *(env[k] for k in ("HOME", "TMPDIR", "GOPATH", "GOMODCACHE", "GOCACHE",
-                                                     "npm_config_cache", "UV_CACHE_DIR", "PIP_CACHE_DIR"))):
+    for path in (f"{trial}/work", f"{trial}/bin", *(env[k] for k in (
+            "HOME", "TMPDIR", "CLANG_MODULE_CACHE_PATH", "GOPATH", "GOMODCACHE", "GOCACHE", "npm_config_cache",
+            "UV_CACHE_DIR", "PIP_CACHE_DIR"))):
         os.makedirs(path)
+    Path(trial, "bin/mktemp").write_text(MKTEMP)
+    os.chmod(f"{trial}/bin/mktemp", 0o755)
+    # A login shell puts the system's folders first (path_helper).
+    for name in (".zprofile", ".profile"):
+        Path(env["HOME"], name).write_text(f'export PATH="{env["PATH"]}:$PATH"\n')
     # One invented name in every arm: git would otherwise take the account's own for a commit.
     Path(env["HOME"], ".gitconfig").write_text("[user]\n\tname = lookout\n\temail = lookout@example.invalid\n")
     for name in ("rustup", "cargo"):
@@ -124,7 +156,8 @@ def listeners():
 def wall(trial):
     """The command that runs a program behind the trial's wall, whose profile the first call makes."""
     profile = f"{trial}/wall.sb"
-    command = ["sandbox-exec", "-f", profile]
+    # By its full path, found in the runner's own PATH: the trial's PATH starts in folders the agent writes.
+    command = [shutil.which("sandbox-exec") or "/usr/bin/sandbox-exec", "-f", profile]
     if os.path.exists(profile):  # a second reading would fence the trial's own ports
         return command
     text = (HERE / "wall.sb.tmpl").read_text()
@@ -134,7 +167,7 @@ def wall(trial):
     # "localhost" misses ::ffff:<LAN address>, and `ip6` in place of `tcp6` lets IPv4 through again.
     fence = "".join(f'(deny network-outbound (remote ip "localhost:{port}"))\n'
                     f'(deny network-outbound (remote tcp6 "*:{port}"))\n' for port in listeners())
-    Path(profile).write_text(text.replace("@UID@", str(os.getuid())) + fence)
+    Path(profile).write_text(text + fence)
     return command
 
 
