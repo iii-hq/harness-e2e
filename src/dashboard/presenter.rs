@@ -284,11 +284,12 @@ fn request_parameters(metadata: &RunMetadata, report: Option<&E2eReport>) -> Val
         technical_retries: request.technical_retries,
         model: request.model.clone(),
         provider: request.provider.clone(),
-        agent: report.and_then(|report| report
-            .subject
-            .agent
-            .as_ref()
-            .map(|agent| agent.id.clone())),
+        // The `default` the runner fills in was not requested: a rerun that
+        // named it would move a Docker or GitHub run to the isolated Directory.
+        agent: report
+            .and_then(|report| report.subject.agent.as_ref())
+            .map(|agent| agent.id.clone())
+            .filter(|id| id != crate::suite::DEFAULT_AGENT_PROFILE),
         r#where: Default::default(),
         stack: None,
     })

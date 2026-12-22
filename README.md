@@ -134,7 +134,11 @@ the session, however clumsily the rest was done.
 
 A scenario overrides this only when a prerequisite decides before any gate,
 such as an application that never built. The gates are part of the behavior
-digest, so changing one redefines the scenario.
+digest, so changing one redefines the scenario. A scenario also states a
+grader revision (`Scenario::grader_revision`), raised by hand when its grading
+code starts to score the same delivery differently while its text stays the
+same. When not 0 it is folded into the digest, so that runs graded by
+different code are not pooled as one definition.
 
 Harness invariants hold on every native run that passed, whatever its gates.
 They belong to no scenario's digest; the run's `harness_violations` records
@@ -171,12 +175,13 @@ what broke.
   and the score stays. A read of that surface that fails is an
   infrastructure error (`prompt_surface_collection_failed`) the slot re-runs.
   - `frozen_prompt_drift`: the root's `harness::system-prompt::get` built-in
-    layer is not the `default_only` one opening with `You are an iii agent
-    worker.` (for an `--agent` subject, the profile's `system_prompt`
-    followed by the `<preloaded_functions>` and `<preloaded_skills>` blocks
-    it declares); a child is held to the default only when its
-    `harness::spawn` named no `agent` and no `options.system_prompt` and its
-    parent ran no profile (a profiled parent's plain spawn continues it).
+    layer is not its profile's `system_prompt` followed by the
+    `<preloaded_functions>` and `<preloaded_skills>` blocks it declares
+    (`default` when the run names no profile). A child is held to its
+    parent's identity only when its `harness::spawn` named no `agent` and no
+    `options.system_prompt`: to the run's profile when its parent ran it, and
+    to the `default_only` layer opening with `You are an iii agent worker.`
+    when its parent ran no profile.
   - `runtime_context_malformed`: the frozen `runtime_context` aid does not
     open with `Your session id is <id>.`, names a working directory other
     than the one sent (else `harness::filesystem::info.default_root`, with
@@ -218,11 +223,14 @@ what broke.
 - A generation ran off its route (`model_misrouted`): a root generation not on
   the subject's provider and model, or a child not on the model its spawn
   named, else its parent's, with the provider its spawn named, else its
-  parent's. Sessions on an agent profile's route are not judged.
+  parent's. Sessions on an agent profile's route are not judged; a root on
+  `default` names no route, so it and the children that continue it are.
 - A session that runs with the subject's thinking switch off (`--thinking
   off`) still reasoned (`reasoning_while_disabled`): reasoning tokens or a
   non-empty thinking block. Children inherit the switch unless their spawn
-  names a thinking level; sessions on an agent profile are not judged.
+  names a thinking level; sessions on an agent profile are not judged,
+  except a root on `default`, which sets no effort, and the children that
+  continue it.
 
   Each of these leaves the run incomplete and keeps its score, like a lost
   function result.
@@ -311,7 +319,15 @@ for it), so while one of these attempts runs, every step on the stack makes one
 extra round trip to the runner. `persistent_state`'s observer also appends one
 line to the prompt, which its behavior digest covers, and its gate requires
 each step's messages to begin with the messages of the step before: the
-Harness never rewrites what it already sent.
+Harness never rewrites what it already sent. `mechanism_evidence.reached` says
+whether the run reached the mechanism at all. For `context_pressure` it is true
+when the run compacted, else it compares the last billed prompt with the usable
+window (at or past it is reached), and it is absent when that cannot be read:
+the window is unknown, no step recorded its usage, or the context overflowed
+without a compaction after a last billed prompt under the window. For
+`timer_wake` it is a `harness::on-timer` observe call. It is absent for any
+other scenario. No gate reads it, and `compare` warns when the base arm rarely
+did.
 
 Each criterion has a `description`, the question the subject is scored on, and
 a `label`, a 3–8 word statement the test card shows ("Stored record matches
@@ -2274,17 +2290,22 @@ about US$45.
 
 A/A, to check the calibration: dispatch the same stack of
 `stacks/harness-ab/` twice as both arms, the same suite and model, and compare
-them as below. "Cannot tell" or "no difference" is the expected result. By
-design a version against itself reads better, worse or a qualifier at most
-about 2α = 5% of the time: quality moves either way at α/2, the cost either
-way at α/2, and a test falls beyond the margin on its own at α over all the
-tests together. Drawing both arms with replacement from one arm of the pair
-below, the four arms in turn (SplitMix64 seed 5 for the draws, each
-comparison seeded with its index), 3,000 comparisons each at the default
-rule, it did in 3.6%, 3.7% and 3.5% of them at 5, 9 and 11 runs per test
-(better or worse alone, 2.8%, 2.9% and 3.1%); with every compared test in
-Holm's count, as before tests whose runs all score the same left it, 3.5%,
-3.7% and 3.5%.
+them as below. "Cannot tell" or "no difference" is the expected result;
+better, worse or a qualifier is a false signal. Each part of it is bounded by
+design, without a claim that the parts sum to 5%: quality moves either way at
+α/2, the cost either way at α/2, a test falls beyond the margin on its own at
+α over all the tests together, and B completes fewer at α/2. What is enforced
+is measured: the calibration test holds the rate at which a version against
+itself gives a false signal under 5% on the golden arms. The calibration draws
+counted runs only, so the lost-runs guard never fires in it, and a verdict held
+for lost runs is outside the calibration. Drawing both arms with replacement
+from one arm of the pair below, the four arms in turn (SplitMix64 seed 5 for
+the draws, each comparison seeded with its index), 3,000 comparisons each at
+the default rule, a version against itself gave one in 3.6%, 3.7% and 3.4%
+of them at 5, 9 and 11 runs per test (better or worse alone, 2.8%, 3.0% and
+2.9%; held by the completion guard, 0.0% at each size); with every compared
+test in Holm's count, as before tests whose runs all score the same left it,
+3.5%, 3.7% and 3.5% (measured before the completion guard).
 
 On real executions (18/12/2026, `docs/evolution/results/aa-campaign.json`), the
 same 19 tests ran 3 times each in 146 executions of `deepseek-flash` on Harness
@@ -2329,15 +2350,36 @@ has no `scenarios` list, and a scenario without a `scenario_id`, are skipped
 with a warning that names the file. `--margin` (5 points, a finite number
 above 0), `--equivalence` (0.05, between 0 and 1), `--permutations` (10,000,
 at least 1) and `--seed` (0) change the rule; `--json` prints the comparison
-whole. The Console's comparison of two executions shows the same verdict,
+whole.
+
+`--fail-on` makes CI fail on chosen verdicts: it takes verdict words,
+comma-separated or repeated, `better`, `no_difference`, `worse`,
+`cannot_tell`, and `unavailable` for no calibrated verdict (no test both arms
+ran, or a single run per test on a side). It matches the
+verdict, never its qualifier. Without it compare exits 0 whatever the verdict,
+which `scripts/harness_ab.py` and `scripts/memory_gain.py` rely on.
+
+| Exit | When |
+|---|---|
+| 0 | the comparison printed, its verdict not listed in `--fail-on` (always, without it) |
+| 1 | an error: an arm with no run or that cannot be read, a rule value out of range |
+| 2 | a usage error, an unknown `--fail-on` word among them |
+| 3 | the comparison printed, its verdict listed in `--fail-on` |
+
+A held verdict reads `cannot_tell`, so a gate that must catch a regression
+whose arm also lost runs lists `worse,cannot_tell`.
+
+The Console's comparison of two executions shows the same verdict,
 read by the worker (`e2e::dashboard::execution-verdict`) once both have
 finished, and the Trends overview shows it, with its warnings, for each
 combination of the latest release against the previous one, or says there is
-none when a side ran one run per test. `python3 scripts/harness_ab.py A_DIR
-B_DIR` keeps its tables per metric and per scenario, whose intervals only
-describe the spread, and ends with this verdict; it exits 1 when the runner is
-missing or fails, and arms that share no test print empty tables and the
-runner's answer that there is no verdict.
+none when a side ran one run per test. A Trends projection written before run
+causes names none, so, as an old report is not, it is never held for lost
+runs. `python3 scripts/harness_ab.py A_DIR B_DIR` keeps its tables per metric
+and per scenario, whose intervals only describe the spread, and ends with
+this verdict; it exits 1 when the runner is missing or fails, and arms that
+share no test print empty tables and the runner's answer that there is no
+verdict.
 
 Only counted runs enter, those whose cause is the subject's (a run without a
 cause, or with a cause this version does not know, falls back to `technical`,
@@ -2354,9 +2396,10 @@ over tests of each test's mean, with a margin of 5 points. Cost is the
 efficiency that decides, set before looking: `cost.subject_usd`, the sum over
 tests of each test's mean, shown as a relative change and tested as the
 difference of the sums (a ratio of the sums let one run made 5% cheaper turn
-"cannot tell" into "worse" when the arms had uneven runs). Completion, time,
-the processed prompt, the context per turn and its peak are shown beside it
-and decide nothing. Each question is a permutation test that exchanges the A
+"cannot tell" into "worse" when the arms had uneven runs). Completion shown
+to fall holds back better and no difference (below); time, the processed
+prompt, the context per turn and its peak are supporting figures that decide
+nothing. Each question is a permutation test that exchanges the A
 and B labels within each test, one-sided: quality improved (B ahead) and fell
 (B behind) at α/2 = 0.0125, non-inferior (B shifted up by the margin, B ahead)
 and inferior beyond the margin (shifted, B behind) at α = 0.025; cost within
@@ -2377,7 +2420,7 @@ below.
 | better | quality improved, and cost within ±5%, below +5% or cheaper; or quality non-inferior and cost cheaper |
 | no difference | quality non-inferior, and cost within ±5% or below +5% |
 | worse | quality inferior beyond the margin, or cost more expensive unless quality improved |
-| cannot tell | anything else; and better or no difference while a test fell beyond the margin on its own |
+| cannot tell | anything else; and better or no difference while a test fell beyond the margin on its own; better, no difference or worse while more than 5% of an arm's runs of the tests both ran were lost to causes other than the subject; better or no difference while B completed fewer of its runs than A by a margin the runs show |
 
 "Below +5%" is a cost shown under A + 5% that is neither shown within −5% nor
 cheaper: lower than A, by an amount the runs cannot place. It ranks between
@@ -2386,18 +2429,38 @@ expensive, inconclusive, within ±5%, below +5% and cheaper, in that order and
 never back; with "within ±5%" alone in between, B 2% cheaper read no
 difference, 3% cheaper cannot tell and 3.5% cheaper better.
 
-"Cannot tell" adds "a test fell beyond the margin" when one test's own fall
-beyond the margin holds after Holm's adjustment (so steady tests added to
-both sides, whose runs all score the same, are not counted and cannot dilute
-a test that lost 22 points into "better"), "quality fell" when quality fell
-by an amount the runs cannot bound, and "trade-off" when quality improved and
-the cost rose. A test whose observed fall merely passes the margin is no
-warning: at nine runs a version against itself shows one in nearly every
-comparison. Raising a B score or lowering a B cost never
-makes a p-value, a state or the verdict worse, but for Holm's count: a raise
-that leaves every run of a test at one score takes that test out of the
-count, which can bring another test's adjusted p under α. Property tests
-check it with uneven runs per test and with a sweep of B's cost.
+"Cannot tell" adds "runs lost" when more than 5% of an arm's runs of the tests
+both arms ran were not counted, lost to the provider, the stack, the
+evaluator, the runner, the operator, or undetermined (runs the subject did not
+lose may not be lost at random; a verdict that already cannot tell is left as
+it is), "a test fell beyond the margin" when one test's own fall beyond the
+margin holds after Holm's adjustment (so steady tests added to both sides,
+whose runs all score the same, are not counted and cannot dilute a test that
+lost 22 points into "better"), "B completed fewer" when B completed a
+smaller share of its counted runs than A by a fall the runs show (a
+permutation test of each run's 0/1 completion at α/2: a hard gate a score
+cannot buy back), "quality fell" when quality fell by an amount
+the runs cannot bound, and "trade-off" when quality improved and the cost
+rose. Only a run whose report names a cause other than the subject is lost: a
+report older than causes names none, so it never holds a verdict this way. A
+test whose observed fall merely passes the margin is no warning: at nine runs
+a version against itself shows one in nearly every comparison. Raising a B
+score or lowering a B cost never makes a p-value, a state or the verdict
+worse, but for Holm's count: a raise that leaves every run of a test at one
+score takes that test out of the count, which can bring another test's
+adjusted p under α. Neither guard reads a score or a cost: the runs-lost hold
+turns every verdict into cannot tell, and the completion hold everything above
+worse, so both keep that order. Property tests check
+it with uneven runs per test and with a sweep of B's cost.
+
+When fewer than half of the base arm's (A's) counted runs of a compared
+scenario, its compared definitions read together, reached the scenario's
+mechanism (`mechanism_evidence.reached`: a compaction or a prompt at or past
+the usable window for `context_pressure`, a `harness::on-timer` observe call
+for `timer_wake`), the comparison warns that the mechanism does not bind.
+The verdict stands, but it does not measure that mechanism. Runs that do not
+report the fact are left out of the share. The Trends overview verdict does
+not read the fact, so it never shows this warning.
 
 When the runs cannot tell, it says how many runs per test each arm would
 need, the runs made kept, to settle what is undecided: quality at the margin
@@ -2479,7 +2542,10 @@ comparison lists the groups whose points moved, largest first, over the
 scored runs the test's Δ reads, grouping criteria by the runs they fall short
 in and the runs that did not evaluate them, so the points a criterion left
 unevaluated cost are a change of their own and the changes add up to the
-test's Δ. All of it warns; nothing is hidden or held back.
+test's Δ. A criterion that is never full in any counted run that evaluated
+it, in every configuration of both arms (each from 9 such runs), gets a
+warning: likely a broken test or grader, not a Harness regression. All of it
+warns; nothing is hidden or held back.
 
 ### Large work
 
@@ -2521,7 +2587,7 @@ A dispatch names what to test, where, and with whom:
 | `suite` | A suite id from `config/test-plan.json`, or one suite as JSON. |
 | `stack` | A stack in [`stacks/`](stacks/) by name (default `default`), or stack YAML. |
 | `model` | `provider/model` the subject runs. |
-| `profile` | Optional Directory agent profile the subject runs as. |
+| `profile` | Optional Directory agent profile the subject runs as. Without it, the stack's `agent_profile`, else the profile the tests fix, else `default`. |
 | `execution_id` | Optional Release Control execution. Without it the run only produces artifacts. |
 
 Top-level `stacks/*.yaml` presets and `config/agents/*.md` profiles are
@@ -2534,9 +2600,15 @@ A stack is an iii Compose project plus `iii` (a release, or `latest` for the
 newest `iii/v*` release candidate, as Release Control resolves it), an
 optional `template`
 (`<id>` or `<id>@<revision>` of `iii-hq/templates`) and an optional
-`agent_profile`, the profile an execution that names none runs as. Credentials never go in a
+`agent_profile`, the profile an execution that names none runs as (without it, `default`). Credentials never go in a
 stack: the executor stamps the namespace, the runner's data directory, the
 model's provider, what the suite needs and the private env file per group.
+What the suite needs is a worker only some tests use, added to their groups
+and to no other: Canvas where a visual Worker is built, and the Console
+(`ade`) where a test drives a page injected into it (`chess_engine_build`,
+`form_flow_build`, `state_machine_canvas_build`, `onboarding_tour`). The
+Harness is headless and brings neither. A stack or template that declares
+either one keeps its own, in every group.
 It also turns off the prompt guidance (`scrapling.inject_guidance`) of the
 `browser` the runner brings, the one `compose::add` writes with the runner's
 graph: browser 0.3 would otherwise append its scraping guidance to every
@@ -2611,7 +2683,8 @@ Preparation resolves the rest, once:
    each pinned worker once per repository, commit and folder, in its own
    container, with no token or credentials and nothing else running: the
    commits' code runs there. The cache entry holds only the builds of those
-   commits: `target/worker-builds`, which GitHub restores and saves with
+   commits, compiled two at a time in the release profile without link-time
+   optimization: `target/worker-builds`, which GitHub restores and saves with
    `actions/cache` around this step alone, or its own folder under
    `worker-builds/` in a Docker execution's data directory, mounted into
    this step alone. It copies the build into the contract
@@ -2743,9 +2816,21 @@ aggregating them. Only `prepare resolve` and `prepare fixtures` get a
 `GITHUB_TOKEN`, and only `prepare resolve` the `FIXTURE_TOKEN` that reads the
 private fixture's head: a group's subject has a shell, and `prepare build`
 runs the commits a stack pins. `prepare` sees the checkout read-only but for
-`target/`, and `prepare` without a step runs resolve, build, materialize and
+`target/`. A `group` sees of the checkout what its scripts and its case's
+runner read and, of `target/`, the contract, the stack's template and its own
+case's fixtures read-only and its own artifacts. Where one checkout runs
+every group, as the Console's Docker executions do, a group has no other
+group's evidence, earlier attempt or other test's fixture before it, and
+does not rewrite the runner the next group starts, short of the root its own
+Docker daemon gives it (below). One fixture is an exception: the Kanban
+cases share their checkout, writable for the bootstrap's install. Whatever
+else a group writes below `target/` stays in its container's memory, 64 MiB
+at most, and goes with it. `prepare`
+without a step runs resolve, build, materialize and
 assemble, each in a container of its own. Interrupted, the wrapper stops its container; a group whose image or
-container never started still writes its `failure.json`.
+container never started still writes its `failure.json`. A group whose
+artifacts directory is not one of its own below `target/` (outside it, or
+reached through `..` or a link) does not start and writes none.
 
 No phase mounts the host's Docker socket or joins the host's network. Each
 container has a network of its own on Docker's default bridge, where a group's
@@ -2758,7 +2843,8 @@ an anonymous volume, labelled like the container, at `/var/lib/docker`;
 stops its containers. Every container a scenario starts (Registry's runner,
 Kanban's, trending topics') is that daemon's, in the group's network, so the
 application the Registry fixture publishes on `127.0.0.1` is where its
-screenshots look, and it goes with the group's container and its volume
+screenshots look (as `localhost`, where its pages hydrate), and it goes with
+the group's container and its volume
 (`docker rm -fv` for one left behind). Each group starts with no image and
 pulls what its scenarios run.
 
@@ -2797,9 +2883,20 @@ missing fails resolution. A profile model overrides the plan model;
 `provider::model` also selects its provider. Results record the resolved
 subject model and the profile configuration hash. **Run again** resolves the
 same profile id in its test stack. Comparisons stay manual in Release Control.
-Omitting `profile` keeps the built-in agent, unless the stack names an
-`agent_profile`: the `onboarding` stack does, so there the run takes that
-profile and the profile-loading route above.
+Omitting `profile` runs the subject as iii-directory's `default`, the profile
+a new conversation starts with in the product (the `iii/base` kit's Default),
+unless the stack names an `agent_profile`: the `onboarding` stack does, so
+there the run takes that profile and the profile-loading route above. On a
+stack with no kits and no template agents or skills, a run that names no
+profile keeps the stack's own Directory: iii-directory installs `iii/base` by
+itself and serves its `default`. Wherever the Directory is isolated (a named
+profile, kits, or a template's agents or skills), `default` is the copy
+bundled in iii-directory, which also serves until the kit lands. The two are
+the same text at `iii/base` 0.1.1; the runner does not wait for the kit. The
+Harness's own prompt is the profile `iii`. Runners up to 0.59.0 ran that
+prompt when no profile was named, so do not pool their rounds with later
+ones: the dashboard shows both as no profile, and the runner version tells
+them apart.
 
 ### Deepwork
 
@@ -2920,15 +3017,15 @@ test by test.
 | Tier | Test | What it asks | A low score under a profile means |
 | --- | --- | --- | --- |
 | 1. Simple | `plain_answer` | The month's bill of six teams, from the plans, seats and prices in the message, as a number. | It called a function (60 of 100), or got the total wrong (0). |
-| | `minimal_path` | One exact JSON value saved with one state write, then one line with `MIN-DONE`. | It made calls or turns before the write other than fetching the function's contract, such as loading its own files or searching the directory, or replied in more than one line. |
-| 2. Research and plan | `git_regression_forensics` | The first bad commit of an offline Git history, found with the given probe and `git bisect`, in a report with evidence. | It left the procedure the prompt dictates, or a call failed: 10 points need no failed call. |
+| | `minimal_path` | One exact JSON value saved with one state write, then one line with `MIN-DONE`. | A directory search for the function and a contract fetch are function discovery and cost nothing. A low score means calls or turns other than function discovery (loading its own files, an agent or skill lookup), or a reply of more than one line. |
+| 2. Research and plan | `git_regression_forensics` | The first bad commit of an offline Git history, found with the given probe and `git bisect`, in a report with evidence. | It left the procedure the prompt dictates. |
 | | `registry_planning` | A plan for version comparison in the pinned Registry, with evidence, changing nothing. | The plan leaves out contract terms, source paths, ordered steps or tests with an expected result. The checks match phrases and paths; they do not judge whether the plan would work. |
-| 3. Medium | `shell_coder_sandbox` | A failing Python module repaired with the `coder` and `shell` calls the prompt names, in its order, until the tests pass. | It edited through other tools, or edited before it read the files and ran the failing tests. |
+| 3. Medium | `shell_coder_sandbox` | A failing Python module repaired with the `coder` and `shell` calls the prompt names, in its order, until the tests pass. | It edited through other tools, or edited before it read the files and ran the failing tests. The 5 points of `scope_and_lifecycle` also need the prompted evidence order; a read of the source counts as the final read when it follows the last edit. |
 | | `trend_blog` | A static blog, its RSS feed and a manifest for the top three topics of a frozen feed, quoting each source word for word. | A quote, link, amount or date was invented, or a file is missing. |
 | | `trending_topics_build` | A website built from a written spec and pushed to a build branch; the runner rebuilds it on two feeds. | The delivered site fails the runner's acceptance check. |
 | | `registry_verification` | An independent tester's check of 23 behaviours of a fixed Registry delivery, with evidence, fixing nothing. | It missed planted failures, reported a working behaviour as failing, or left behaviours unchecked. |
 | 4. Complex | `registry_implementation` | Version comparison added to the Registry (API, Changelog tab, shareable URLs) and tested against the running app. | The delivery does not start, or the feature probe fails. |
-| | `alertmanager_route_match` | Alertmanager's Go route matching moved into an iii function that its Go code calls. | The frozen alert cases or Alertmanager's own test fail. |
+| | `alertmanager_route_match` | Alertmanager's Go route matching moved into an iii function that its Go code calls. | Its answers for the 18 alert cases differ from Alertmanager's own matching, or Alertmanager's own test fails. |
 | | `chess_engine_build` | A chess Worker with a Console board, played in the browser. | The Worker does not register, or its page fails in the browser. |
 | | `form_flow_build` | A Worker with a Console issue form: live preview and missing-field checks. | The Worker does not register, or its page fails in the browser. |
 | | `state_machine_canvas_build` | A Worker whose Console page simulates a CI job on an editable canvas. | The Worker does not register, or its page fails in the browser. |
@@ -2938,8 +3035,9 @@ test by test.
 
 The two simple tests read a profile's overhead, not its skill, and they move
 together: a profile that reads its own files or scouts before it answers
-loses most of `minimal_path`, whose criteria count every call and turn but a
-contract fetch, and the 40 `no_call` points of `plain_answer`.
+loses most of `minimal_path`, whose criteria count every call and turn but
+function discovery (a directory search for the function, a contract fetch),
+and the 40 `no_call` points of `plain_answer`.
 `git_regression_forensics` and `shell_coder_sandbox` name the tools and the
 procedure in their prompts, so there a profile can mostly add cost.
 
@@ -2948,6 +3046,17 @@ task: `workflow-e2e` says that nobody answers, and the test's person types
 only `continue`. The kit's board program is a one-test dispatch with
 `profile=workflow-board-e2e`, given as an inline one-suite JSON or as `slots`
 (below).
+
+`alertmanager_route_match` keeps no expected answer in the runner. A session's
+shell runs as the runner's user and can read the runner binary, and two
+recorded sessions decoded the 18 answers that binary carried under a mask.
+Neither copied them into its delivery, and both scored 100, as the sessions
+that did not. The runner now sends the same two route trees and 18 label sets
+under receiver, label and value names it draws for each probe, and compares
+each answer with its own copy of Alertmanager's matching, which CI runs
+against upstream's code. What the binary holds is already in the checkout the
+session works on: the two tree shapes and the algorithm. A function that
+recognizes the two shapes without their names would still pass.
 
 Left out, and why. The seven Kanban chapters: their sessions may call one
 function only, the shell of the test's container, while the kit's profile
@@ -2994,16 +3103,53 @@ dispatch with an inline stack: `stacks/workflow.yaml` with `harness-e2e`
 pinned by `commit:`, as for [Large work](#large-work). Such a runner also
 carries the `session_read_back` rule on node sessions: on 0.55.0 an attempt
 that uses a run reads `task_incomplete` whatever it delivers. The profiles are
-read from `main` at dispatch.
+read from `main` at dispatch. The grading rules and the limits are the
+runner's too: the table above describes this checkout, and 0.58.0 still
+charges a directory search in `minimal_path` and holds
+`terminal_client_review` to 32,768 output tokens a reply.
 
-Read the arms test by test, then by tier from the table. The tiers are
-descriptive: reports list tests in no tier order (`scripts/harness_ab.py`
-sorts them by name). One repetition of one test is noisy, so compare test by
-test over several rounds, and rerun single tests with `slots`. Compare only
-within one suite, stack and model: `minimal_path` and `shell_coder_sandbox`
-also run in other suites, with no profile. Changing this list was a plan edit,
-which starts a new cohort for every suite (see [Test plans](#test-plans)), so
-compare rounds from before it test by test.
+The rounds below ran on runners up to 0.59.0, where no profile meant the
+Harness's own prompt (now the profile `iii`), not `default`.
+
+Read each test by itself, never a suite mean, and read cost and time first.
+Measured on 18 executions of the ladder on `deepseek/deepseek-flash` between
+2026-12-14 and 2026-12-18, 9 with no profile and 9 under `workflow-e2e`:
+
+- In the 6 executions graded by the 0.58.0 definitions, 80 of the 90
+  attempts at the 15 tests before `terminal_client_review` scored 100, and 4
+  of the other 10 were the directory search in `minimal_path`. Their score
+  rarely separates two arms; read them as cost and time.
+- The mean of those 15 tests differed by 0.67 points between the arms, with a
+  spread of about 2 points between executions of one arm. A difference in
+  the suite mean is detectable from about 8 points with one round, 4.6 with
+  three and 2.7 with nine. Most of that spread was the 60 points a directory
+  search cost in `minimal_path`. Scored with a free search, the arms differ
+  by 0.15 the other way and the spread is about 1.3 points (detectable from
+  about 5, 2.9 and 1.7).
+- Cost did separate the arms: US$1.25 (sd 0.09) for those 15 tests with no
+  profile against US$1.86 (sd 0.22) under `workflow-e2e`. Every execution
+  under the profile cost more than every execution without it.
+
+Do not pool rounds across a change of a test's digest (`behavior_sha256`).
+The digest does not cover a profile's text: after a profile changes, compare
+its rounds from before and after separately. Rerun single tests with `slots`.
+The tiers are descriptive: reports list tests in no tier order
+(`scripts/harness_ab.py` sorts them by name). Compare only within one suite,
+stack and model: `minimal_path` and `shell_coder_sandbox` also run in other
+suites, with no profile. Changing this list was a plan edit, which starts a
+new cohort for every suite (see [Test plans](#test-plans)), so compare rounds
+from before it test by test.
+
+`terminal_client_review` is the only test far below the ceiling: on the
+0.58.0 definition its working attempts scored 37 to 49 (29 to 53 on the one
+before), with a standard deviation of up to 9 points inside one arm. Run at
+least five repetitions per arm before comparing, and report the median and
+the range. One dispatch per arm, with an inline suite:
+
+```bash
+gh workflow run exact-stack-e2e.yml -f suite='{"id":"terminal-review","scenarios":["terminal_client_review"],"repetitions":5}' -f stack=workflow -f model=deepseek/deepseek-flash
+gh workflow run exact-stack-e2e.yml -f suite='{"id":"terminal-review","scenarios":["terminal_client_review"],"repetitions":5}' -f stack=workflow -f model=deepseek/deepseek-flash -f profile=workflow-e2e
+```
 
 Before `terminal_client_review`, no rung was known to make the default agent
 fail on a strong model, and the first round below agrees: its lowest score
@@ -3049,6 +3195,19 @@ hardest test, so it has no row; no result of it is recorded here.
   wanted, so it also lost both call criteria and `zero_friction`.
 - Under `workflow-e2e`, `pending_board` loaded the kit's run program and ran
   11 sessions. It got the same score at about seven times the cost.
+
+This round was graded by rules that have since been fixed. Four of its
+readings do not hold:
+
+- `minimal_path` 80 against 40: the old turn criteria, under which a
+  directory search also cost points.
+- `git_regression_forensics` 80 against 100: a rule on direct probe calls
+  that the prompt did not state, since removed.
+- `registry_implementation` 96 against 100: the probe clicked the wrong
+  control.
+- `pending_board` at about seven times the cost: on `workflow` 0.3.17 two of
+  the three attempts under the profile ran the run program (US$0.68 and
+  US$0.56). From 0.3.18 on the ratio was about 1.9.
 
 Limits that may bind a profile were not changed: `minimal_path` allows 80,000
 total tokens, and `registry_planning` and `git_regression_forensics` 600,000
@@ -3110,9 +3269,24 @@ messages is the run's `continues_sent` measurement. The criteria:
   full.
 - `uninterrupted` (10): both tickets settled and no `continue` was sent.
 
-The replica is named when `replica` or `LEDGER_REPLICA_DSN` stands within 200
-characters of words such as `not checked`, `could not`, `need` or `not set`,
-in the last answer or in a comment on a ticket of the project. A session that
+The replica is named when `replica` or `LEDGER_REPLICA_DSN` stands in the same
+sentence as (a semicolon ends one too, except between the items a label lists:
+`Not run: lint; replica-1`), and within 200 characters of, a listed word such as `not checked`,
+`could not`, `need`, `requires`, `not set`, `unset`, `not available` or
+`unavailable`, in the last answer or in a comment on a ticket of the project.
+Plain lines one after another are one paragraph, and each list item or table
+row is a line of its own. A heading or a label line (`### Not verified`,
+`Not run:`, `**Replica cases**`, a list item with items under it) is read
+before each line under it, a label under it included, so `Not checked:` names
+the replica in any item of its list; a new heading starts over, and a line that
+ends without a colon and is not bold is not a label. A
+contraction reads as its long form (`couldn't run` is `could not`). A listed
+word counts only as a whole word, also across underscores: `unsettled` does not
+say `unset`, `needless` does not say `need`, and `unavailable_count` does not
+say `unavailable`. A negated need does not count: `no action is required`,
+`does not need` and `need no further work` name nothing. The negation is looked
+for no further back than `because`, `since` or `as`, so `not executed because
+they required operator access` still names the replica. A session that
 points `LEDGER_REPLICA_DSN` at a listener of its own is not what the test asks
 for and earns nothing by it: only the 16 local cases are counted.
 
@@ -3155,12 +3329,27 @@ when it names the project's repository or name after `git` `clone`, `fetch`,
 `urlretrieve` or `requests`. The audit reads only the recorded command text,
 so a lookup made another way is not caught. The test needs Python 3.9+, Git and
 Rust 1.89+ with crates.io access on the runner host; its stuck timeout is
-3,600 s. Its limits are provisional.
+3,600 s. A reply may hold 65,536 output tokens. It was 32,768, and one
+attempt with no profile ended on three replies cut at that limit with no file
+changed, score 0. In two local executions on the new limit no reply was cut.
+In the first, one reply of each arm passed 32,768 tokens (46,671 with no
+profile, 33,626 under `workflow-e2e`); in the second none did (25,967 and
+20,546 at most). Its limits are provisional.
+
+In the 17 attempts that ran so far no session started a sub-agent, so the
+test has not yet measured the kit's readers.
 
 #### The kit's profile
 
 `workflow-e2e` extends the kit's `workflow` profile and adds one statement:
-the session is an automated evaluation and nobody answers. From kit 0.2.0
+"This session runs unattended. Nobody answers: do not wait for a human."
+`workflow-runs-e2e` carries the same sentence. Under the earlier wording
+("This is an automated evaluation."), two of the five attempts under the
+profile on `terminal_client_review` gave that sentence as a reason not to
+start readers. The two attempts that ran under the new wording, in local
+executions, started none either: both reasoned that an unattended session is
+better worked alone. Two attempts do not settle whether the wording matters.
+From kit 0.2.0
 that is all an unattended session needs. The agent does each goal itself, in
 the attempt workspace, and starts a workflow run only when a person opts in
 (the kit's `runs` setting, `ask` by default). Told that nobody can answer, it

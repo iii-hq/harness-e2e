@@ -150,7 +150,7 @@ pub struct Health {
     pub configurations: Vec<Configuration>,
     /// The groups that explain the score changes, the largest first.
     pub changes: Vec<Change>,
-    /// A side whose runs do not record their model or stack.
+    /// A side whose runs do not record their model or stack, and a criterion never full in both sides' counted runs.
     pub warnings: Vec<String>,
 }
 
@@ -414,6 +414,47 @@ fn identity_warnings(a: &[Run], b: &[Run]) -> Vec<String> {
     warnings
 }
 
+/// A shared test's criterion never full in any configuration of either side
+/// that evaluated it, each from `MIN_RUNS` counted runs: advisory only.
+fn broken_test_warnings(configurations: &[Configuration], shared: &[Key]) -> Vec<String> {
+    let mut warnings = Vec::<String>::new();
+    for (scenario, behavior) in shared {
+        let of = |side: Side| {
+            configurations.iter().filter(move |c| {
+                c.side == side && c.scenario == *scenario && c.behavior == *behavior
+            })
+        };
+        let mut ids = Vec::<&str>::new();
+        for criterion in of(Side::A).flat_map(|c| &c.criteria) {
+            if !ids.contains(&criterion.id.as_str()) {
+                ids.push(&criterion.id);
+            }
+        }
+        for id in ids {
+            // The summed runs of a side whose every configuration that
+            // evaluated `id` found it never full; none otherwise.
+            let never_full = |side: Side| {
+                let cs = of(side)
+                    .filter_map(|c| c.criteria.iter().find(|criterion| criterion.id == id))
+                    .collect::<Vec<_>>();
+                (!cs.is_empty() && cs.iter().all(|c| c.class == Class::NeverFull))
+                    .then(|| cs.iter().map(|c| c.n).sum::<usize>())
+            };
+            if let (Some(n_a), Some(n_b)) = (never_full(Side::A), never_full(Side::B)) {
+                let warning = format!(
+                    "{scenario}: {id} was never full in any of the {n_a} counted runs on A that \
+                     evaluated it, nor the {n_b} on B: likely a broken test or grader, not a \
+                     Harness regression."
+                );
+                if !warnings.contains(&warning) {
+                    warnings.push(warning);
+                }
+            }
+        }
+    }
+    warnings
+}
+
 pub(super) fn health(a: &[Run], b: &[Run], shared: &[Key]) -> Health {
     let (tests_a, tests_b) = (by_test(a), by_test(b));
     let configurations = [
@@ -426,17 +467,19 @@ pub(super) fn health(a: &[Run], b: &[Run], shared: &[Key]) -> Health {
             .into_iter()
             .map(move |((key, _), runs)| configuration(side, &key, &runs))
     })
-    .collect();
+    .collect::<Vec<_>>();
     let mut changes = shared
         .iter()
         .flat_map(|key| changes(key, &counted(&tests_a[key]), &counted(&tests_b[key])))
         .collect::<Vec<_>>();
     changes.sort_by(|left, right| right.delta.abs().total_cmp(&left.delta.abs()));
+    let mut warnings = identity_warnings(a, b);
+    warnings.extend(broken_test_warnings(&configurations, shared));
     Health {
         min_runs: MIN_RUNS,
         configurations,
         changes,
-        warnings: identity_warnings(a, b),
+        warnings,
     }
 }
 
@@ -886,5 +929,46 @@ mod tests {
                 .collect::<Vec<_>>(),
             [Class::Saturated, Class::Oscillating]
         );
+    }
+
+    #[test]
+    fn a_criterion_never_full_in_nine_counted_runs_of_both_arms_warns_of_a_broken_test_or_grader() {
+        let rule = super::super::Rule {
+            permutations: 100,
+            ..Default::default()
+        };
+        let arm = |prefix: &str, count: usize, broken: Option<f64>| {
+            (0..count)
+                .map(|i| {
+                    scored(
+                        &format!("{prefix}{i}"),
+                        &[("solid", Some(10.0)), ("broken", broken)],
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        let warnings = |a: &[Run], b: &[Run]| super::super::compare(a, b, &rule).criteria.warnings;
+        let broken =
+            "t: broken was never full in any of the 9 counted runs on A that evaluated it, \
+                      nor the 9 on B: likely a broken test or grader, not a Harness regression.";
+        // Short of full in every counted run of both arms, whatever it scored.
+        let health =
+            super::super::compare(&arm("a", 9, Some(0.0)), &arm("b", 9, Some(4.0)), &rule).criteria;
+        assert_eq!(health.warnings, [broken]);
+        assert!(text(&health, "A", "B").contains(&format!("Warning: {broken}")));
+        // Full on one arm: no warning.
+        assert!(warnings(&arm("a", 9, Some(0.0)), &arm("b", 9, Some(10.0))).is_empty());
+        assert!(warnings(&arm("a", 9, Some(10.0)), &arm("b", 9, Some(0.0))).is_empty());
+        // Eight counted runs on B: insufficient data, no warning.
+        assert!(warnings(&arm("a", 9, Some(0.0)), &arm("b", 8, Some(0.0))).is_empty());
+        // Never evaluated (null) on either arm: not evaluated, not never full.
+        assert!(warnings(&arm("a", 9, None), &arm("b", 9, None)).is_empty());
+        // A second configuration on B (another model) where it was full: no warning.
+        let mut mixed = arm("b", 9, Some(0.0));
+        mixed.extend(arm("m", 9, Some(10.0)).into_iter().map(|mut run| {
+            run.model = Some("openai/gpt-5".into());
+            run
+        }));
+        assert!(warnings(&arm("a", 9, Some(0.0)), &mixed).is_empty());
     }
 }

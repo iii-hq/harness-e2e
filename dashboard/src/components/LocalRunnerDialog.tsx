@@ -1197,7 +1197,7 @@ export function LocalRunnerDialog({
               id={id('agent')}
               type="text"
               className="rd-control rd-input rd-mono"
-              placeholder="Harness default"
+              placeholder="default"
               value={form.agent}
               disabled={submitting}
               onChange={(event) => update('agent', event.target.value)}

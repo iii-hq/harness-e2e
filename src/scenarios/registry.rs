@@ -214,6 +214,17 @@ impl Scenario for Registry {
         true
     }
 
+    /// Revision 1: validate-feature.cjs opens a row's own disclosure (never one
+    /// in a container that names another change path), reads a failure message
+    /// outside an ARIA region (a `display: contents` wrapper included), reads a
+    /// region by its visible text, opens the failing pair as the first visit of
+    /// the direct path's page, and judges that path by regions alone when the
+    /// successful page did not show. Verification runs the probe too, on a
+    /// pinned delivery whose verdicts did not move.
+    fn grader_revision(&self) -> u32 {
+        u32::from(self.0 == 2)
+    }
+
     fn case(&self, _seed: u64) -> Result<ScenarioCase> {
         let id = self.id();
         let mut inputs =
@@ -658,11 +669,13 @@ async fn capture_browser_session(
     Ok(captures)
 }
 
-/// Browser captures show the measurement runner, never the subject's.
+/// Browser captures show the measurement runner, never the subject's, on
+/// `localhost` as the probe opens it: a page opened on `127.0.0.1` never
+/// hydrates, and one that fetches its data in the browser stays loading.
 fn capture_target(directory: &std::path::Path) -> Result<String> {
     let state: Value =
         serde_json::from_slice(&std::fs::read(directory.join("measurement/state.json"))?)?;
-    Ok(format!("http://127.0.0.1:{}", state["web_port"]))
+    Ok(format!("http://localhost:{}", state["web_port"]))
 }
 async fn capture_browser_evidence(context: &E2eContext, directory: &std::path::Path) -> Result<()> {
     let state: Value = serde_json::from_slice(&std::fs::read(directory.join("state.json"))?)?;
@@ -1097,7 +1110,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             capture_target(temp.path()).unwrap(),
-            "http://127.0.0.1:2222"
+            "http://localhost:2222"
         );
     }
     #[test]

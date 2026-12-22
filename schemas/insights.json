@@ -1835,10 +1835,24 @@
     "Qualifier": {
       "oneOf": [
         {
+          "description": "More than 5% of an arm's runs of the shared tests were not counted (provider, stack, evaluator, runner, operator, or undetermined): lost runs may not be random.",
+          "type": "string",
+          "enum": [
+            "lost_runs"
+          ]
+        },
+        {
           "description": "A test fell beyond the margin on its own, whatever the mean says.",
           "type": "string",
           "enum": [
             "test_inferior"
+          ]
+        },
+        {
+          "description": "B completed a smaller share of its counted runs than A, a fall the runs show at α / 2: a hard gate a score cannot buy back.",
+          "type": "string",
+          "enum": [
+            "fewer_completed"
           ]
         },
         {

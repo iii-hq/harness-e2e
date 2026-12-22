@@ -74,7 +74,13 @@ export type VerdictRepetitions = {
 export type VerdictSummary = {
   /** Null when there is no calibrated verdict; `unavailable` says why. */
   verdict: VerdictState | null
-  qualifier: 'test_inferior' | 'quality_fell' | 'trade_off' | null
+  qualifier:
+    | 'lost_runs'
+    | 'test_inferior'
+    | 'fewer_completed'
+    | 'quality_fell'
+    | 'trade_off'
+    | null
   unavailable: string | null
   reasons: string[]
   rule: VerdictRule
@@ -162,7 +168,10 @@ export type ExecutionVerdict = VerdictSummary & {
     min_runs: number
     configurations: CriteriaConfiguration[]
     changes: CriterionChange[]
-    /** A side whose runs do not record their model or stack. */
+    /**
+     * A side whose runs do not record their model or stack, and a criterion
+     * never full in both sides' counted runs.
+     */
     warnings: string[]
   }
 }
@@ -180,7 +189,10 @@ const LABEL: Record<VerdictState, string> = {
 }
 
 const QUALIFIER = {
+  lost_runs:
+    "more than 5% of an arm's runs were lost to causes other than the subject",
   test_inferior: 'a test fell beyond the margin on its own',
+  fewer_completed: 'B completed fewer of its runs than A',
   quality_fell: 'quality fell, by an amount the runs cannot bound',
   trade_off:
     'quality improved and the cost rose, a trade-off the rule does not weigh',

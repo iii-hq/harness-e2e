@@ -19,7 +19,7 @@ use serde_json::{json, Value};
 
 use crate::context::E2eContext;
 use crate::harness_invariants::{HarnessInvariant, HarnessViolation};
-use crate::report::E2eRunReport;
+use crate::report::{E2eRunReport, RunCause};
 use crate::scenarios::common::lock_unpoisoned;
 use crate::wire::SessionMetricsResponse;
 
@@ -61,6 +61,9 @@ pub struct MechanismEvidence {
     /// A gate whose probe is absent is not judged: a replayed run has none.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub probes: BTreeMap<String, Value>,
+    /// Whether the run reached the scenario's mechanism. For context_pressure true when the run compacted, else whether the last billed prompt is at or past the usable window, absent when that cannot be read (the window is unknown, no step recorded its usage, or the context overflowed without a compaction after a last billed prompt under the window). For timer_wake a harness::on-timer observe call whatever its outcome. Absent for any other scenario. No gate reads it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reached: Option<bool>,
 }
 
 /// One broken gate: its id and what was observed.
@@ -108,6 +111,42 @@ pub fn violations(report: &E2eRunReport) -> Vec<HarnessViolation> {
             detail: format!("{gate}: {detail}"),
         })
         .collect()
+}
+
+/// Whether the run reached its scenario's mechanism; `None` when the
+/// scenario has no such fact or its prompt cannot be set against the window.
+pub fn reached(
+    scenario: &str,
+    transcript: &Value,
+    metrics: Option<&SessionMetricsResponse>,
+) -> Option<bool> {
+    match scenario {
+        context_pressure::ID => context_pressure::reached(transcript, metrics),
+        timer_wake::ID => Some(timer_wake::reached(transcript)),
+        _ => None,
+    }
+}
+
+/// The evidence of a run that failed before `capture`: whether it reached its
+/// mechanism, and no probes. `None` when what it left cannot tell.
+pub fn partial_evidence(scenario: &str, report: &E2eRunReport) -> Option<MechanismEvidence> {
+    let reached = reached(
+        scenario,
+        report.transcript.as_ref()?,
+        report.metrics.as_ref(),
+    )?;
+    // The prompt that overflowed was never billed, so the last billed one cannot tell.
+    if scenario == context_pressure::ID
+        && !reached
+        && report.cause == Some(RunCause::ContextOverflow)
+    {
+        return None;
+    }
+    Some(MechanismEvidence {
+        scenario: scenario.into(),
+        probes: BTreeMap::new(),
+        reached: Some(reached),
+    })
 }
 
 /// One `pre_generate` call the observer saw for the root session.
@@ -374,6 +413,7 @@ pub async fn capture(
     Some(MechanismEvidence {
         scenario: armed.scenario.clone(),
         probes,
+        reached: reached(&armed.scenario, attempt.transcript, Some(attempt.metrics)),
     })
 }
 
@@ -512,5 +552,83 @@ mod tests {
         let prompts = prompts.into_inner().unwrap();
         assert_eq!(prompts.len(), 2);
         assert_eq!((prompts[0].step, prompts[0].emergency_references), (2, 1));
+    }
+
+    fn failed_run(cause: RunCause, transcript: Option<Value>) -> E2eRunReport {
+        let mut report = E2eRunReport::new(
+            "run".into(),
+            "attempt".into(),
+            1,
+            "session".into(),
+            "prompt".into(),
+        );
+        report.cause = Some(cause);
+        report.transcript = transcript;
+        report.metrics = Some(
+            serde_json::from_value(json!({
+                "root_session_id": "session", "complete": true,
+                "totals": {"sessions": 1, "turns": 1, "function_calls": 0, "function_call_errors": 0},
+                "by_session": [{
+                    "session_id": "session", "depth": 0, "turns": 1,
+                    "function_calls": 0, "function_call_errors": 0,
+                    "context": {"usable": 100_000},
+                }],
+            }))
+            .unwrap(),
+        );
+        report
+    }
+
+    #[test]
+    fn a_failed_run_keeps_whether_it_reached_its_mechanism_and_no_probes() {
+        use RunCause::{ContextOverflow, ResourceLimit};
+        let idle = json!({"messages": []});
+        let armed = json!({"messages": [{"message": {"role": "assistant", "content": [{
+            "type": "function_call", "id": "c1", "function_id": "harness::observe",
+            "arguments": {"function_id": "harness::on-timer"},
+        }]}}]});
+        let evidence = |scenario: &str, cause, transcript: &Value| {
+            partial_evidence(scenario, &failed_run(cause, Some(transcript.clone())))
+        };
+
+        let reached = evidence(timer_wake::ID, ResourceLimit, &armed).unwrap();
+        assert_eq!(reached.scenario, timer_wake::ID);
+        assert_eq!(reached.reached, Some(true));
+        assert!(reached.probes.is_empty());
+        // A run that never asked for a timer did not reach it, whatever stopped it.
+        for cause in [ResourceLimit, ContextOverflow] {
+            let missed = evidence(timer_wake::ID, cause, &idle).unwrap();
+            assert_eq!(missed.reached, Some(false));
+        }
+        assert!(evidence(persistent_state::ID, ResourceLimit, &armed).is_none());
+    }
+
+    #[test]
+    fn a_failed_run_whose_transcript_was_not_read_does_not_say_it_missed_the_mechanism() {
+        let unread = failed_run(RunCause::ResourceLimit, None);
+
+        assert!(partial_evidence(timer_wake::ID, &unread).is_none());
+        assert!(partial_evidence(context_pressure::ID, &unread).is_none());
+    }
+
+    #[test]
+    fn a_context_overflow_without_a_compaction_leaves_the_mechanism_unknown() {
+        use RunCause::{ContextOverflow, ResourceLimit};
+        let billed = json!({"message": {"role": "assistant", "usage": {"input": 90_000}}});
+        let compaction = json!({"custom": {"custom_type": "compaction", "data": {}}});
+        let reached = |cause, entries: &[&Value]| {
+            let report = failed_run(cause, Some(json!({"messages": entries})));
+            partial_evidence(context_pressure::ID, &report).map(|evidence| evidence.reached)
+        };
+
+        assert_eq!(reached(ContextOverflow, &[&billed]), None);
+        // The window was already reached before the prompt that overflowed.
+        let full = json!({"message": {"role": "assistant", "usage": {"input": 100_000}}});
+        assert_eq!(reached(ContextOverflow, &[&full]), Some(Some(true)));
+        assert_eq!(
+            reached(ContextOverflow, &[&billed, &compaction]),
+            Some(Some(true))
+        );
+        assert_eq!(reached(ResourceLimit, &[&billed]), Some(Some(false)));
     }
 }

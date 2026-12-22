@@ -1951,11 +1951,18 @@ mod tests {
             "chess_engine_build",
             "form_flow_build",
             "state_machine_canvas_build",
+            "trending_topics_build",
+            "release_train_recovery",
+            "cross_repo_contract_migration",
         ];
         plan.suites
             .iter()
             .flat_map(|suite| suite.scenario_groups.iter().flatten())
-            .filter(|id| mounted.contains(&id.as_str()) || id.starts_with("kanban_"))
+            .filter(|id| {
+                mounted.contains(&id.as_str())
+                    || id.starts_with("kanban_")
+                    || id.starts_with("registry_")
+            })
             .cloned()
             .collect()
     }

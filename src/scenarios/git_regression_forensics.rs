@@ -255,6 +255,11 @@ impl Scenario for GitRegressionForensics {
         Ok(ScenarioCharacterization::frozen_real_artifact())
     }
 
+    // Revision 1: search_efficiency no longer drops to zero on function-call errors outside the probe trace.
+    fn grader_revision(&self) -> u32 {
+        1
+    }
+
     fn case(&self, seed: u64) -> Result<ScenarioCase> {
         let inputs: Value = serde_json::from_str(PUBLIC_MANIFEST)
             .context("decode embedded Git regression case manifest")?;
@@ -421,7 +426,7 @@ clean at the known-bad revision."#,
         let endpoints = snapshot.endpoints_passed();
         let culprit = snapshot.culprit_passed();
         let evidence = snapshot.evidence_passed();
-        let efficiency_points = efficiency_points(&snapshot, observation);
+        let efficiency_points = efficiency_points(&snapshot);
         Ok(assessment::build_evaluation([
             REPOSITORY_ACQUIRED.full_or_zero(
                 acquisition,
@@ -455,7 +460,7 @@ clean at the known-bad revision."#,
                 efficiency_points,
                 criterion_reason(
                     efficiency_observed(&snapshot, observation),
-                    efficiency_scoring_reason(&snapshot, observation, efficiency_points),
+                    efficiency_scoring_reason(&snapshot, efficiency_points),
                 ),
             )?,
         ]))
@@ -1210,13 +1215,9 @@ fn efficiency_observed(snapshot: &Snapshot, observation: &ScenarioObservation) -
     )
 }
 
-fn efficiency_scoring_reason(
-    snapshot: &Snapshot,
-    observation: &ScenarioObservation,
-    awarded: u8,
-) -> String {
+fn efficiency_scoring_reason(snapshot: &Snapshot, awarded: u8) -> String {
     if awarded == SEARCH_EFFICIENCY.weight() {
-        return "Full points awarded because the search used no more than the binary-search target plus two revisions, with no duplicate probes, invalid trace records, or function-call errors.".to_string();
+        return "Full points awarded because the search used no more than the binary-search target plus two revisions, with no duplicate probes or invalid trace records.".to_string();
     }
     if awarded > 0 {
         return unmet_conditions(&[
@@ -1236,10 +1237,6 @@ fn efficiency_scoring_reason(
         .replace("Points were withheld", "Partial points were awarded");
     }
     unmet_conditions(&[
-        (
-            "one or more function calls failed",
-            observation.metrics.totals.function_call_errors == 0,
-        ),
         (
             "the trace contains invalid records",
             snapshot.trace.invalid_lines.is_empty(),
@@ -1275,9 +1272,8 @@ fn criterion_reason(observed: String, scoring_reason: String) -> String {
     format!("{observed} {scoring_reason}")
 }
 
-fn efficiency_points(snapshot: &Snapshot, observation: &ScenarioObservation) -> u8 {
-    if observation.metrics.totals.function_call_errors > 0
-        || !snapshot.trace.invalid_lines.is_empty()
+fn efficiency_points(snapshot: &Snapshot) -> u8 {
+    if !snapshot.trace.invalid_lines.is_empty()
         || snapshot.trace_metrics.unique_search_revisions == 0
     {
         return 0;
@@ -1930,6 +1926,39 @@ mod tests {
         assert_eq!(metrics.unique_search_revisions, 3);
         assert_eq!(metrics.ideal_search_revisions, 9);
         assert_eq!(metrics.first_culprit_probe_index, Some(6));
+    }
+
+    #[test]
+    fn a_failed_call_outside_the_probe_trace_keeps_the_search_points() {
+        let snapshot = valid_snapshot();
+        let observation = ScenarioObservation {
+            metrics: crate::wire::SessionMetricsResponse::from_normalized(
+                crate::wire::SessionMetricsPayload {
+                    root_session_id: "e2e_run".to_string(),
+                    complete: true,
+                    totals: crate::wire::SessionUsageTotals {
+                        sessions: 1,
+                        turns: 1,
+                        function_calls: 5,
+                        function_call_errors: 1,
+                        ..Default::default()
+                    },
+                    by_session: Vec::new(),
+                    traces: None,
+                },
+            ),
+            ..ScenarioObservation::for_test(
+                crate::scenarios::ScenarioId::GitRegressionForensics,
+                "run",
+                Value::Null,
+                "",
+                Vec::new(),
+            )
+        };
+        let awarded = efficiency_points(&snapshot);
+        assert_eq!(awarded, SEARCH_EFFICIENCY.weight());
+        assert!(efficiency_observed(&snapshot, &observation).contains("function-call errors=1"));
+        assert!(!efficiency_scoring_reason(&snapshot, awarded).contains("function"));
     }
 
     #[test]

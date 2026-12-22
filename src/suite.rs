@@ -107,8 +107,9 @@ pub struct SubjectConfig {
     pub thinking_level: Option<String>,
     /// Provider-native per-call options for the subject's turns.
     pub provider_options: Option<serde_json::Value>,
-    /// Directory agent profile the subject session runs as. `None` keeps the
-    /// Harness built-in identity.
+    /// Directory agent profile the subject session runs as. Callers pass
+    /// `None` to name none; `run_suite` then fills in the one the tests fix,
+    /// else [`DEFAULT_AGENT_PROFILE`].
     pub agent: Option<String>,
     /// Whether the router catalog prices the subject model per token. `None`
     /// until `run_suite` resolves the catalog record; callers pass `None`.
@@ -1157,9 +1158,15 @@ impl ResolvedAgentProfile {
     }
 }
 
+/// The profile a run takes when it names none and its tests fix none:
+/// iii-directory's `default`, the one a new conversation starts with in the
+/// product (kit `iii/base`). The Harness's own prompt is the profile `iii`.
+pub(crate) const DEFAULT_AGENT_PROFILE: &str = "default";
+
 /// The profile the run's session takes: the one its tests fix, else the
-/// requested one. A run whose tests fix different profiles, or fix one beside
-/// tests that do not, cannot have one session identity and is refused.
+/// requested one, else [`DEFAULT_AGENT_PROFILE`]. A run whose tests fix
+/// different profiles, or fix one beside tests that do not, cannot have one
+/// session identity and is refused.
 fn pinned_agent_profile(
     scenarios: &[ScenarioId],
     requested: Option<String>,
@@ -1170,7 +1177,11 @@ fn pinned_agent_profile(
         .collect();
     let pinned = match pins.into_iter().collect::<Vec<_>>().as_slice() {
         [Some(pinned)] => *pinned,
-        [None] | [] => return Ok(requested),
+        [None] | [] => {
+            return Ok(Some(
+                requested.unwrap_or_else(|| DEFAULT_AGENT_PROFILE.into()),
+            ));
+        }
         _ => {
             bail!("these tests fix different agent profiles; run each profile in its own execution")
         }
@@ -1184,6 +1195,12 @@ fn pinned_agent_profile(
 }
 
 async fn resolve_agent_profile(context: &E2eContext, id: &str) -> Result<ResolvedAgentProfile> {
+    // Every run resolves a profile, so a Directory that is still registering
+    // is waited for; one that never comes fails in the query below.
+    // shortcut: a Directory that installs `iii/base` by itself serves the
+    // bundled `default` until the kit lands, the same text today (kit 0.1.1);
+    // wait for the kit here once the registry's copy differs.
+    context.await_function("directory::agents::get").await?;
     let response: AgentProfileResponse = serde_json::from_value(
         context
             .trigger_value("directory::agents::get", json!({ "id": id }))
@@ -1402,6 +1419,11 @@ async fn run_once(context: &Arc<E2eContext>, request: AttemptRequest<'_>) -> E2e
                 error.contamination,
                 error.message,
             );
+            // After the failure is pushed: the evidence depends on the run's cause.
+            if report.mechanism_evidence.is_none() {
+                report.mechanism_evidence =
+                    crate::mechanism_gates::partial_evidence(spec.id, &report);
+            }
         }
     }
 
@@ -4309,6 +4331,13 @@ mod tests {
                 .as_deref(),
             Some("tech-lead")
         );
+        // Naming none, with no test that fixes one, runs the product's default.
+        assert_eq!(
+            pinned_agent_profile(&[ScenarioId::MinimalPath], None)
+                .unwrap()
+                .as_deref(),
+            Some("default")
+        );
     }
 
     #[test]
@@ -5591,6 +5620,7 @@ mod tests {
                 ]),
             )]
             .into(),
+            reached: None,
         });
 
         observe_harness(&harness_subject(None), &mut report);
@@ -5605,6 +5635,56 @@ mod tests {
         assert!(report.harness_violations[0]
             .detail
             .starts_with("chokepoint_denies: \"harness::state::get\""));
+    }
+
+    #[test]
+    fn partial_mechanism_evidence_gates_nothing_on_a_failed_run() {
+        // An armed timer that never fired: the gates would flag it on a passed run.
+        let transcript = serde_json::json!({ "messages": [
+            { "message": { "role": "assistant", "content": [{
+                "type": "function_call", "id": "c1", "function_id": "harness::observe",
+                "arguments": { "function_id": "harness::on-timer" },
+            }] } },
+            { "message": {
+                "role": "function_result", "function_call_id": "c1",
+                "function_id": "harness::observe", "is_error": false,
+                "details": { "observer_id": "sub_c0291f93a175411eb91aa668d4c696bf" },
+            } },
+        ] });
+        let finished = |with_evidence: bool| {
+            let mut report = test_run_report();
+            report.transcript = Some(transcript.clone());
+            report.push_failure(
+                RunStatus::ResourceLimit,
+                FailurePhase::Execute,
+                "maximum turn count reached",
+            );
+            if with_evidence {
+                report.mechanism_evidence =
+                    crate::mechanism_gates::partial_evidence("timer_wake", &report);
+                assert!(!crate::mechanism_gates::violations(&report).is_empty());
+            }
+            finish_native_assessment(&mixed_assessment_spec(), &mut report);
+            observe_harness(&harness_subject(None), &mut report);
+            report
+        };
+
+        let mut report = finished(true);
+
+        assert_eq!(report.status, RunStatus::ResourceLimit);
+        assert_eq!(report.cause, Some(crate::report::RunCause::ResourceLimit));
+        assert_eq!(report.completion, CompletionState::TaskIncomplete);
+        assert_eq!(report.score, Some(0));
+        assert!(report.harness_violations.is_empty());
+        // The fact is the only thing the evidence adds to the report.
+        assert_eq!(
+            report.mechanism_evidence.take().unwrap().reached,
+            Some(true)
+        );
+        assert_eq!(
+            serde_json::to_value(&report).unwrap(),
+            serde_json::to_value(finished(false)).unwrap()
+        );
     }
 
     #[test]

@@ -430,7 +430,13 @@ pub fn violations(report: &E2eRunReport, subject: &SubjectConfig) -> Vec<Harness
     let Some(surface) = report.prompt_surface.as_ref() else {
         return Vec::new();
     };
-    let plain_spawns = plain_spawns(&surface.sessions);
+    let plain = plain_spawns(&surface.sessions, None);
+    let continued = subject
+        .agent
+        .as_deref()
+        .map_or_else(BTreeSet::new, |agent| {
+            plain_spawns(&surface.sessions, Some(agent))
+        });
     let mut violations = Vec::new();
     for (index, session) in surface.sessions.iter().enumerate() {
         let root = index == 0;
@@ -439,7 +445,7 @@ pub fn violations(report: &E2eRunReport, subject: &SubjectConfig) -> Vec<Harness
             session,
             root,
             subject,
-            &plain_spawns,
+            (&plain, &continued),
         ));
         violations.extend(runtime_context(surface, session, root));
         violations.extend(stored_prompt(session));
@@ -453,21 +459,24 @@ pub fn violations(report: &E2eRunReport, subject: &SubjectConfig) -> Vec<Harness
 }
 
 /// The root runs the default identity, or its agent profile's prompt with the
-/// preloaded blocks the Harness appends; a child runs the default identity
-/// only when it is a [`plain_spawns`] one.
+/// preloaded blocks the Harness appends. A child is held to its parent's
+/// identity only when it is a [`plain_spawns`] one: `plain` of a parent with
+/// no profile, `continued` of a parent on the run's profile.
 fn frozen_prompt(
     surface: &PromptSurface,
     session: &SessionSurface,
     root: bool,
     subject: &SubjectConfig,
-    plain_spawns: &BTreeSet<String>,
+    (plain, continued): (&BTreeSet<String>, &BTreeSet<String>),
 ) -> Option<HarnessViolation> {
+    let profile = |agent: &str| (surface.profile_prompt.as_deref(), format!("agent {agent}"));
     let (expected, source) = match (root, subject.agent.as_deref()) {
-        (true, Some(agent)) => (surface.profile_prompt.as_deref(), format!("agent {agent}")),
+        (true, Some(agent)) => profile(agent),
         (true, None) => (surface.default_prompt.as_deref(), "default".into()),
-        (false, _) if plain_spawns.contains(&session.session_id) => {
+        (false, _) if plain.contains(&session.session_id) => {
             (surface.default_prompt.as_deref(), "default".into())
         }
+        (false, Some(agent)) if continued.contains(&session.session_id) => profile(agent),
         (false, _) => return None,
     };
     let frozen = session.frozen_prompt.as_deref();
@@ -663,21 +672,22 @@ fn response_language(
 }
 
 /// Children spawned with neither `agent` nor `options.system_prompt` by a
-/// session that ran no profile, from the `harness::spawn` calls and results in
-/// every transcript the run read. A profiled parent's plain spawn continues
-/// its profile (`subagent.rs` `child_agent_id`).
-fn plain_spawns(sessions: &[SessionSurface]) -> BTreeSet<String> {
+/// session that ran `parent_agent` (`None`: no profile), from the
+/// `harness::spawn` calls and results in every transcript the run read. Such
+/// a spawn continues its parent's identity (`subagent.rs` `child_agent_id`).
+fn plain_spawns(sessions: &[SessionSurface], parent_agent: Option<&str>) -> BTreeSet<String> {
     let results = sessions
         .iter()
         .flat_map(|session| messages(&session.transcript))
         .collect::<Vec<_>>();
     sessions
         .iter()
-        .filter(|session| {
-            session
+        .filter(|session| match parent_agent {
+            Some(agent) => text(&session.record, "/options/agent/id") == Some(agent),
+            None => session
                 .record
                 .pointer("/options/agent")
-                .is_none_or(Value::is_null)
+                .is_none_or(Value::is_null),
         })
         .flat_map(|session| messages(&session.transcript))
         .filter(|entry| text(entry, "/message/role") == Some("assistant"))
@@ -957,7 +967,18 @@ mod tests {
         let mut surface = surface(vec![root, lead, engineer]);
         surface.profile_prompt = Some("Profile.".into());
 
-        assert_eq!(violations(&report(surface), &subject(Some("lead"))), []);
+        assert_eq!(
+            violations(&report(surface.clone()), &subject(Some("lead"))),
+            []
+        );
+        // A plain child that froze another prompt drifted from that profile.
+        surface.sessions[2].frozen_prompt = Some("Other.".into());
+        let drifted = violations(&report(surface), &subject(Some("lead")));
+        assert_eq!(drifted.len(), 1, "{drifted:?}");
+        assert!(
+            drifted[0].detail.starts_with("session engineer froze"),
+            "{drifted:?}"
+        );
     }
 
     fn spawn(call_id: &str, child: &str, payload: Value) -> Vec<Value> {
