@@ -1258,7 +1258,8 @@ trap 'printf "phase=%s\\n" "$failure_phase"' EXIT
     def test_keys_reach_the_vault_and_leave_every_file_before_the_subject_exists(self):
         runner = RUNNER_SCRIPT.read_text()
         up = runner.rindex('capture_processes "$artifact_dir/stack/processes-during.json"')
-        imported = runner.index("secrets::import")
+        # The call, not the words of an error above it.
+        imported = runner.index("project_trigger secrets::import")
         staged = runner.index('rm -f -- "$env_file"')
         checked = runner.index("check-readable-copies")
         handed = runner.rindex('rm -f -- "$HARNESS_E2E_CREDENTIALS_FILE"')
