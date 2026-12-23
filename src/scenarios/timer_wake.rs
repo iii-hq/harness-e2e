@@ -113,7 +113,7 @@ impl Scenario for TimerWake {
     }
 
     // Revision 1: the grader reads the calls an fp::batch carried, and counts the ones that failed inside it.
-    // Revision 2: an observe call that also carries the obsolete `trigger_type` counts as the timer, and no failed call is excused.
+    // Revision 2: an observe call that also carries the obsolete `trigger_type` counts as the timer, no failed call is excused, and the grader reads the arguments the Harness dispatched.
     fn grader_revision(&self) -> u32 {
         2
     }

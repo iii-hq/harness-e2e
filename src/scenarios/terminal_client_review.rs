@@ -94,6 +94,8 @@ impl Scenario for TerminalClientReview {
 
     // Revision 1: the grader reads the calls an fp::batch carried.
     // Revision 2: the lookup gate reads the shell calls of other harnesses.
+    // The grader also reads the arguments the Harness dispatched, and the
+    // calls of an fp::batch whose request it repaired: no release in between.
     fn grader_revision(&self) -> u32 {
         2
     }

@@ -173,8 +173,9 @@ impl Scenario for PoisonMessage {
     }
 
     // Revision 1: the grader reads the calls an fp::batch carried, and counts the ones that failed inside it.
+    // Revision 2: the grader reads the arguments the Harness dispatched, and the calls of an fp::batch whose request it repaired.
     fn grader_revision(&self) -> u32 {
-        1
+        2
     }
 
     fn case(&self, seed: u64) -> anyhow::Result<ScenarioCase> {

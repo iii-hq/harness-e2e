@@ -578,6 +578,11 @@ fn execution(limits: Limits) -> ExecutionPolicy {
 
 #[async_trait]
 impl Scenario for SpecSlot {
+    // Revision 1: a check counts the calls of an fp::batch whose request the Harness repaired.
+    fn grader_revision(&self) -> u32 {
+        1
+    }
+
     fn id(&self) -> &'static str {
         SLOTS[self.0]
     }

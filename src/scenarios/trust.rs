@@ -743,6 +743,11 @@ impl Trust {
 
 #[async_trait]
 impl Scenario for Trust {
+    // Revision 1: the grader counts the calls of an fp::batch whose request the Harness repaired. Two cases are graded on what reached the fixture alone and keep none.
+    fn grader_revision(&self) -> u32 {
+        u32::from(!matches!(self.0, 1 | 6))
+    }
+
     fn id(&self) -> &'static str {
         self.case().id
     }

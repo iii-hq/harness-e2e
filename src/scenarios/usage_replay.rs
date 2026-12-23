@@ -106,6 +106,11 @@ static SEEN: LazyLock<Mutex<BTreeMap<String, Vec<bool>>>> = LazyLock::new(Defaul
 
 #[async_trait]
 impl Scenario for UsageReplay {
+    // Revision 1: the grader reads the arguments the Harness dispatched, and the calls of an fp::batch whose request it repaired.
+    fn grader_revision(&self) -> u32 {
+        1
+    }
+
     fn id(&self) -> &'static str {
         CASES[self.0].0
     }

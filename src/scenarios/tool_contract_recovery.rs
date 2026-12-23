@@ -397,6 +397,11 @@ pub struct ToolContractRecovery;
 
 #[async_trait]
 impl Scenario for ToolContractRecovery {
+    // Revision 1: the grader reads the arguments the Harness dispatched; a field it renamed, replaced or dropped is still a guess.
+    fn grader_revision(&self) -> u32 {
+        1
+    }
+
     fn id(&self) -> &'static str {
         ID
     }

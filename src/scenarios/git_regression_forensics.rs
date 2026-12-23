@@ -257,8 +257,9 @@ impl Scenario for GitRegressionForensics {
 
     // Revision 1: search_efficiency no longer drops to zero on function-call errors outside the probe trace.
     // Revision 2: the grader reads the calls an fp::batch carried.
+    // Revision 3: the grader reads the arguments the Harness dispatched, and the calls of an fp::batch whose request it repaired.
     fn grader_revision(&self) -> u32 {
-        2
+        3
     }
 
     fn case(&self, seed: u64) -> Result<ScenarioCase> {

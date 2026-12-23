@@ -66,6 +66,11 @@ pub struct SubagentValidationFailure;
 
 #[async_trait]
 impl Scenario for SubagentValidationFailure {
+    // Revision 1: the grader reads the arguments the Harness dispatched, and the calls of an fp::batch whose request it repaired.
+    fn grader_revision(&self) -> u32 {
+        1
+    }
+
     fn id(&self) -> &'static str {
         ID
     }

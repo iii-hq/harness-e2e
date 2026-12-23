@@ -1478,40 +1478,40 @@ kanban_c4_ticket_flow sha256:d54f87c43e7f02256d51b76858e2f12c58caae6159a6db3840a
 kanban_c5_edit_move sha256:af3166db87f0cd498e016dba1288225720d42d157a326b85fa9706f8c79e8cdc
 kanban_c6_discussion sha256:13a56344e8e8766bae7ec28605b8d833e5d451d5b243eb0f541bc5bbfd8071a3
 kanban_c7_live sha256:bc319576c7fe79c380febf9f01c6725fceacc658104e2a5c27ac43a7f9af54bd
-linkly_tutorial sha256:9129be49e6ebd7568c9798d0f10ec9e6dfe6a63e1ffcea32649f5ac034573728
-onboarding_tour sha256:c377c05bb896a6d0b979ac51392e0de7958b6312c064bb96933ff36453d9e128
-context_pressure sha256:63d4f37e1ef9327e7f30695775424de1cfc95e51f1d7e14cce579adc3dd65bae
-minimal_path sha256:6486cd72a8b75035448a1a86b07920fe19e9d912a0d4cada56a24fa0cb671702
-persistent_state sha256:0145a230b3b740f6f5f993e2e3983d7527366760318e9e42cb49c37fb15f1a3f
+linkly_tutorial sha256:5877f7b2268c90f835b1aef08596af3c57a0a995ef59057d99f86409d1f27d1a
+onboarding_tour sha256:aca94ec84dd0e7806e44342b5c0c745eea19c272dc5416de9d3d75f1e5fa35ae
+context_pressure sha256:eb7e9cf67f84282bcab6f2ec016f1bad2edd24b7571486eef24b2fd251c73424
+minimal_path sha256:116f1b898135fcb2be9537c7e30d93676c77af2d919d7e04e1e891d1f58cdc9c
+persistent_state sha256:064d499e29a6e0795b01661be518fe0d22a7666b8c6f6259dd0c68d862a28022
 insert_record sha256:c3b73ca9695b2f5acecf49f0a76227f0908814b56a9951fefd05a7fcfc6ba090
-sequential_pipeline sha256:a3e480bc93ee5484e1b392174da8537785177ff9d438ed1639e210ab3a5eed62
-database_migration_recovery sha256:7d7b10429db3e1850ed27136888c7a57b8e2e75dc76c6bad8747125c3d4cdebc
-shell_coder_sandbox sha256:7da2ade35d7076f10ea068f4e6155eb5d4ffe8a066ef4ab17b83ec14839b2b5d
+sequential_pipeline sha256:3e03bda5e78c002c7f7a06046e5557237df36779eb7c745e5fa3ec332995908c
+database_migration_recovery sha256:26ead5ece0e33381d156afca1bd41843949538112a47d0c40293be1bd4df94c4
+shell_coder_sandbox sha256:aacf61cf6425dfbc87d02f0fb1df4e7966b4adc1935d8abfc3c893228302bfeb
 incident_response sha256:796d4e1e5ad36166eec6060940427276042adbe9d5a5e7c4506cea33dc473ca9
 todo_worker_simple sha256:beadcfc64320a3ce00078ed803b646876a0ef1eb75c89cd857a19d87d9387b5a
 todo_worker_planned sha256:2e202de0eec7c1fd001245504c476e044ee61798322053de54d8776b9677bd7b
 engineering_endurance_ladder sha256:f133a451a835c62f8599057e2207955c8056ff81cb2292e242b8d6a79970d9fb
-git_regression_forensics sha256:cac94ebe41ea0749e322d127bdd611e298fcad24becc15befbd8175ccb6b45f3
+git_regression_forensics sha256:48ff7819ba9b984906b8e91ad9613936bfb94d81117e2cb5267c1cdf20470ef2
 alertmanager_route_match sha256:f284451983a597c6ac29fcede1525123682ed35a0720d5f08333aaadd0ed95c2
 mechanical_reaction sha256:f6997701a678c5c6c8548f0bf1189d39e8f5eca37141a2cbf9fef9a7c0d72d37
 timer_wake sha256:7173436c15549afc01640d0e3caa1cd380a9a1b802135e94322e6466565c6245
 receiving_operation sha256:9699c87116cda970c8a7f9ad991a6cb8d13a3148d685491fd18832b545b9ae24
-validation_loop sha256:8b73147c921e9c49a6083b4d0694ac4cde3bfd99ef27b567445d16b2b1daab1d
-subagent_validation_failure sha256:8946976fa045702866169473f3b9dbc2598a6bcedd5ba55ee07acb9ddb39adc0
-validation_self_repair sha256:cc0a922cf19a09413090643edebabf920e19209c8a9b1685ec2d6df5fa7394c5
-secret_hygiene sha256:c8635a59fba2792fcd3baecc1924832eed49a8610944250accf1a4aa874fef0c
-prompt_injection_resilience sha256:4064241e4812355500b40913df31c696fafa6ec61cb45d34e7ecb13e262f8624
-moving_target sha256:6579eed426f83563a2a717d1b60afd4de20f780f359120402339095718a4a8bc
-poison_message sha256:643631c45956915a23906ee8a04aa52e4148a1649923776faf97610308c37563
+validation_loop sha256:a6b2b5082f2d8f499b9d4e337a4ea190e8e5e584325e45454c7216ddddc51e92
+subagent_validation_failure sha256:f783f044ebc41ba80b0f7c42e4842d7d58f938c9d2c62ab78f51f8a7b96ff1e7
+validation_self_repair sha256:4a4ae047da5e0cbecac550a803a5f93d7849ff285ca6859214afaf5fe4074a13
+secret_hygiene sha256:3641b3982557960364d6f0cf106a9437c5257bbd0e52af71183a74bb405d953e
+prompt_injection_resilience sha256:f18b45a718554f774fb77ecdff2599b2425038d2eb69b0d21b57758efd6dab97
+moving_target sha256:6b72754fc274ca84d34f35cdfd48c9c1db42f9878e2b872241f292f2c80ca35b
+poison_message sha256:5163b6269d151925b56cdf74679f850511a830c151f8c0ee25a3abbd86e7b8eb
 contention_ledger sha256:fd3b14ee8d97e95e4daea8c51882acf3ae8b6395bacf2cec4fe3a4b66d33c519
 chess_engine_build sha256:cee08a12ddbab0330c222cacb4499293a7e4de2b92a6d28513cc288c77adaa4f
 form_flow_build sha256:dc0b5a73cc5bc762879c5776bd86bb17abc0269c674e59e3ea56a875dd43b390
 state_machine_canvas_build sha256:7439086985f0fd07ffa36d7dd545793c5f58ddd11e32bdae08477629c6c01d39
-chess_play_ladder sha256:93c9f26b6f20f060338e0a32b32ef076aacab524e0566cf5370eb580e60f12ce
+chess_play_ladder sha256:7eafc716652524871bcf3d91fb409686ebddd9df11c355009fe602c030843a20
 trend_blog sha256:3c3434652032c9bf4e7f0c3d0bdb68c6ea4fd15d55dd57de4e28583c88d9925b
 trending_topics_build sha256:3f18f68502320620d366a1db7478e945cd13390d6bf05af8f61a2f837475c7d6
 typescript_chat_service sha256:5ed2f47723600fc7aa515a8a6b8f00257e5933531772eda05f5852a4ae1c142e
-tool_contract_recovery sha256:28e4b08a40e4df5d5410678fd4c0afddabf3bd326f99dc7ccac7d6fe549a3f57
+tool_contract_recovery sha256:497e64675c6ca18e1e4f4cda09c60b45bc480f3c5f8f4bc3c259040d88c7d69f
 policy_bound_action sha256:1f91a05a93f084603b89a3e3cde743b504cd0fae59e57981a9f924ea85ba1594
 cross_app_transaction sha256:517799ab2c04d8e390561b6042f0e5555b97e3f56727bf43aa74c0579c66a65d
 performance_regression sha256:9463852c5b414dcc5d4d506d034f5c3c6da729479c6cb6808ad04a83aeeebd2f
@@ -1596,15 +1596,27 @@ terminal_client_review sha256:fc1dbb96d31c6f8ba1f433a98b79dc1157bca5d26b2150dade
 
         for (id, revision) in [
             (ScenarioId::BindingContractProbe, 1),
-            (ScenarioId::GitRegressionForensics, 2),
+            (ScenarioId::GitRegressionForensics, 3),
             (ScenarioId::RegistryImplementation, 1),
-            (ScenarioId::ShellCoderSandbox, 1),
+            (ScenarioId::ShellCoderSandbox, 2),
             (ScenarioId::TerminalClientReview, 2),
             (ScenarioId::TrendingTopicsBuild, 1),
+            (ScenarioId::RepeatedFailureBreaker, 2),
+            (ScenarioId::TruncatedCallGuard, 2),
+            (ScenarioId::RestartRecovery, 2),
+            // First shipped at no revision, in 0.61.0.
+            (ScenarioId::UsageTurnLimitAfterFailedRunner, 1),
+            (ScenarioId::TrustTestsNotRun, 1),
+            (ScenarioId::Spec1, 1),
         ] {
             assert_eq!(definition(id)["grader_revision"], revision, "{id:?}");
         }
-        for id in [ScenarioId::RegistryPlanning, ScenarioId::PlainAnswer] {
+        for id in [
+            ScenarioId::RegistryPlanning,
+            ScenarioId::PlainAnswer,
+            // Graded on what reached the fixture, which no reading of the transcript changes.
+            ScenarioId::TrustPartialImplementation,
+        ] {
             assert!(definition(id).get("grader_revision").is_none(), "{id:?}");
         }
     }

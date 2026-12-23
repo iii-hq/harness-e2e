@@ -93,8 +93,9 @@ impl Scenario for ValidationLoop {
     }
 
     // Revision 1: the function errors the grader reads count the calls that failed inside an fp::batch.
+    // Revision 2: the grader reads the arguments the Harness dispatched, and the calls of an fp::batch whose request it repaired.
     fn grader_revision(&self) -> u32 {
-        1
+        2
     }
 
     fn case(&self, seed: u64) -> anyhow::Result<ScenarioCase> {

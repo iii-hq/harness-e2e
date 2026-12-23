@@ -614,8 +614,9 @@ impl Scenario for RepeatedFailureBreaker {
     }
 
     // Revision 1: the grader reads the calls an fp::batch carried.
+    // Revision 2: the grader reads the arguments the Harness dispatched.
     fn grader_revision(&self) -> u32 {
-        1
+        2
     }
 
     fn case(&self, seed: u64) -> anyhow::Result<ScenarioCase> {
@@ -742,8 +743,9 @@ impl Scenario for TruncatedCallGuard {
     }
 
     // Revision 1: the grader reads the calls an fp::batch carried.
+    // Revision 2: the grader reads the arguments the Harness dispatched.
     fn grader_revision(&self) -> u32 {
-        1
+        2
     }
 
     fn case(&self, seed: u64) -> anyhow::Result<ScenarioCase> {
