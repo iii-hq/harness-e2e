@@ -239,6 +239,10 @@ mod tests {
         flattened["messages"][2]["message"]["content"][0]["arguments"] =
             json!({"function": "harness::unobserve", "id": POSTHOOK});
         assert!(unregistered_by_subject(&flattened, POSTHOOK));
+        // And a validator registered that way is the one the probes look for.
+        flattened["messages"][0]["message"]["content"][0]["arguments"] =
+            json!({"function": "harness::observe", "function_id": HOOK});
+        assert_eq!(validator(&flattened).unwrap().0, POSTHOOK);
     }
 
     #[test]

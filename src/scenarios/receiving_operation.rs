@@ -661,8 +661,7 @@ async fn courier_execution(
             continue;
         }
 
-        let transcript = common::unbatched(&context.transcript(session_id).await?);
-        let calls = timeline_calls(&transcript);
+        let calls = timeline_calls(&context.transcript(session_id).await?);
         no_forbidden_calls &= calls
             .iter()
             .all(|call| COURIER_FUNCTIONS.contains(&call.function_id.as_str()));
@@ -899,6 +898,8 @@ struct CallAt {
 }
 
 fn timeline_calls(transcript: &Value) -> Vec<CallAt> {
+    // A courier's transcript comes as recorded; the root's is this view already.
+    let transcript = &common::unbatched(transcript);
     transcript
         .get("messages")
         .and_then(Value::as_array)
@@ -1441,9 +1442,7 @@ mod tests {
             ]
         };
         let parsed = |field: &str, to: Value| json!([{ "path": format!("/{field}"), "kind": "parsed", "from": to.to_string(), "to": to }]);
-        let read = |messages: Vec<Value>| {
-            timeline_calls(&common::unbatched(&json!({ "messages": messages })))
-        };
+        let read = |messages: Vec<Value>| timeline_calls(&json!({ "messages": messages }));
         let wake = |payload: Value, repairs: Value| {
             let calls = read(sent("call", OBSERVE, payload, repairs).to_vec());
             is_completion_wake(&calls[0], &names)
@@ -1508,6 +1507,13 @@ mod tests {
                 ["INSERT INTO done VALUES (1)"]
             );
         }
+        // A batch reads as the calls it carried.
+        let carried = json!([{ "function": "database::execute" }]);
+        let mut batch = sent("b", "fp::batch", json!({ "calls": carried }), json!(null));
+        batch[1]["message"]["details"] = json!({ "results": [
+            { "id": "0", "function": "database::execute", "status": "ok" },
+        ] });
+        assert_eq!(read(batch.to_vec())[0].function_id, "database::execute");
     }
 
     #[test]

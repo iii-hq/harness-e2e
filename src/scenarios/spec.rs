@@ -826,6 +826,7 @@ mod tests {
             is_error: Some(false),
             error_code: None,
             details: None,
+            unsent: false,
         };
         let calls = [call("shell::exec"), call("shell::exec"), call("state::get")];
         let judged: Vec<bool> = compiled

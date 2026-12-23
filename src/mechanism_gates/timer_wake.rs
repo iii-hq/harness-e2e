@@ -258,6 +258,7 @@ mod tests {
         let mut as_text = woken(SUB, 12_500, "deepseek-flash");
         let payload = &mut as_text[1]["message"]["content"][0]["arguments"]["payload"];
         *payload = json!(payload.to_string());
+        assert!(reached(&json!({ "messages": as_text.clone() })));
         assert_eq!(gates_of(as_text), late);
         assert_eq!(
             early,

@@ -146,8 +146,12 @@ beside `function`, or whose payload is the JSON text of one object, as the
 request it means, and repairs arguments against the function's schema,
 recording each repair on the call's result (`origin.reconciled`); the grader
 reads the call the way the function received it. A call the Harness refused
-unread stays as written. The report keeps the transcript as the stack
-recorded it.
+unread stays as written, and one its repeated-failure breaker answered reads
+as the call it repeats. That call was not sent: a grader that counts what a
+function received leaves it out (`ObservedFunctionOutcome::unsent`), and one
+that counts what the session tried keeps it. The audit judges calls on the
+same reading, and looks for secrets in the transcript as recorded. The
+report keeps the transcript as the stack recorded it.
 
 Harness invariants hold on every native run that passed, whatever its gates.
 They belong to no scenario's digest; the run's `harness_violations` records

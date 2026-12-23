@@ -271,22 +271,17 @@ fn spawns<'a>(
             continue;
         };
         let lineage = lineages[parent];
-        let children = spawned_children(transcript);
-        // What a spawn asked for is what the Harness dispatched, not what the model wrote.
-        let dispatched = crate::scenarios::common::dispatched(transcript);
-        for invocation in crate::scenarios::common::function_invocations(&dispatched) {
-            if invocation.call.function_id != "harness::spawn" {
-                continue;
-            }
-            let Some(child) = invocation
-                .call_id
-                .as_deref()
-                .and_then(|call| children.get(call))
-                .and_then(|child| sessions.get(child.as_str()).copied())
+        // What a spawn asked for is what the Harness dispatched, not what the
+        // model wrote, and its child is the one its own answer names.
+        let spawned = crate::scenarios::common::answered(transcript, "harness::spawn");
+        for (arguments, answer) in spawned {
+            let Some(child) = answer
+                .as_ref()
+                .and_then(fresh_child)
+                .and_then(|child| sessions.get(child).copied())
             else {
                 continue;
             };
-            let arguments = invocation.call.arguments;
             let named = |pointer| arguments.pointer(pointer).is_some_and(|v| !v.is_null());
             let child_lineage = Lineage {
                 profile: named("/agent") || (lineage.profile && !named("/options/system_prompt")),
@@ -398,25 +393,13 @@ fn routing(
     violations
 }
 
-/// The child session each successful, fresh spawn started, by call id. A
+/// The child session a successful, fresh spawn started, from its result. A
 /// reused session kept generations from before this spawn.
-fn spawned_children(transcript: &Value) -> BTreeMap<&str, String> {
-    transcript
-        .get("messages")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|entry| entry.get("message"))
-        .filter(|message| text(message, "/role") == Some("function_result"))
-        .filter(|message| message.get("is_error").and_then(Value::as_bool) != Some(true))
-        .filter(|message| message.pointer("/details/reused").and_then(Value::as_bool) != Some(true))
-        .filter_map(|message| {
-            Some((
-                text(message, "/function_call_id")?,
-                text(message, "/details/child_session_id")?.to_string(),
-            ))
-        })
-        .collect()
+fn fresh_child(result: &Value) -> Option<&str> {
+    let fresh = result["is_error"] != true && result["details"]["reused"] != true;
+    result["details"]["child_session_id"]
+        .as_str()
+        .filter(|_| fresh)
 }
 
 /// A session that runs with the subject's thinking switch off for its
@@ -919,6 +902,47 @@ mod tests {
             .set("metrics", "/by_session/1/by_model/0/model", json!("n"))
             .check(&subject());
         assert_eq!(flattened, []);
+
+        // A child the spawn reused, or one a failed spawn names, is not
+        // judged by that spawn.
+        let unjudged = |pointer: &str| {
+            Run::new()
+                .set(
+                    "root",
+                    "/messages/0/message/content/0/arguments/payload",
+                    json!({ "model": "n" }),
+                )
+                .set("root", pointer, json!(true))
+                .check(&subject())
+        };
+        assert_eq!(unjudged("/messages/1/message/details/reused"), []);
+        assert_eq!(unjudged("/messages/1/message/is_error"), []);
+
+        // Call ids repeat from turn to turn: a spawn of an earlier turn that
+        // named a model is not the one that started this child.
+        let at = |turn: &str, mut entry: Value| {
+            entry["origin"] = json!({ "turn_id": turn });
+            entry
+        };
+        let earlier = json!({ "function": "harness::spawn", "model": "n" });
+        let mut first = assistant("e1", 0.01, spawn("c1", json!({})));
+        first["message"]["content"][0]["arguments"] = earlier;
+        let reused_id = Run::new()
+            .set(
+                "root",
+                "/messages",
+                json!([
+                    at("t1", first),
+                    at("t1", spawned("c1", "gone")),
+                    at(
+                        "t2",
+                        assistant("e2", 0.02, spawn("c1", json!({ "task": "count" })))
+                    ),
+                    at("t2", spawned("c1", "child")),
+                ]),
+            )
+            .check(&subject());
+        assert_eq!(reused_id, []);
     }
 
     #[test]

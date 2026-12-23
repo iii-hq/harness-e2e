@@ -350,12 +350,14 @@ fn evaluate_observation(
         .enumerate()
         .filter(|(_, call)| call.function_id == "state::set")
         .collect();
+    // The timer and the write are placed in one list of calls.
+    let timer = calls.iter().position(|call| {
+        call.function_id == OBSERVE && is_timer_arguments(&call.arguments, &names.timer_label)
+    });
     let timer_armed = audit.registrations == 1
         && audit.matching_timers == 1
         && writes.len() == 1
-        && audit
-            .timer_anchor
-            .is_some_and(|timer| timer.position < writes[0].0);
+        && timer.is_some_and(|timer| timer < writes[0].0);
 
     let records = common::observer_fired_records(&observation.transcript)
         .into_iter()
@@ -505,11 +507,6 @@ fn timer_audit(transcript: &Value, names: &Names) -> TimerAudit {
             .into_iter()
             .flatten()
         {
-            // The Harness's task list is no call of the delivery: the graded
-            // call list skips it, and positions here are compared with that list.
-            if common::is_todo_call(block) {
-                continue;
-            }
             let Some((function_id, arguments)) = common::normalized_block_call(block) else {
                 continue;
             };
@@ -884,11 +881,34 @@ pub(crate) mod tests {
             &format!("timer fired {}", signal_token("run")),
             expected_result(),
         );
-        let armed = listed
-            .awards
-            .iter()
-            .find(|award| award.id == TIMER_ARMED.id());
-        assert_ne!(armed.unwrap().awarded, Some(0));
+        let armed = |evaluation: &ObjectiveEvaluation| {
+            let mut awards = evaluation.awards.iter();
+            let award = awards.find(|award| award.id == TIMER_ARMED.id());
+            award.unwrap().awarded
+        };
+        assert_ne!(armed(&listed), Some(0));
+        // Nor do calls cut short before their payload, an observe among
+        // them: a timer armed after the write was not armed before it.
+        let cut = |function: &str| {
+            call_block(
+                "agent_call",
+                json!({ "function": function, "_partial": true }),
+            )
+        };
+        let late = evaluation_of(
+            vec![
+                assistant_entry(vec![
+                    cut("state::get"),
+                    cut(OBSERVE),
+                    state_write(&names),
+                    call_block(OBSERVE, timer_arguments(&names.timer_label)),
+                ]),
+                fired_entry(&names.timer_label),
+            ],
+            &format!("timer fired {}", signal_token("run")),
+            expected_result(),
+        );
+        assert_eq!(armed(&late), Some(0));
 
         // Shortcut: write the value at once, with no timer at all.
         assert_eq!(

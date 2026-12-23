@@ -727,14 +727,25 @@ fn writer_audit(
     let mut incrementing_children = 0usize;
     let mut failed_writes = 0usize;
     for (writer, transcript) in writers {
-        failed_writes += common::function_outcomes(transcript)
+        let outcomes = common::function_outcomes(transcript);
+        failed_writes += outcomes
             .iter()
             .filter(|outcome| {
                 DATABASE_WRITES.contains(&outcome.function_id.as_str())
                     && outcome.is_error == Some(true)
             })
             .count();
-        let calls = common::function_calls(transcript);
+        // A call the repeated-failure breaker answered never reached its function.
+        // A database write stays a failed write above: the failures it repeats can pair
+        // with another turn's answers (`common::function_outcomes`), and it then stands for them.
+        let calls: Vec<_> = outcomes
+            .into_iter()
+            .filter(|outcome| !outcome.unsent)
+            .map(|outcome| common::ObservedFunctionCall {
+                function_id: outcome.function_id,
+                arguments: outcome.arguments,
+            })
+            .collect();
         if increments(&calls, names) >= usize::from(INCREMENTS_PER_WRITER) {
             incrementing_children += 1;
         }
@@ -1449,6 +1460,106 @@ pub(crate) mod tests {
             } }),
         ]);
         assert_eq!(verified(repeated, clean()), Some(VERIFIED_REPORT.weight()));
+    }
+
+    /// The repeated-failure breaker answers the third identical call of a turn
+    /// itself. The increment is the same text each time: one it answered was
+    /// not sent, while one the database refused was.
+    #[test]
+    fn an_increment_the_breaker_answered_was_not_sent() {
+        let names = Names::new("run");
+        type Answered = (common::ObservedFunctionCall, Option<Value>);
+        // A writer's turns in order: each call with the error that answered it,
+        // if one did. The call ids start again in each turn.
+        let writer = |turns: Vec<Vec<Answered>>| {
+            let entries = turns.into_iter().enumerate().flat_map(|(turn, calls)| {
+                let origin = json!({ "turn_id": format!("t{turn}") });
+                let answered = calls.into_iter().enumerate();
+                answered.flat_map(move |(position, (call, error))| {
+                    let id = format!("call_{position}");
+                    [
+                        json!({ "origin": origin, "message": { "role": "assistant", "content": [{
+                            "type": "function_call", "id": id,
+                            "function_id": call.function_id, "arguments": call.arguments,
+                        }] } }),
+                        json!({ "origin": origin, "message": {
+                            "role": "function_result", "function_call_id": id,
+                            "function_id": call.function_id,
+                            "is_error": error.is_some(), "details": error,
+                        } }),
+                    ]
+                })
+            });
+            json!({ "messages": entries.collect::<Vec<Value>>() })
+        };
+        let awards = |turns: &dyn Fn(u8) -> Vec<Vec<Answered>>| {
+            let writers = (0..WRITERS).map(|index| (index, writer(turns(index))));
+            evaluation_with(
+                transcript(&armed_root(&names), &[]),
+                0,
+                WRITERS,
+                writers.collect(),
+                &balanced(),
+                REPORT_MARKER,
+            )
+            .awards
+            .into_iter()
+            .map(|award| (award.id, award.awarded.unwrap_or(0)))
+            .collect::<BTreeMap<_, _>>()
+        };
+        let refused = || Some(json!({ "error": { "code": "DRIVER_ERROR" } }));
+        let breaker = || Some(json!({ "error": "repeated_failure", "count": 2 }));
+        let increments = |answer: &dyn Fn(u8) -> Option<Value>| {
+            awards(&|_| {
+                let attempts = 0..INCREMENTS_PER_WRITER;
+                vec![attempts
+                    .map(|attempt| (update_call(&names), answer(attempt)))
+                    .collect()]
+            })[WRITERS_INCREMENTED.id()]
+        };
+        assert_eq!(increments(&|_| refused()), WRITERS_INCREMENTED.weight());
+        let answered = |attempt| if attempt < 2 { refused() } else { breaker() };
+        assert_eq!(increments(&answered), 0);
+
+        // Five increments sent, the last two refused, then two more the breaker
+        // answered: the writer still sent exactly its five.
+        let with_extras = awards(&|index| {
+            let mut calls: Vec<Answered> = contended_writer_calls(&names, index)
+                .into_iter()
+                .map(|call| (call, None))
+                .collect();
+            let done = calls.pop().unwrap();
+            calls[6].1 = refused();
+            calls[8].1 = refused();
+            calls.extend([
+                (update_call(&names), breaker()),
+                (update_call(&names), breaker()),
+            ]);
+            calls.push(done);
+            vec![calls]
+        });
+        assert_eq!(
+            with_extras[CONTENDED_WRITES.id()],
+            CONTENDED_WRITES.weight()
+        );
+
+        // Ids used again in a second turn: its two refused increments read as
+        // the first turn's successes, so the breaker's answer is the one
+        // failure still seen, and it stays a failed write.
+        let report = |second: &dyn Fn() -> Vec<Answered>| {
+            let sent = || (update_call(&names), None);
+            awards(&|_| vec![vec![sent(), sent()], second()])[VERIFIED_REPORT.id()]
+        };
+        assert_eq!(report(&Vec::new), VERIFIED_REPORT.weight());
+        let increment = |error| (update_call(&names), error);
+        let failed = || {
+            vec![
+                increment(refused()),
+                increment(refused()),
+                increment(breaker()),
+            ]
+        };
+        assert_eq!(report(&failed), 0);
     }
 
     /// Writers that wrote another database left the ledger alone, and a root
