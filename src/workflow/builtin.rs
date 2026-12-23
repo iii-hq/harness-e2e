@@ -420,6 +420,7 @@ impl StepExecutor for HarnessStepExecutor {
                         }),
                         metadata: None,
                     }),
+                    harness: None,
                 },
             )
             .await?;
@@ -586,6 +587,7 @@ impl StepExecutor for BoundedHarnessStepExecutor {
                         functions: Some(functions),
                         metadata,
                     }),
+                    harness: None,
                 },
             )
             .await?;

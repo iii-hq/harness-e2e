@@ -213,6 +213,7 @@ impl RunRequest {
             provider_options: None,
             priced: None,
             context_window: None,
+            harness: None,
         }
     }
 }
@@ -2928,6 +2929,7 @@ mod tests {
                 )]),
             },
             crate::report::ModelArtifact {
+                harness: None,
                 model: record.request.model.clone(),
                 provider: record.request.provider.clone(),
                 agent: None,

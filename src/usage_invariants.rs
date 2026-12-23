@@ -529,6 +529,7 @@ mod tests {
 
     fn subject() -> SubjectConfig {
         SubjectConfig {
+            harness: None,
             model: "m".into(),
             provider: "p".into(),
             agent: None,

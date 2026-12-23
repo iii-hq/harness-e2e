@@ -215,6 +215,7 @@ async fn run_fresh_planner(
                     }),
                     metadata: None,
                 }),
+                harness: None,
             },
         )
         .await
@@ -236,6 +237,7 @@ async fn run_fresh_planner(
             PLANNER_STUCK_TIMEOUT,
             false,
             request.cancellation,
+            false,
         )
         .await
         .context("wait for adaptive planner turn")?;

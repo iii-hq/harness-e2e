@@ -185,6 +185,13 @@ pub struct SendRequest {
     pub session: Option<SessionInit>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub options: Option<SendOptions>,
+    /// The Chat harness that runs the session (`harness::harnesses::list`),
+    /// such as `acp-codex` or `claude-code`. `None` is iii, the Harness's own
+    /// loop. Another harness reads only the message, the model, the reasoning
+    /// effort and the filesystem root of a send: it gets no profile, no
+    /// function policy and no budget.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub harness: Option<String>,
 }
 
 impl SendRequest {
@@ -200,6 +207,7 @@ impl SendRequest {
             idempotency_key: None,
             session: None,
             options: None,
+            harness: None,
         }
     }
 }
@@ -236,7 +244,10 @@ pub struct StatusReportPayload {
     pub status: TurnStatus,
     pub step: u64,
     pub turn_count: u32,
-    pub max_turns: u32,
+    /// Verbose only, and absent from the status of another harness's turn,
+    /// which has no turn limit: `execute` refuses an iii status without it.
+    #[serde(default)]
+    pub max_turns: Option<u32>,
     #[serde(default)]
     pub pending_function_calls: Vec<String>,
     #[serde(default)]
@@ -247,6 +258,15 @@ pub struct StatusReportPayload {
     pub expects_wake: bool,
     #[serde(default)]
     pub result_error: Option<String>,
+    /// Why the turn ended. Another harness's failed turn gives its reason
+    /// here and no `result_error`.
+    #[serde(default)]
+    pub stop_reason: Option<String>,
+    /// Questions to the person the session still waits on. A question ends
+    /// the turn of another harness as completed, and its answer opens the
+    /// turn that goes on.
+    #[serde(default)]
+    pub open_asks: u32,
     #[serde(default)]
     pub validation_retries: u32,
     #[serde(default)]
@@ -264,6 +284,9 @@ pub struct TurnCompletedPayload {
     pub terminal: bool,
     #[serde(default)]
     pub result_error: Option<String>,
+    /// Questions to the person still open as the turn ended.
+    #[serde(default)]
+    pub open_asks: u32,
 }
 
 pub type TurnCompletedEvent = Observed<TurnCompletedPayload>;
@@ -377,6 +400,18 @@ pub struct SessionMetricsPayload {
 }
 
 pub type SessionMetricsResponse = Observed<SessionMetricsPayload>;
+
+impl SessionMetricsResponse {
+    /// These metrics as complete: the tree of a session another harness runs
+    /// is settled once its turn has ended.
+    // shortcut: `harness::metrics` reads only iii's turn record, so it never
+    // reports such a session complete; drop this once it does.
+    pub fn complete_at_turn_end(mut self) -> Self {
+        self.normalized.complete = true;
+        self.raw["complete"] = true.into();
+        self
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct CatalogModelPayload {
@@ -1071,7 +1106,7 @@ mod tests {
     }
 
     #[test]
-    fn status_report_keeps_verbose_counters_and_rejects_lean_payloads() {
+    fn status_report_keeps_verbose_counters_and_reads_one_without_a_turn_limit() {
         let mut fixtures: Value = serde_json::from_str(include_str!(
             "../tests/fixtures/contracts/valid-responses.json"
         ))
@@ -1084,11 +1119,34 @@ mod tests {
         assert_eq!(report.transient_resumes, 3);
         assert_eq!(serde_json::to_value(report).unwrap(), *status);
 
+        // Another harness's turn has no limit to report; `execute` refuses
+        // such a status from iii, where it means a lean report.
         status.as_object_mut().unwrap().remove("max_turns");
-        assert!(serde_json::from_value::<StatusReport>(status.clone())
-            .unwrap_err()
-            .to_string()
-            .contains("max_turns"));
+        let report: StatusReport = serde_json::from_value(status.clone()).unwrap();
+        assert_eq!(report.max_turns, None);
+    }
+
+    #[test]
+    fn a_send_names_its_harness_only_when_it_is_not_iii() {
+        let mut send = SendRequest::bare("e2e_run", "Hello.".into());
+        assert!(serde_json::to_value(&send)
+            .unwrap()
+            .get("harness")
+            .is_none());
+        send.harness = Some("acp-codex".into());
+        assert_eq!(serde_json::to_value(&send).unwrap()["harness"], "acp-codex");
+    }
+
+    #[test]
+    fn metrics_settled_by_the_turn_end_read_complete_in_the_report_too() {
+        let metrics: SessionMetricsResponse = serde_json::from_value(serde_json::json!({
+            "root_session_id": "s", "complete": false, "by_session": [],
+            "totals": {"sessions": 1, "turns": 1, "function_calls": 0, "function_call_errors": 0},
+        }))
+        .unwrap();
+        let settled = metrics.complete_at_turn_end();
+        assert!(settled.complete);
+        assert_eq!(serde_json::to_value(&settled).unwrap()["complete"], true);
     }
 
     #[test]

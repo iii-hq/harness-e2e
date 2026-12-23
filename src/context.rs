@@ -388,6 +388,7 @@ impl E2eContext {
                 cancellation,
                 expected_turn_id: None,
                 expected_outcome: TurnStatus::Completed,
+                foreign: false,
             },
         )
         .await
@@ -403,6 +404,7 @@ impl E2eContext {
         stuck_timeout: Duration,
         log_heartbeat: bool,
         cancellation: Option<&watch::Receiver<bool>>,
+        foreign: bool,
     ) -> Result<SessionMetricsResponse> {
         let observer = ContextTreeObserver {
             context: self,
@@ -419,6 +421,7 @@ impl E2eContext {
                 cancellation,
                 expected_turn_id: Some(turn_id),
                 expected_outcome,
+                foreign,
             },
         )
         .await
