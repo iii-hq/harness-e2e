@@ -468,8 +468,6 @@ impl Scenario for ReceivingOperation {
     }
 
     async fn cleanup(&self, context: &E2eContext, run_id: &str) -> anyhow::Result<()> {
-        let names = Names::new(run_id);
-        common::dispose_session_observers(context, &names.root_session).await?;
         if !context.function_exists("database::query").await? {
             return Ok(());
         }
@@ -479,6 +477,7 @@ impl Scenario for ReceivingOperation {
         {
             return Ok(());
         }
+        let names = Names::new(run_id);
         let objects = database_objects(context, &names).await?;
         for kind in ["trigger", "view", "table"] {
             for object in objects.values().filter(|object| object.kind == kind) {
