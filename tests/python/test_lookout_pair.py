@@ -181,6 +181,7 @@ class LookoutPair(unittest.TestCase):
         text = section(report, "### Contrasts of claude")
         self.assertNotIn("BASELINE_ONLY", text)
         self.assertEqual((text.count("outcome"), text.count("realised mdd")), (1, 1))
+        self.assertIn("10000 draws of 462 possible resamples", text)
 
     def test_table_gap_is_listed_for_the_owner_and_scores_zero(self):
         self.cell("claude-iii", level="L2", language=0, flags=["TABLE_GAP:birch", "MANIFEST_MISSING:birch"],

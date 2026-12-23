@@ -510,6 +510,7 @@ def evidence(t):
     write_polls(t)
     if t.vendor:
         source, target = TRANSCRIPTS[t.arm]
+        noted = len(t.record["errors"])
         with t.noting("evidence"):
             t.own(source)
         for path in t.files(source):
@@ -518,6 +519,8 @@ def evidence(t):
                 t.write(name, read(t, path))
                 if path.stat().st_size > READ_MIB * 2 ** 20:
                     raise RuntimeError(f"only its end is kept, {READ_MIB} MiB")
+        if len(t.record["errors"]) > noted:  # parity is read from what is kept, and a part proves none
+            t.record["void"] = t.record["void"] or "transcript"
         t.record["vendor_files"] = vendor_files(t)
     else:
         t.usage.clear()

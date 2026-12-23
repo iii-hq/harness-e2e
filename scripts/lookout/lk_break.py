@@ -37,7 +37,7 @@ STOPS = (("usage-limit", re.compile(r"(?i)llm\.usage_limit|usage limit|usage_lim
                                 r"|^sign in: |^run `.*` in a terminal|(?:refused|rejected) the (?:current )?sign-in"
                                 r"|sign-in (?:was refused|has expired)|please (?:run /login|log ?in again)")))
 # Reasons that say nothing of how the trial ended, so an end by error beside them is still the harness's.
-NOT_A_STOP = {"canary", "other-harness", "leftover", "model", "effort"}
+NOT_A_STOP = {"canary", "other-harness", "leftover", "model", "effort", "transcript"}
 WEB_TOOL = re.compile(r"(?i)web_?(?:fetch|search)|^(?:web|browser)::")
 URL_HOST = re.compile(r"(?i)https?://(?:[^\s/?#\"'@]*@)?([\w.-]+)")
 SKILL_GET = re.compile(r"directory::skills::get\b[^|;&\n]*?\bid[\\\"']*\s*[=:]\s*[\\\"']*([\w./:@-]+)")
@@ -55,7 +55,7 @@ RUNS_IN = ("harness::spawn", "harness::send", "harness::switch")
 FOREIGN = re.compile(CALL + r"(?:\S*::task(?![\w:-])" + NO_HELP + "|(?:" + "|".join(RUNS_IN) +
                      r")\b[^|;&\n]*?\bharness[\\\"']*\s*[=:]\s*[\\\"']*(?!iii\b)\w)")
 SKIPPED = {"L1": {"L", "M", "WV", "C"}, "L2": {"M", "WV", "C"}, "L3": {"WV", "C"}, "L4": set(),
-           "C1": {"L", "M", "WV", "C"}, "C2": {"WV", "C"}}
+           "C1": {"L", "M", "WV", "C"}, "C2": {"WV"}}
 
 
 def thresholds(limit_min):

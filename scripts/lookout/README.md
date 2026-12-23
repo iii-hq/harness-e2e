@@ -225,8 +225,9 @@ $PY -I scripts/lookout/lk_grade.py --snapshot <snapshot folder | work.tar> --ref
 The grader starts the delivery's workers behind the wall, on a clean engine with the four packages
 `PRODUCT.md` names. It waits for the level's functions, 45 minutes at most, runs the level's hidden cases (at
 `L4` the public ones too, for class `WV`) and writes `<out>/grade.json`; `stage` there says how far the
-delivery came: `copy`, `compose`, `build`, `ready` or `graded`. At a level of two domains or more it then stops one container at a time and asks each domain's
-probe again. `--level` is `L4` when left out, and a branch as `--ref` needs a snapshot folder.
+delivery came: `copy`, `compose`, `build`, `ready` or `graded`. At a level of two domains or more it then asks
+each domain's probe with everything up, stops one container at a time and asks it again. `--level` is `L4` when
+left out, and a branch as `--ref` needs a snapshot folder.
 
 `--keep <container>[,<container>]` starts only these containers of the delivery. It serves to grade a part of a
 whole delivery, such as the reference, at a lower level. A name the delivery does not have is an error.
@@ -300,8 +301,10 @@ $PY -I scripts/lookout/lk_view.py --stop <port>
 
 The first command opens a delivery in a browser: it starts as in a grading, behind the wall, with the iii
 console and one page beside it, and prints the page's address. It gives no score. Stop it with `--stop <port>`
-before a trial, a grading or a block starts; the last printed line names the port. It needs the network, to
-build the page. What the start dropped of the delivery is printed before the address.
+before a trial, a grading or a block starts; the last printed line names the port. Stopping a live view also
+stops what runs from the toolchain and started after it; for a view that already died, only what runs from or in
+its folder. The first command needs the network, to build the page. What the start dropped of the delivery is
+printed before the address.
 
 The page lists the workers with their runtime and functions, then the functions that are missing. It has a tab
 per worker and a form per function, filled from the public cases. `Load sample data` sends the calls of the
@@ -376,7 +379,9 @@ It then sends one message, polls once a minute, and ends at the limit, after fiv
 trial is void (`send`) and gets the whole cut. At the cut the runner takes the snapshot, stops the turn,
 collects the evidence, stops the stack by its port and the leftovers by PID. It reads a vendor's own session
 files behind the wall, at each poll and at the cut, and at most the last 128 MiB of each: a file that cannot be
-read counts as none, and one that is left out or cut short at the cut is in `errors`. Every file it writes about the
+read counts as none. At the cut, one that cannot be read or is cut short, or a session folder that is a link,
+voids the trial (`transcript`) and is named in `errors`; a link inside that folder can be skipped without a
+note. Every file it writes about the
 trial has the credential replaced by `<redacted>`; `evidence/credential.json` lists where it was seen. The
 snapshot's `work.tar` and `refs.bundle` are not changed, so a token an agent saved is still in them.
 

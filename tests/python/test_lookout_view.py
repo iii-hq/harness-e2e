@@ -106,11 +106,12 @@ class LookoutView(unittest.TestCase):
         path.write_text(f"#!{interpreter}\n{body}")
         path.chmod(0o755)
 
-    def processes(self, pid=None, cwd="/", listening="exit 1"):
-        """What `ps` and `lsof` list: nothing, or one process of this user in `cwd`. Nothing listens by default."""
+    def processes(self, pid=None, cwd="/", listening="exit 1", exe="/bin/sh"):
+        """What `ps` and `lsof` list: nothing, or this user's `exe` running in `cwd`. Nothing listens by default."""
         now = time.strftime("%a %b %d %H:%M:%S %Y", time.localtime(time.time() + 5))
         self.fake("ps", f"echo '{pid} {os.getuid()} {now}'\n" if pid else "")
-        self.fake("lsof", f"[ \"$1\" = -nP ] && {{ {listening}; exit; }}\nprintf 'p{pid or 1}\\nfcwd\\nn{cwd}\\n'\n")
+        self.fake("lsof", f"[ \"$1\" = -nP ] && {{ {listening}; exit; }}\n"
+                          f"printf 'p{pid or 1}\\nfcwd\\nn{cwd}\\nftxt\\nn{exe}\\n'\n")
 
     def start(self):
         record = VIEW.start(self.snapshot)
@@ -207,11 +208,29 @@ class LookoutView(unittest.TestCase):
         with mock.patch.object(STACK, "down", stopped), \
                 mock.patch.object(GRADE, "_stop", wraps=GRADE._stop) as leftovers:
             VIEW.stop(record["port"])
-        leftovers.assert_called_once_with(record["view"], record["t0"])
+        leftovers.assert_called_once_with(record["view"], record["t0"], shared=True)
         self.assertEqual(Path(self.tmp, "calls").read_text().splitlines()[-1], f"kill --port {record['port']}")
         self.assertFalse(STACK._alive(record["pid"]))
         with self.assertRaisesRegex(RuntimeError, "no view on port"):
             VIEW.stop(record["port"])
+
+    def test_a_reused_pid_is_not_the_views(self):
+        record, _ = self.start()
+        self.processes(record["pid"], exe=f"{self.tool}/bin/node")
+        with self.assertRaisesRegex(RuntimeError, "no longer the view's"):
+            VIEW.stop(record["port"])
+        self.assertNotIn("kill", Path(self.tmp, "calls").read_text())
+
+    def test_a_dead_view_does_not_sweep_the_toolchain(self):
+        record, _ = self.start()
+        self.end()
+        self.processes(record["pid"] + 1, exe=f"{self.tool}/bin/node")
+        with mock.patch.object(GRADE.os, "kill") as kill, \
+                mock.patch.object(GRADE, "_stop", wraps=GRADE._stop) as leftovers:
+            VIEW.stop(record["port"])
+        kill.assert_not_called()
+        leftovers.assert_called_once_with(record["view"], record["t0"], shared=False)
+        self.assertFalse(Path(record["view"], VIEW.RECORD).exists())
 
     def test_a_view_whose_console_took_another_port_is_stopped(self):
         with mock.patch.dict(os.environ, FAKE_PAGE="3113"), self.assertRaisesRegex(RuntimeError, "took port 3113"):

@@ -150,6 +150,8 @@ def score(grade, rubric):
         answers = [grade["stops"].get(key, {}).get(name) for key in grade["containers"] if key not in owners[name]]
         if live[name] and None in answers:
             flags.append(f"STOPS_MISSING:{name}")
+        # No other container to stop: the probe with everything up is the test. An older grade scores as it did.
+        answers = answers or [grade.get("probed", {}).get(name, True)]
         split[name] = int(live[name] and all(answers) and not any(name in row["domains"] for row in merged))
     for name, d in domains.items():
         if not d["scored"]:

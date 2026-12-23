@@ -231,25 +231,29 @@ class LookoutGradeCases(unittest.TestCase):
             with mock.patch.dict(os.environ, LOOKOUT_RUBRIC=str(SAMPLE)), mock.patch.multiple(
                     GRADE, _started=started, describe=mock.Mock(return_value={}), _ask=mock.Mock(),
                     workers=mock.Mock(return_value={}),
-                    run_cases=lambda port, cases: ran.append("cases") or {}, stop_test=lambda port, keys, asked:
+                    run_cases=lambda port, cases: ran.append([case["id"] for case in cases] or "cases") or {},
+                    stop_test=lambda port, keys, asked:
                     ran.append("stops") or {"asked": sorted(keys), "same": asked is probes}):
                 GRADE.start(result, collector, {}, "run", {"functions": ["f", "g"]}, {}, probes,
                             lambda: (mock.Mock(run="again", sources=collector.sources, containers=containers), {}))
+            self.probed = result["probed"]
             return result["stops"]
 
         ordered = {"a": {}, "b": {"start_after": ["state", "a"]}, "state": {"start_after": ["a"]}}
         seen = [{"f": "a"}, {"f": "a"}]
         self.assertEqual(grade(ordered), {"asked": ["a", "b"], "same": True})
         self.assertEqual(ran, [("run", {"a": None, "b": ["state", "a"], "state": ["a"]}, ["f", "g"]), "cases",
-                               ("again", {"a": None, "b": ["state"], "state": []}, ["f"]), "stops"])
-        # The second start lacks a function of the first, or Compose exited: there is no answer.
-        for second in ({}, None):
+                               ["probe-0-p001"], ("again", {"a": None, "b": ["state"], "state": []}, ["f"]), "stops"])
+        self.assertEqual(self.probed, {"cobalt": False})  # the stubbed probe scores 0
+        # The second start lacks a function of the first or gives it to another worker, or Compose exited: no answer.
+        for second in ({}, {"f": "b"}, None):
             seen = [{"f": "a"}, second]
             self.assertEqual(grade(ordered), {})
         # No delivered container is named: one start serves both.
         seen = [{"f": "a"}]
         grade({"a": {}, "b": {"start_after": ["state"]}, "state": {}})
-        self.assertEqual([row if isinstance(row, str) else row[0] for row in ran], ["run", "cases", "stops"])
+        self.assertEqual([row if isinstance(row, str) else row[0] for row in ran],
+                         ["run", "cases", "probe-0-p001", "stops"])
 
     def test_a_container_that_does_not_come_back_ends_the_stop_test(self):
         self.assertEqual(self.stop_test(lost=["a"]), {"a": {"a": False, "b": True}})

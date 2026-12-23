@@ -142,6 +142,15 @@ class LookoutScore(unittest.TestCase):
         got = score(facts(**core, stops={**stops, "core": {"cobalt": True, "birch": False}}))
         self.assertEqual((got["split"], got["split_score"]), ({"cobalt": 1, "birch": 0}, 0.5))
 
+    def test_a_domain_with_no_other_container_still_needs_its_probe(self):
+        alone = {"owners": {"cobalt": "metal"}, "areas": {"cobalt_one": 1, "cobalt_two": 1, "birch": 0}}
+        # A grade written before the field scores as it did.
+        for change, split in (({"probed": {"cobalt": False}}, 0), ({"probed": {"cobalt": True}}, 1), ({}, 1)):
+            got = score(facts(**alone, **change))
+            self.assertEqual((got["live"]["cobalt"], got["split"]), (True, {"cobalt": split, "birch": 0}), change)
+        # With another container to stop, its answer is the test.
+        self.assertEqual(score(facts(probed={"cobalt": False, "birch": False}))["split_score"], 1)
+
     def test_two_workers_inside_one_domain_cost_nothing(self):
         grade = facts()
         grade["registered"][RUBRIC["domains"]["cobalt"]["functions"][0]] = "metal-2"

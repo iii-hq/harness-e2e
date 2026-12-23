@@ -762,7 +762,7 @@ class LookoutRun(unittest.TestCase):
         self.iii.on["harness::send"] = lambda: writes(self.iii.folder())
         with mock.patch.object(RUN.Trial, "files", swapped):
             folder, record = self.run_trial("claude-cli")
-        self.assertEqual((record["end"], record["void"]), ("quiet", None))
+        self.assertEqual((record["end"], record["void"]), ("quiet", "transcript"))
         self.assertEqual({row["vendor_files"]["lines"] for row in self.polls(folder)}, {1})
         self.assertEqual(record["vendor_files"]["lines"], 1)
         self.assertEqual([error.split(":")[0] for error in record["errors"]], ["evidence/claude/projects/p/s1.jsonl"])
@@ -787,6 +787,7 @@ class LookoutRun(unittest.TestCase):
         self.assertEqual(self.polls(folder)[-1]["vendor_files"]["lines"], len(kept) // 17)
         self.assertEqual(len(record["errors"]), 1)
         self.assertRegex(record["errors"][0], "only its end")
+        self.assertEqual(record["void"], "transcript")
 
     def test_a_folder_of_vendor_files_that_is_a_link_is_never_walked(self):
         outside, walked, real = self.private / "sessions", [], Path.rglob
@@ -804,7 +805,7 @@ class LookoutRun(unittest.TestCase):
         self.iii.on["harness::send"] = plants
         with mock.patch.object(Path, "rglob", rglob):
             folder, record = self.run_trial("claude-cli")
-        self.assertEqual((record["end"], record["void"], record["vendor_files"]["lines"]), ("quiet", None, 0))
+        self.assertEqual((record["end"], record["void"], record["vendor_files"]["lines"]), ("quiet", "transcript", 0))
         self.assertNotIn(f"{folder}/cred/claude-code/projects", walked)
         self.assertEqual(record["errors"], ["evidence: cred/claude-code/projects is a link"])
 

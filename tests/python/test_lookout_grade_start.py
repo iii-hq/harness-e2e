@@ -473,10 +473,10 @@ class LookoutGradeStart(unittest.TestCase):
         with mock.patch.dict(os.environ, LOOKOUT_RUBRIC=str(rubric)), mock.patch.object(GRADE, "PUBLIC", public), \
                 mock.patch.object(GRADE, "stop_test", return_value={"api": {"birch": True}}) as stop_test:
             got, _ = self.grade(self.snapshot(compose), level="L1")
-            self.assertEqual((got["stage"], got["stops"]), ("graded", {}))
+            self.assertEqual((got["stage"], got["stops"], got["probed"]), ("graded", {}, {}))
             stop_test.assert_not_called()
             got, _ = self.grade(self.snapshot(compose), level="L3")
-        self.assertEqual(got["stops"], {"api": {"birch": True}})
+        self.assertEqual((got["stops"], got["probed"]), ({"api": {"birch": True}}, {"birch": True, "ember": True}))
         (port, containers, probes), _ = stop_test.call_args
         self.assertEqual((list(containers), probes), (["api"], dict.fromkeys(["birch", "ember"], [
             {"id": "p001", "steps": []}])))
@@ -488,6 +488,8 @@ class LookoutGradeStart(unittest.TestCase):
         (outside / "profile").write_text("mine")
 
         def cases(port, cases):  # the delivery's workers run by now, and may write all of their folder
+            if not cases:  # the probe, after the graded cases
+                return {}
             run = Path(json.loads(Path(self.tmp, "record.json").read_text())["cwd"])
             (run / "cand").rename(run / "moved")
             (run / "cand").symlink_to(outside)

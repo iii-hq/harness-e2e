@@ -492,8 +492,9 @@ def contrasts(family, data):
                 f"{row['positive']} of {row['n']} blocks positive")
         if "interval" in row:
             low, high = row["interval"]
-            text += (f"; mean {row['mean']:+.3f}, 95% bootstrap interval [{low:+.3f}, {high:+.3f}] over "
-                     f"{row['resamples']} distinct resamples; exact sign test p = {row['sign_test_p']:.4f}; "
+            text += (f"; mean {row['mean']:+.3f}, 95% bootstrap interval [{low:+.3f}, {high:+.3f}] from "
+                     f"{tb_pair.BOOT} draws of {row['resamples']} possible resamples; "
+                     f"exact sign test p = {row['sign_test_p']:.4f}; "
                      f"outcome {row['verdict']} (margin {tb_pair.MARGIN}, provisional); realised mdd {row['mdd']:.3f}")
         else:
             text += f"; {row.get('verdict', 'descriptive')}"

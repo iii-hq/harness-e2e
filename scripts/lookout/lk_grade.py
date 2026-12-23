@@ -398,6 +398,12 @@ def read_public(level):
     return areas
 
 
+def _probe(port, probes, n):
+    """Domain -> the score of its probe in run `n`: a second run in one space would write the same data again."""
+    return {domain: sum(run_cases(port, [{**case, "id": f"probe-{n}-{case['id']}"} for case in cases]).values())
+            for domain, cases in probes.items()}
+
+
 def stop_test(port, containers, probes):
     """Container key -> domain -> whether its probe scores above 0, and no lower with that container stopped.
 
@@ -405,18 +411,13 @@ def stop_test(port, containers, probes):
     """
     stops, runs, there = {}, itertools.count(1), wait_registered(port, (), 0)
 
-    def ask():
-        n = next(runs)  # a second run in one space would write the same data again
-        return {domain: sum(run_cases(port, [{**case, "id": f"probe-{n}-{case['id']}"} for case in cases]).values())
-                for domain, cases in probes.items()}
-
     for key in sorted(containers)[:STOPS] if there else ():
-        before = ask()
+        before = _probe(port, probes, next(runs))
         try:
             _compose(port, "compose::down", key)
         except (RuntimeError, subprocess.TimeoutExpired):
             break
-        after = ask()
+        after = _probe(port, probes, next(runs))
         stops[key] = {domain: 0 < before[domain] <= after[domain] for domain in probes}
         deadline = time.monotonic() + BACK_S
         with contextlib.suppress(RuntimeError, subprocess.TimeoutExpired):  # one that never started fails again
@@ -436,8 +437,8 @@ def _without_order(collector):
     return out
 
 
-def _stop(run, t0):
-    left = lk_stack.leftovers(run, t0)
+def _stop(run, t0, shared=True):
+    left = lk_stack.leftovers(run, t0, shared)
     for sig, seconds in ((signal.SIGTERM, 10), (signal.SIGKILL, 5)):
         for pid in left:
             with contextlib.suppress(ProcessLookupError):
@@ -445,7 +446,7 @@ def _stop(run, t0):
         deadline = time.monotonic() + seconds
         while left and time.monotonic() < deadline:
             time.sleep(0.2)
-            left = [pid for pid in lk_stack.leftovers(run, t0) if pid in left]
+            left = [pid for pid in lk_stack.leftovers(run, t0, shared) if pid in left]
     if left:
         raise RuntimeError(f"processes outlived the stack: pid {', '.join(map(str, left))}")
 
@@ -526,6 +527,7 @@ def start(result, collector, compose, run, level, cases, probes, again):
         result["stage"] = "graded"
         if not probes:
             return
+        result["probed"] = {domain: value > 0 for domain, value in _probe(port, probes, 0).items()}
         if _without_order(collector) == collector.containers:
             result["stops"] = stop_test(port, collector.sources, probes)
             return
@@ -533,8 +535,9 @@ def start(result, collector, compose, run, level, cases, probes, again):
     collector, compose = again()
     with _started(collector, compose, collector.run, _without_order(collector),
                   result["registered"]) as (port, seen, _):
-        # A start that lacks a function of the first one says nothing of a stop: no answer.
-        if set(result["registered"]) <= set(seen or ()):
+        # A start that lacks a function of the first one, or gives it to another worker, says nothing of a stop:
+        # no answer.
+        if result["registered"].items() <= (seen or {}).items():
             result["stops"] = stop_test(port, collector.sources, probes)
 
 
@@ -571,7 +574,7 @@ def grade(snapshot, ref, out, level="L4", keep=None):
     rows = [case for areas in (hidden, public) for cases in areas.values() for case in cases]
     result = {"level": level["id"], "ref": ref, "extra": [], "stage": "copy", "breaches": [], "containers": {},
               "registered": {}, "workers": {}, "areas": {}, "lib_pass": {},
-              "cases": {case["id"]: 0 for case in rows}, "stops": {}}
+              "cases": {case["id"]: 0 for case in rows}, "stops": {}, "probed": {}}
     collector, compose = collect(snapshot, ref, run, keep)
     result["stage"] = "compose"
     result["breaches"] = collector.breaches

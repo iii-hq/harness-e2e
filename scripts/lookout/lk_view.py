@@ -123,11 +123,13 @@ def stop(port):
     if not records:
         raise RuntimeError(f"no view on port {port}")
     for path, record in records:
-        if record["pid"] in lk_stack.leftovers(record["view"], record["t0"]):
+        live = record["pid"] in lk_stack.leftovers(record["view"], record["t0"], shared=False)
+        if live:
             lk_stack.down(port, record["pid"])
         elif lk_stack._answers(port):  # a trial may have taken the port of a view that died
             raise RuntimeError(f"port {port} is no longer the view's: {record['view']}")
-        lk_grade._stop(record["view"], record["t0"])
+        # The `t0` of a dead view claims nothing of the shared toolchain.
+        lk_grade._stop(record["view"], record["t0"], shared=live)
         path.unlink()
 
 

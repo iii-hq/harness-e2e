@@ -243,7 +243,8 @@ def down(port, pid):
         time.sleep(0.2)
 
 
-def leftovers(trial, t0):
+def leftovers(trial, t0, shared=True):
+    """This user's processes since `t0` that run from or in the trial, or, if `shared`, from the toolchain."""
     # `ps` shows a program started through PATH by its bare name, so the executable comes from lsof:
     # the first `txt` of a process is its executable, the next ones are the libraries it maps.
     out = subprocess.run(["lsof", "-a", "-u", str(os.getuid()), "-d", "cwd,txt", "-F", "pfn"],
@@ -258,14 +259,15 @@ def leftovers(trial, t0):
             kind = line[1:]
         elif line[0] == "n":
             files.setdefault((pid, kind), line[1:])
-    trial, tool = os.path.realpath(trial), os.path.realpath(T)
+    trial = os.path.realpath(trial)
+    roots = (trial, os.path.realpath(T)) if shared else (trial,)
 
     def under(pid, kind, *roots):
         return any((files.get((pid, kind), "") + "/").startswith(root + "/") for root in roots)
 
     # `ps` gives whole seconds.
     return [pid for pid, uid, start in _ps() if uid == os.getuid() and start >= int(t0)
-            and (under(pid, "txt", trial, tool) or under(pid, "cwd", trial))]
+            and (under(pid, "txt", *roots) or under(pid, "cwd", trial))]
 
 
 def probe(trial):
