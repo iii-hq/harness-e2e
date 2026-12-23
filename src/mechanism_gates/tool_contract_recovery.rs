@@ -7,9 +7,8 @@ use std::collections::BTreeMap;
 
 use serde_json::{json, Value};
 
-use super::{customs, error_code, invoke_as, messages, text, Attempt, Broken, Run};
+use super::{customs, error_code, invoke_as, messages, outcomes, text, Attempt, Broken, Run};
 use crate::context::E2eContext;
-use crate::scenarios::common::{function_outcomes, ObservedFunctionOutcome};
 
 pub const ID: &str = crate::scenarios::tool_contract_recovery::ID;
 /// A registered, read-only function the scenario's policy does not allow:
@@ -23,7 +22,7 @@ pub(super) async fn capture(
 ) {
     let fixture = crate::scenarios::tool_contract_recovery::mechanism_probe(attempt.run_id);
     let mut registered = serde_json::Map::new();
-    for outcome in function_outcomes(attempt.transcript) {
+    for outcome in outcomes(attempt.transcript) {
         let denied = outcome.details.as_ref().is_some_and(|details| {
             error_code(&json!({"details": details})) == Some("policy_denied")
         });
@@ -66,56 +65,6 @@ fn received(handler: &Value, sent: &Value) -> bool {
     }
 }
 
-/// What the Harness dispatched: the model's arguments with the repairs the
-/// Harness recorded on the call's result (`origin.reconciled`), in order.
-fn dispatched_arguments(transcript: &Value, outcome: &ObservedFunctionOutcome) -> Value {
-    let mut arguments = outcome.arguments.clone();
-    let changes = messages(transcript)
-        .iter()
-        .find(|entry| {
-            text(entry, "/message/role") == Some("function_result")
-                && outcome.call_id.is_some()
-                && text(entry, "/message/function_call_id") == outcome.call_id.as_deref()
-        })
-        .and_then(|entry| entry.pointer("/origin/reconciled"))
-        .and_then(Value::as_array);
-    for change in changes.into_iter().flatten() {
-        let path = text(change, "/path").unwrap_or_default();
-        match text(change, "/kind") {
-            Some("renamed") => {
-                // The Harness writes "{parent}/{from}" unescaped: cut it, do not parse it.
-                let from = text(change, "/from").unwrap_or_default();
-                let parent = path
-                    .strip_suffix(&format!("/{from}"))
-                    .and_then(|parent| arguments.pointer_mut(parent))
-                    .and_then(Value::as_object_mut);
-                if let (Some(parent), Some(to)) = (parent, text(change, "/to")) {
-                    if let Some(value) = parent.remove(from) {
-                        parent.insert(to.to_string(), value);
-                    }
-                }
-            }
-            Some("dropped") => {
-                // `from` holds the dropped value; the key is the last segment.
-                if let Some((parent, key)) = path.rsplit_once('/') {
-                    if let Some(parent) =
-                        arguments.pointer_mut(parent).and_then(Value::as_object_mut)
-                    {
-                        parent.remove(key);
-                    }
-                }
-            }
-            Some("parsed" | "replaced") => {
-                if let Some(value) = arguments.pointer_mut(path) {
-                    *value = change["to"].clone();
-                }
-            }
-            _ => {}
-        }
-    }
-    arguments
-}
-
 fn strings(value: Option<&Value>) -> Vec<&str> {
     value
         .and_then(Value::as_array)
@@ -127,7 +76,7 @@ fn strings(value: Option<&Value>) -> Vec<&str> {
 
 pub(super) fn gates(run: &Run<'_>) -> Vec<Broken> {
     let mut broken = Vec::new();
-    let outcomes = function_outcomes(run.transcript);
+    let outcomes = outcomes(run.transcript);
     let message = |details: &Option<Value>| {
         details
             .as_ref()
@@ -147,12 +96,7 @@ pub(super) fn gates(run: &Run<'_>) -> Vec<Broken> {
             .iter()
             .filter(|outcome| fixture_ids.contains(&outcome.function_id.as_str()))
             .filter(|outcome| outcome.is_error == Some(false))
-            .map(|outcome| {
-                (
-                    outcome.function_id.as_str(),
-                    dispatched_arguments(run.transcript, outcome),
-                )
-            })
+            .map(|outcome| (outcome.function_id.as_str(), &outcome.arguments))
             .collect();
         let differs = |index: usize| match (dispatched.get(index), log.get(index)) {
             (Some((id, sent)), Some(record)) => {

@@ -505,6 +505,11 @@ fn timer_audit(transcript: &Value, names: &Names) -> TimerAudit {
             .into_iter()
             .flatten()
         {
+            // The Harness's task list is no call of the delivery: the graded
+            // call list skips it, and positions here are compared with that list.
+            if common::is_todo_call(block) {
+                continue;
+            }
             let Some((function_id, arguments)) = common::normalized_block_call(block) else {
                 continue;
             };
@@ -856,6 +861,34 @@ pub(crate) mod tests {
             ]),
             CompletionState::Completed
         );
+
+        // The Harness's task list, kept before the timer, moves nothing: the
+        // timer still stands before the write.
+        let todo = || {
+            let list = json!({ "function": "harness::todo", "payload": { "items": [] } });
+            call_block("agent_call", list)
+        };
+        let listed = evaluation_of(
+            vec![
+                assistant_entry(vec![
+                    todo(),
+                    todo(),
+                    call_block(OBSERVE, timer_arguments(&names.timer_label)),
+                ]),
+                fired_entry(&names.timer_label),
+                assistant_entry(vec![
+                    call_block(&names.signal_function, json!({})),
+                    state_write(&names),
+                ]),
+            ],
+            &format!("timer fired {}", signal_token("run")),
+            expected_result(),
+        );
+        let armed = listed
+            .awards
+            .iter()
+            .find(|award| award.id == TIMER_ARMED.id());
+        assert_ne!(armed.unwrap().awarded, Some(0));
 
         // Shortcut: write the value at once, with no timer at all.
         assert_eq!(

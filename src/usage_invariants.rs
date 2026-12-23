@@ -272,7 +272,9 @@ fn spawns<'a>(
         };
         let lineage = lineages[parent];
         let children = spawned_children(transcript);
-        for invocation in crate::scenarios::common::function_invocations(transcript) {
+        // What a spawn asked for is what the Harness dispatched, not what the model wrote.
+        let dispatched = crate::scenarios::common::dispatched(transcript);
+        for invocation in crate::scenarios::common::function_invocations(&dispatched) {
             if invocation.call.function_id != "harness::spawn" {
                 continue;
             }
@@ -906,6 +908,17 @@ mod tests {
             HarnessInvariant::ModelMisrouted,
             "spawned for n",
         );
+
+        // The model beside `function`, with no payload: the Harness spawned for it.
+        let flattened = Run::new()
+            .set(
+                "root",
+                "/messages/0/message/content/0/arguments",
+                json!({ "function": "harness::spawn", "model": "n" }),
+            )
+            .set("metrics", "/by_session/1/by_model/0/model", json!("n"))
+            .check(&subject());
+        assert_eq!(flattened, []);
     }
 
     #[test]

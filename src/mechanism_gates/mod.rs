@@ -20,7 +20,9 @@ use serde_json::{json, Value};
 use crate::context::E2eContext;
 use crate::harness_invariants::{HarnessInvariant, HarnessViolation};
 use crate::report::{E2eRunReport, RunCause};
-use crate::scenarios::common::lock_unpoisoned;
+use crate::scenarios::common::{
+    dispatched, function_outcomes, lock_unpoisoned, ObservedFunctionOutcome,
+};
 use crate::wire::SessionMetricsResponse;
 
 mod agent_profile;
@@ -468,6 +470,13 @@ fn error_code(result: &Value) -> Option<&str> {
 
 fn denied(result: &Value) -> bool {
     error_code(result) == Some("policy_denied")
+}
+
+/// The calls of `transcript` and their results, each call with the arguments
+/// the Harness dispatched: a gate asks what a function was sent, and the
+/// transcript keeps what the model wrote.
+fn outcomes(transcript: &Value) -> Vec<ObservedFunctionOutcome> {
+    function_outcomes(&dispatched(transcript))
 }
 
 fn messages(transcript: &Value) -> &[Value] {

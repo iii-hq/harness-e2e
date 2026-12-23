@@ -661,7 +661,7 @@ async fn courier_execution(
             continue;
         }
 
-        let transcript = context.transcript(session_id).await?;
+        let transcript = common::unbatched(&context.transcript(session_id).await?);
         let calls = timeline_calls(&transcript);
         no_forbidden_calls &= calls
             .iter()
@@ -910,19 +910,11 @@ fn timeline_calls(transcript: &Value) -> Vec<CallAt> {
         })
         // Same calls in the same order, each with the result a later entry holds.
         .zip(common::function_outcomes(transcript))
-        .map(|(entry, mut call)| {
-            let fields: &[&str] = match call.function_id.as_str() {
-                OBSERVE => &["args", "target", "once", "lifecycle"],
-                "harness::spawn" => &["options"],
-                _ => &["statements"],
-            };
-            common::as_dispatched(&mut call.arguments, fields);
-            CallAt {
-                entry,
-                function_id: call.function_id,
-                arguments: call.arguments,
-                failed: call.is_error == Some(true),
-            }
+        .map(|(entry, call)| CallAt {
+            entry,
+            function_id: call.function_id,
+            arguments: call.arguments,
+            failed: call.is_error == Some(true),
         })
         .collect()
 }
@@ -1429,42 +1421,88 @@ mod tests {
         );
         assert_eq!(calls[2].arguments, json!({}));
 
-        // The Harness parses what the model sent as JSON text, and so does the
-        // timeline: an object, a boolean, the whole payload.
-        let wake = |arguments: Value| {
-            let calls = timeline_calls(&json!({ "messages": [wrapped(OBSERVE, arguments)] }));
+        // The timeline reads what the Harness dispatched (`common::unbatched`):
+        // a payload sent as JSON text, and each field the Harness repaired
+        // and recorded on the call's result.
+        let sent = |id: &str, function: &str, payload: Value, repairs: Value| {
+            [
+                json!({ "message": { "role": "assistant", "content": [{
+                    "type": "function_call",
+                    "id": id,
+                    "function_id": "agent_call",
+                    "arguments": { "function": function, "payload": payload },
+                }] } }),
+                json!({ "origin": { "reconciled": repairs }, "message": {
+                    "role": "function_result",
+                    "function_call_id": id,
+                    "function_id": function,
+                    "is_error": false,
+                } }),
+            ]
+        };
+        let parsed = |field: &str, to: Value| json!([{ "path": format!("/{field}"), "kind": "parsed", "from": to.to_string(), "to": to }]);
+        let read = |messages: Vec<Value>| {
+            timeline_calls(&common::unbatched(&json!({ "messages": messages })))
+        };
+        let wake = |payload: Value, repairs: Value| {
+            let calls = read(sent("call", OBSERVE, payload, repairs).to_vec());
             is_completion_wake(&calls[0], &names)
         };
         let observer = row_observer(&names.completion);
-        let args = observer["args"].to_string();
-        assert!(wake(with(observer.clone(), "args", json!(args))));
-        assert!(wake(json!(observer.to_string())));
-        assert!(wake(with(observer.clone(), "once", json!("true"))));
+        assert!(wake(json!(observer.to_string()), json!(null)));
+        let args = with(
+            observer.clone(),
+            "args",
+            json!(observer["args"].to_string()),
+        );
+        assert!(wake(args.clone(), parsed("args", observer["args"].clone())));
+        // Text the Harness did not repair is what the function received.
+        assert!(!wake(args, json!(null)));
+        assert!(wake(
+            with(observer.clone(), "once", json!("true")),
+            parsed("once", json!(true))
+        ));
         // A null sent as text is the default the Harness applied.
-        assert!(wake(with(observer.clone(), "once", json!("null"))));
-        assert!(wake(with(observer.clone(), "target", json!("null"))));
-        let standing = json!({ "once": false }).to_string();
-        assert!(!wake(with(observer, "lifecycle", json!(standing))));
+        assert!(wake(
+            with(observer.clone(), "once", json!("null")),
+            parsed("once", json!(null))
+        ));
+        assert!(wake(
+            with(observer.clone(), "target", json!("null")),
+            parsed("target", json!(null))
+        ));
+        let standing = json!({ "once": false });
+        assert!(!wake(
+            with(observer, "lifecycle", json!(standing.to_string())),
+            parsed("lifecycle", standing)
+        ));
         // The same for the options of a spawn.
-        let options = json!({ "functions": { "allow": [COURIER_FUNCTIONS[0]] } }).to_string();
+        let options = json!({ "functions": { "allow": [COURIER_FUNCTIONS[0]] } });
         let spawns: Vec<Value> = names
             .courier_sessions
             .iter()
-            .map(|session| {
-                wrapped(
+            .flat_map(|session| {
+                sent(
+                    session,
                     "harness::spawn",
-                    json!({ "session_id": session, "options": options }),
+                    json!({ "session_id": session, "options": options.to_string() }),
+                    parsed("options", options.clone()),
                 )
             })
             .collect();
-        let calls = timeline_calls(&json!({ "messages": spawns }));
-        assert!(courier_spawns_are_minimal(&calls, &names));
+        assert!(courier_spawns_are_minimal(&read(spawns), &names));
         // And for the statements of a batch or a transaction.
-        let batch = json!(["INSERT INTO done VALUES (1)"]).to_string();
+        let statements = json!(["INSERT INTO done VALUES (1)"]);
         for function in ["database::executeBatch", "database::transaction"] {
-            let calls = timeline_calls(&json!({ "messages": [
-                wrapped(function, json!({ "statements": batch })),
-            ] }));
+            let calls = read(
+                sent(
+                    "call",
+                    function,
+                    json!({ "statements": statements.to_string() }),
+                    parsed("statements", statements.clone()),
+                )
+                .to_vec(),
+            );
             assert_eq!(
                 common::sql_statements(&calls[0].arguments),
                 ["INSERT INTO done VALUES (1)"]

@@ -581,11 +581,12 @@ pub struct ScenarioObservation {
 }
 
 impl ScenarioObservation {
-    /// The observation as the graders read it: every batch told as the calls
-    /// it carried (`common::unbatched`), and the calls that failed inside
-    /// one, in this session or in a descendant (`children`), among the
-    /// function call errors. The Harness counts a batch as one call, failed
-    /// only when it was refused whole.
+    /// The observation as the graders read it: every call with the arguments
+    /// the Harness dispatched and every batch told as the calls it carried
+    /// (`common::unbatched`), and the calls that failed inside a batch, in
+    /// this session or in a descendant (`children`), among the function call
+    /// errors. The Harness counts a batch as one call, failed only when it
+    /// was refused whole.
     pub(crate) fn unbatched<'a>(mut self, children: impl IntoIterator<Item = &'a Value>) -> Self {
         let failed = |transcript: &Value| {
             let entries = transcript.get("messages").and_then(Value::as_array);

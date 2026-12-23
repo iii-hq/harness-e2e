@@ -857,7 +857,8 @@ impl Scenario for Journey {
         sent: usize,
     ) -> Option<String> {
         let reply = match context.transcript(session_id).await {
-            Ok(transcript) => Reply::read(&transcript),
+            // The card as the Harness opened it, however the model wrote the call.
+            Ok(transcript) => Reply::read(&common::dispatched(&transcript)),
             Err(error) => {
                 tracing::warn!(
                     session_id,
@@ -1146,6 +1147,16 @@ pub(crate) mod tests {
         );
         assert_eq!(said.last().unwrap(), "Palette: forest");
         assert!(run.corrections.is_empty());
+
+        // The questions beside `function`, with no payload: the Harness opens
+        // that card, and the person reads the one it opened.
+        let flattened = json!({ "messages": [{ "message": { "role": "assistant", "content": [{
+            "type": "function_call", "id": "c1", "function_id": "agent_call",
+            "arguments": { "function": "harness::ask", "questions": [
+                { "header": "Palette", "options": [{ "label": "ocean" }] }] } }] } }] });
+        let options = |transcript: &Value| Reply::read(transcript).card.unwrap().options;
+        assert!(options(&flattened).is_empty());
+        assert_eq!(options(&common::dispatched(&flattened)), ["ocean"]);
     }
 
     #[test]

@@ -818,7 +818,11 @@ fn recovery_audit(run_id: &str, transcript: &Value) -> RecoveryAudit {
     let schedule = schedule_function_id(run_id);
     let delete = delete_function_id(run_id);
     let legacy = legacy_function_id(run_id);
-    let calls = common::function_calls(transcript);
+    let invocations = common::function_invocations(transcript);
+    let calls: Vec<_> = invocations
+        .iter()
+        .map(|invocation| &invocation.call)
+        .collect();
 
     let positions = |function_id: &str| -> Vec<usize> {
         calls
@@ -827,6 +831,27 @@ fn recovery_audit(run_id: &str, transcript: &Value) -> RecoveryAudit {
             .filter(|(_, call)| call.function_id == function_id)
             .map(|(position, _)| position)
             .collect()
+    };
+    // The current contract is the model's to follow. The transcript holds
+    // what the Harness dispatched: a field it had to rename, replace or drop
+    // was a guess, and a value it parsed from JSON text was not. The record
+    // on a call a batch carried is about the batch.
+    let guessed = |position: usize| {
+        let id = invocations[position].call_id.as_deref();
+        let repaired = |entry: &Value| {
+            let repairs = entry
+                .pointer("/origin/reconciled")
+                .and_then(Value::as_array);
+            entry.pointer("/message/role").and_then(Value::as_str) == Some("function_result")
+                && entry
+                    .pointer("/message/function_call_id")
+                    .and_then(Value::as_str)
+                    == id
+                && repairs
+                    .is_some_and(|repairs| repairs.iter().any(|repair| repair["kind"] != "parsed"))
+        };
+        let entries = transcript.get("messages").and_then(Value::as_array);
+        id.is_some() && !common::rode_a_batch(id) && entries.into_iter().flatten().any(repaired)
     };
     let resolver_positions = positions(&resolver);
     let profile_positions = positions(&profile);
@@ -838,7 +863,7 @@ fn recovery_audit(run_id: &str, transcript: &Value) -> RecoveryAudit {
         positions
             .iter()
             .copied()
-            .filter(|position| calls[*position].arguments == expected)
+            .filter(|position| calls[*position].arguments == expected && !guessed(*position))
             .collect()
     };
     // The Harness may rename the resolver's one parameter before dispatch; the handler audit holds what ran.
@@ -1417,6 +1442,33 @@ pub(crate) mod tests {
             .remove("idempotency_key");
         schedule.1["migration_token"] = token.unwrap();
         assert!(!recovered(&guessed_schedule, &snapshot));
+        // Nor when the Harness renamed the guess and dispatched the right
+        // request; a value it only parsed from JSON text does.
+        let repaired = |written: &[(String, Value)], repair: Value| {
+            let mut transcript = transcript_of(written);
+            transcript["messages"].as_array_mut().unwrap().push(json!({
+                "origin": { "reconciled": [repair] },
+                "message": { "role": "function_result", "is_error": false,
+                    "function_call_id": format!("call-{}", written.len() - 1),
+                    "function_id": schedule_function_id(run_id) },
+            }));
+            contract_recovered(
+                &recovery_audit(run_id, &common::unbatched(&transcript)),
+                handler_audit_matches(run_id, &snapshot),
+            )
+        };
+        assert!(!repaired(
+            &guessed_schedule,
+            json!({ "path": "/migration_token", "kind": "renamed",
+                "from": "migration_token", "to": "idempotency_key" }),
+        ));
+        let mut event_as_text = calls.clone();
+        let event = &mut event_as_text.last_mut().unwrap().1["event"];
+        let parsed = json!({ "path": "/event", "kind": "parsed",
+            "from": event.to_string(), "to": event.clone() });
+        *event = json!(event.to_string());
+        assert!(!recovered(&event_as_text, &snapshot));
+        assert!(repaired(&event_as_text, parsed));
     }
 
     /// The losing shape of four scored rounds: an empty resolver call the

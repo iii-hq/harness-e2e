@@ -281,10 +281,7 @@ fn evaluation_of(
         active_bindings,
     }: Totals,
 ) -> ObjectiveEvaluation {
-    let mut calls = common::function_calls(transcript);
-    for call in &mut calls {
-        common::as_dispatched(&mut call.arguments, &["filters", "target", "value"]);
-    }
+    let calls = common::function_calls(transcript);
     // A call the Harness refused registered nothing and wrote nothing: the
     // error counts once, against the clean completion.
     let refused: Vec<bool> = common::function_outcomes(transcript)
@@ -576,7 +573,8 @@ pub(crate) mod tests {
             names,
             &source_value(7),
             &run.mirror,
-            &json!({ "messages": messages }),
+            // As the suite hands it over: the calls as the Harness dispatched them.
+            &common::unbatched(&json!({ "messages": messages })),
             "Mirror created.",
             run.totals,
         )
@@ -808,14 +806,36 @@ pub(crate) mod tests {
         };
         check(refused, &[clean]);
         check(|r| r.totals.active_bindings = 1, &[clean]);
-        // Objects sent as JSON text: the Harness parsed them before the call.
+        // Objects sent as JSON text: the Harness parsed them before the call
+        // and recorded each repair on the call's result.
         let as_text: Edit = |r| {
-            for (call, field) in [(0, "filters"), (1, "filters"), (1, "target"), (2, "value")] {
-                let argument = &mut r.calls[call]["arguments"][field];
-                *argument = json!(argument.to_string());
+            let sent = [
+                (0, &["filters"][..]),
+                (1, &["filters", "target"][..]),
+                (2, &["value"][..]),
+            ];
+            for (call, fields) in sent {
+                let id = format!("call_{call}");
+                r.calls[call]["id"] = json!(id);
+                let mut repairs = Vec::new();
+                for field in fields {
+                    let argument = &mut r.calls[call]["arguments"][field];
+                    repairs.push(json!({"path": format!("/{field}"), "kind": "parsed",
+                        "from": argument.to_string(), "to": argument.clone()}));
+                    *argument = json!(argument.to_string());
+                }
+                r.records
+                    .push(json!({"origin": {"reconciled": repairs}, "message": {
+                    "role": "function_result", "function_call_id": id, "is_error": false}}));
             }
         };
         check(as_text, &[]);
+        // Text the Harness did not repair is what the function received.
+        let unrepaired: Edit = |r| {
+            let filters = &mut r.calls[0]["arguments"]["filters"];
+            *filters = json!(filters.to_string());
+        };
+        check(unrepaired, &[armed]);
         // The same for the whole payload of a wrapped call.
         let payload_as_text: Edit = |r| {
             for call in &mut r.calls {

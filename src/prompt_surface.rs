@@ -688,39 +688,24 @@ fn plain_spawns(sessions: &[SessionSurface], parent_agent: Option<&str>) -> BTre
                 .pointer("/options/agent")
                 .is_none_or(Value::is_null),
         })
-        .flat_map(|session| messages(&session.transcript))
-        .filter(|entry| text(entry, "/message/role") == Some("assistant"))
-        .flat_map(|entry| {
-            entry
-                .pointer("/message/content")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
+        .flat_map(|session| {
+            // A spawn as the Harness dispatched it, however the model wrote the call.
+            let dispatched = crate::scenarios::common::dispatched(&session.transcript);
+            crate::scenarios::common::function_invocations(&dispatched)
         })
-        .filter(|block| block.get("type").and_then(Value::as_str) == Some("function_call"))
-        .filter_map(|call| {
-            let arguments = call.get("arguments")?;
-            // The agent_trigger meta-function wraps the target and its payload.
-            let payload = match text(call, "/function_id")? {
-                "harness::spawn" => arguments,
-                "agent_call" | "agent_trigger"
-                    if text(arguments, "/function") == Some("harness::spawn") =>
-                {
-                    arguments.get("payload")?
-                }
-                _ => return None,
-            };
-            let plain = payload.get("agent").is_none_or(Value::is_null)
+        .filter(|spawn| spawn.call.function_id == "harness::spawn")
+        .filter(|spawn| {
+            let payload = &spawn.call.arguments;
+            payload.get("agent").is_none_or(Value::is_null)
                 && payload
                     .pointer("/options/system_prompt")
-                    .is_none_or(Value::is_null);
-            let id = text(call, "/id")?;
-            plain.then_some(id)
+                    .is_none_or(Value::is_null)
         })
+        .filter_map(|spawn| spawn.call_id)
         .filter_map(|call_id| {
             results.iter().find_map(|entry| {
                 (text(entry, "/message/role") == Some("function_result")
-                    && text(entry, "/message/function_call_id") == Some(call_id))
+                    && text(entry, "/message/function_call_id") == Some(call_id.as_str()))
                 .then(|| text(entry, "/message/details/child_session_id"))?
             })
         })
@@ -1008,8 +993,16 @@ mod tests {
             "profiled",
             json!({ "task": "t", "agent": "lead" }),
         ));
+        // As the Harness dispatched them: a payload sent as JSON text names
+        // its profile, and fields beside `function` are a spawn all the same.
+        let as_text = json!({ "task": "t", "agent": "lead" }).to_string();
+        spawns.extend(spawn("c4", "profiled_text", json!(as_text)));
+        let mut flattened = spawn("c5", "flattened", json!(null));
+        flattened[0]["message"]["content"][0]["arguments"] =
+            json!({ "function": "harness::spawn", "task": "t" });
+        spawns.extend(flattened);
         let root = session("root", &aid("root", false), "*", spawns);
-        let children = ["plain", "custom", "profiled"].map(|id| {
+        let children = ["plain", "custom", "profiled", "profiled_text", "flattened"].map(|id| {
             let mut child = session(id, &aid(id, false), "*", vec![]);
             child.frozen_prompt = Some("Custom.".into());
             child
@@ -1021,9 +1014,10 @@ mod tests {
 
         assert_eq!(
             invariants(&violations),
-            [HarnessInvariant::FrozenPromptDrift]
+            [HarnessInvariant::FrozenPromptDrift; 2]
         );
         assert!(violations[0].detail.starts_with("session plain "));
+        assert!(violations[1].detail.starts_with("session flattened "));
     }
 
     #[test]

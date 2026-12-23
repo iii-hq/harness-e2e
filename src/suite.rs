@@ -3000,8 +3000,9 @@ async fn execute(
         );
     }
     capture_harness_trends(context, session_id, report, HARNESS_TREND_READS).await;
-    // The graders read a batch as the calls it carried; the report and the
-    // Harness's own checks keep what the stack recorded.
+    // The graders read each call as the Harness dispatched it and a batch as
+    // the calls it carried; the report keeps what the stack recorded, and the
+    // Harness's own checks read the dispatched arguments where they need them.
     let mut observation = observation.unbatched(report.child_transcripts.values());
     if !observation.case.deliverable_contract.artifacts.is_empty() {
         let captured = module.capture(context, &observation, run_id).await;
