@@ -1117,6 +1117,52 @@ cargo run --locked --bin harness-e2e -- run \
   --scenario todo_worker_simple
 ```
 
+Run a scenario in another Chat harness of that stack, to compare it with iii:
+
+```bash
+cargo run --locked --bin harness-e2e -- run \
+  --url ws://127.0.0.1:49134 \
+  --harness acp-codex \
+  --model gpt-6.3-astra \
+  --provider acp-codex \
+  --scenario plain_answer
+```
+
+`--harness` (or `HARNESS_E2E_HARNESS`) takes an id that
+`harness::harnesses::list` reports as `ready`, such as `acp-codex` (the
+`acp-client` worker) or `claude-code` (the `provider-claude-code` worker).
+`--model` and `--provider` are then that harness's own names, from
+`<namespace>::harness::models`. Such a run differs from one in iii:
+
+- The other harness reads only the message, the model, the reasoning effort
+  and the filesystem root of the send. It gets no agent profile (`--agent` is
+  refused), no function policy, no budget and no output contract.
+- It reports no tokens and no cost. The report's subject names the harness,
+  with model limits of 0.
+- The checks of iii's own loop are skipped: the prompt surface and the harness
+  invariants.
+- Scenarios whose turns or gates are iii's own are refused: composite and
+  adaptive flows, scenarios with mechanism gates, the memory cases, the
+  Harness contract and mechanism tests, the judge tests, and the usage replay
+  of a spent turn limit. A scenario graded on iii function ids
+  (`minimal_path`, `git_regression_forensics`) runs, without the points those
+  calls earn.
+- `--runs-dir` is refused: the runs history is keyed by model and provider,
+  not by harness.
+- The stuck timeout sees progress only in the function calls of the
+  transcript: a turn that makes none for that long is stopped.
+- A question to the person, such as Claude Code's folder-trust card, ends the
+  other harness's turn, and its answer opens the turn that goes on. The run
+  waits for that turn. A question nobody answers within the stuck timeout, or
+  whose answer starts no turn, ends the run as an infrastructure failure: it
+  gets no score and stays out of the mean.
+- A provider stall is not detected on another harness, so a run cut short by
+  its provider counts against the subject there.
+- A run that fails is graded on what it left behind, as in iii, once its
+  turn has ended. The other harness's background work is not stopped first,
+  so those files can still change while they are graded.
+- Test plans and Release Control dispatches always run in iii.
+
 ## Scenarios
 
 Every scenario is a built-in module under `src/scenarios/`. The module owns
