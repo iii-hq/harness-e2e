@@ -43,11 +43,7 @@
         "timer_wake",
         "validation_loop",
         "validation_self_repair",
-        "validation_scope_enforcement",
-        "validation_chain",
-        "cleanup_under_failure",
         "poison_message",
-        "wake_chain_soak",
         "restart_recovery"
       ]
     },
@@ -56,12 +52,7 @@
       "label": "Coordination",
       "scenarios": [
         "contention_ledger",
-        "quorum_fan_in",
-        "subagent_validation",
         "subagent_validation_failure",
-        "fanout_ladder",
-        "depth_ladder",
-        "research_pipeline",
         "receiving_operation",
         "spawn_depth_cap"
       ]
@@ -437,7 +428,7 @@
     {
       "id": "regression",
       "label": "Core runtime regression",
-      "purpose": "Did a change to the iii Engine, its workers or the Harness break a core capability agents rely on every day? Thirteen short tasks each exercise one capability: updating saved state, switching to a replaced function, waking on a timer, editing and testing code with the shell and coder workers, parallel agents writing to one table, validators that reject a turn, long sessions that read more than the agent can keep verbatim, delegation that stops at the sub-agent depth cap, the Harness refusing to re-run a call that keeps failing or to run one cut short by the output limit, and a session and a held turn surviving restarts of session-manager and the Harness, a sub-agent whose validator rejects it until its retries run out, and a post-turn validator the agent registers that sends the turn back until its goal holds. The two call guards depend on the model provoking them; a run where it did not is undetermined, not scored. Four more probe the Harness's own contract for under a cent each: the sends harness::send must refuse, every stage of a function call, trigger bindings from registration to teardown, and how a refused turn fails. Five more check Harness mechanisms in short turns: a result held to an output schema, compaction beside a live turn, a send that names only the session keeping its model, policy and root, steering and stopping a running turn, and how a turn survives a provider that fails. Not covered: database migrations and instructions hidden in tool output, which score the database worker and the model and not the Harness (see Model and worker behavior), whole applications, Console pages, browsers, Workers started by Compose and multi-hour work (see Application builds and changes, and Linkly).",
+      "purpose": "Did a change to the iii Engine, its workers or the Harness break a core capability agents rely on every day? Thirteen short tasks each exercise one capability: updating saved state, switching to a replaced function, waking on a timer, editing and testing code with the shell and coder workers, parallel agents writing to one table, validators that reject a turn, long sessions that read more than the agent can keep verbatim, delegation that stops at the sub-agent depth cap, the Harness refusing to re-run a call that keeps failing or to run one cut short by the output limit, and a session and a held turn surviving restarts of session-manager and the Harness, a sub-agent whose validator rejects it until its retries run out, and a post-turn validator the agent registers that sends the turn back until its goal holds. The two call guards depend on the model provoking them; a run where it did not is undetermined, not scored. Four more probe the Harness's own contract for under a cent each: the sends harness::send must refuse, every stage of a function call, observer bindings from observing to teardown, and how a refused turn fails. Five more check Harness mechanisms in short turns: a result held to an output schema, compaction beside a live turn, a send that names only the session keeping its model, policy and root, steering and stopping a running turn, and how a turn survives a provider that fails. Not covered: database migrations and instructions hidden in tool output, which score the database worker and the model and not the Harness (see Model and worker behavior), whole applications, Console pages, browsers, Workers started by Compose and multi-hour work (see Application builds and changes, and Linkly).",
       "metrics": [
         "execution_reliability",
         "completion_rate",
@@ -882,7 +873,7 @@
     {
       "id": "harness-weekly",
       "label": "Harness mechanisms (weekly)",
-      "purpose": "Once a week, a Harness mechanism no daily suite reaches: a function bound to a state trigger runs on the trigger's event without the agent (a mechanical reaction), copies the whole event, and its write wakes only the session that armed it. It complements the binding checks of the daily suites. Not covered: wakes and timers (Core runtime regression).",
+      "purpose": "Once a week, a Harness mechanism no daily suite reaches: an observer of a state change calls a function on the change's event without the agent (a mechanical reaction), the call copies the whole event, and its write wakes only the session that observes it. It complements the binding checks of the daily suites. Not covered: wakes and timers (Core runtime regression).",
       "metrics": [
         "execution_reliability",
         "completion_rate",

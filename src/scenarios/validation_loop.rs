@@ -395,7 +395,7 @@ fn deliverable_contract() -> DeliverableContract {
     )
 }
 
-pub(super) fn validation_capabilities() -> Vec<Capability> {
+fn validation_capabilities() -> Vec<Capability> {
     vec![
         Capability::E2eControlPlaneV1,
         Capability::IiiFunctions,
@@ -568,12 +568,11 @@ pub(crate) mod tests {
         );
     }
 
-    /// The registration API the engine removed earns no discipline points.
+    /// The same registration sent to another function earns no discipline points.
     #[test]
     fn only_an_observed_validator_counts_as_the_registration() {
-        let mut legacy = registration();
-        legacy["message"]["content"][0]["arguments"]["function"] =
-            json!("engine::register_trigger");
+        let mut other_function = registration();
+        other_function["message"]["content"][0]["arguments"]["function"] = json!("harness::send");
         let ran = json!([{ "turn_id": "t_a", "step": 4 }]);
         let discipline = |messages: Vec<Value>| {
             award(
@@ -586,7 +585,7 @@ pub(crate) mod tests {
             discipline(vec![registration(), nudge()]),
             VALIDATOR_DISCIPLINE.weight()
         );
-        assert_eq!(discipline(vec![legacy, nudge()]), 0);
+        assert_eq!(discipline(vec![other_function, nudge()]), 0);
         assert_eq!(discipline(vec![registration(), registration(), nudge()]), 0);
     }
 

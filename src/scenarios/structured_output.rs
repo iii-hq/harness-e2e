@@ -3,7 +3,7 @@
 //! native structured output when `router::models::supports(…,
 //! "structured_output")`, else it offers the synthetic `submit_result` tool.
 //! The turn's `result` must be exactly `{answer: "STRUCT-OK", count: 3}` in
-//! `harness::status` and on the `harness::turn-completed` event, and
+//! `harness::status` and on the `harness::on-turn-completed` event, and
 //! `submit_result` must be called exactly when there is no native support.
 
 use iii_sdk::RegisterFunction;

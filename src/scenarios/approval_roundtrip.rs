@@ -1,7 +1,7 @@
 //! `approval_roundtrip` — a call held for approval runs once when approved
 //! and never when denied.
 //!
-//! The approval gate binds `harness::hook::pre-trigger` on `*` in fail_closed
+//! The approval gate binds `harness::hook::on-pre-call` on `*` in fail_closed
 //! mode (approval-gate `src/configuration.rs`), so every call of every
 //! session waits for a human: the test runs only on `stacks/approvals.yaml`,
 //! in the `approvals` suite, never on the default stack.

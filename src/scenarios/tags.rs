@@ -6,7 +6,7 @@
 //! test as a changed definition.
 //!
 //! A worker counts when the subject calls its functions (by prefix: `state::`
-//! is state, `shell::`/`coder::` is ide, the engine's built-in triggers, timers
+//! is state, `shell::`/`coder::` is ide, the engine's observers, timers
 //! and configuration are engine, and so is discovery when the task depends on
 //! it, as in finding a replaced tool; looking a function up before calling it
 //! does not count) or when it hosts what the subject delivers (compose when the

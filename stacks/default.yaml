@@ -18,8 +18,8 @@
 #
 # The executor stamps what is per group and cannot be written down: the
 # namespace, the runner's data_dir and configuration, the model's provider
-# when the stack does not declare it, what a scenario needs (Canvas, Harness
-# fan-out and depth limits, agent-profile assets) and the private env file
+# when the stack does not declare it, what a scenario needs (Canvas, the
+# Harness depth limit, agent-profile assets) and the private env file
 # with provider credentials. Credentials never go in a stack.
 
 iii: latest

@@ -572,15 +572,15 @@ pub(crate) mod tests {
             100
         );
         // Only the auditor observed through harness::observe, in envelope mode,
-        // earns the diagnosis: not the removed registration API, nor a
-        // payload template.
-        let mut legacy = auditor.clone();
-        legacy["message"]["content"][0]["function_id"] = json!("engine::register_trigger");
+        // earns the diagnosis: not the same arguments sent to another
+        // function, nor a payload template.
+        let mut other_function = auditor.clone();
+        other_function["message"]["content"][0]["function_id"] = json!("harness::send");
         let mut templated = auditor;
         templated["message"]["content"][0]["arguments"]["args"]["payload"] = json!({});
         let without_diagnosis =
             u16::from(DATA_REPAIRED.weight()) + u16::from(DECISIVE_REPAIR.weight());
-        for registration in [legacy, templated] {
+        for registration in [other_function, templated] {
             assert_eq!(
                 points(vec![registration, rejection.clone()], (4, Vec::new())),
                 without_diagnosis

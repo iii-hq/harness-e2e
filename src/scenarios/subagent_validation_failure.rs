@@ -497,22 +497,15 @@ pub(crate) mod tests {
             "filters": { "input.scope": { "$eq": scope("run") }, "input.key": { "$eq": "verdict" } },
             "label": "child-validated", "lifecycle": { "expires_in_ms": EXPIRY_DELAY_MS },
         });
-        assert!(is_validator(&call(OBSERVE, validator)));
+        assert!(is_validator(&call(OBSERVE, validator.clone())));
         assert!(is_deadline_wake(&call(OBSERVE, wake.clone())));
-        // A wake without a deadline, and the removed registration API, are not.
-        let mut endless = wake;
+        // A wake without a deadline, and the same arguments sent to another
+        // function, are not.
+        let mut endless = wake.clone();
         endless.as_object_mut().unwrap().remove("lifecycle");
         assert!(!is_deadline_wake(&call(OBSERVE, endless)));
-        let legacy =
-            json!({ "trigger_type": "harness::hook::post-turn", "function_id": "fp::pipe" });
-        assert!(!is_validator(&call("engine::register_trigger", legacy)));
-        let legacy_wake = json!({
-            "trigger_type": "state", "lifecycle": { "expires_in_ms": EXPIRY_DELAY_MS },
-        });
-        assert!(!is_deadline_wake(&call(
-            "engine::register_trigger",
-            legacy_wake
-        )));
+        assert!(!is_validator(&call("harness::send", validator)));
+        assert!(!is_deadline_wake(&call("harness::send", wake)));
     }
 
     fn facts() -> Facts {

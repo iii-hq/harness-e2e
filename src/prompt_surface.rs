@@ -260,12 +260,11 @@ fn surface_problems(catalog: &Value, registered: &Value) -> (Vec<String>, Vec<St
 /// it accepts. A knob the entry leaves out takes the Harness default.
 fn configuration_problems(value: &Value) -> Vec<String> {
     // The default, plus the stamp scripts/exact_stack_campaign.py puts on a
-    // stack that runs fanout_ladder (max_children 16), depth_ladder (max_depth 6)
-    // or spawn_depth_cap (max_depth 1).
+    // stack that runs spawn_depth_cap (max_depth 1).
     let knobs = [
         ("max_validation_retries", vec![json!(2)]),
-        ("max_children", vec![json!(8), json!(16)]),
-        ("max_depth", vec![json!(3), json!(6), json!(1)]),
+        ("max_children", vec![json!(8)]),
+        ("max_depth", vec![json!(3), json!(1)]),
         ("default_max_turns", vec![json!(500)]),
         ("prompt_cache_sections", vec![json!(true)]),
         ("co_author", vec![json!(true)]),
@@ -1214,18 +1213,16 @@ mod tests {
             "default_max_turns": 500, "prompt_cache_sections": true, "co_author": true,
             "router_timeout_ms": 1,
         });
-        let mut stamped = live.clone();
-        stamped["max_children"] = json!(16);
-        stamped["max_depth"] = json!(6);
         let mut depth_capped = live.clone();
         depth_capped["max_depth"] = json!(1);
         let mut drifted = live.clone();
         drifted["max_validation_retries"] = json!(5);
+        drifted["max_children"] = json!(16);
+        drifted["max_depth"] = json!(6);
         drifted["co_author"] = json!(false);
         drifted["provider_identity_prompt"] = json!("x");
 
         assert_eq!(configuration_problems(&live), Vec::<String>::new());
-        assert_eq!(configuration_problems(&stamped), Vec::<String>::new());
         assert_eq!(configuration_problems(&depth_capped), Vec::<String>::new());
         assert_eq!(configuration_problems(&json!({})), Vec::<String>::new());
         assert_eq!(
@@ -1233,6 +1230,8 @@ mod tests {
             [
                 "retired key provider_identity_prompt is still configured",
                 "max_validation_retries is 5",
+                "max_children is 16",
+                "max_depth is 6",
                 "co_author is false",
             ]
         );

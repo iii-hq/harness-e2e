@@ -1,6 +1,6 @@
 //! `dispatch_pipeline` — the Harness's function-dispatch pipeline, stage by
-//! stage: policy, the `pre_trigger` chain, the target, result normalization,
-//! the `post_trigger` chain, hook holds, and what discovery shows.
+//! stage: policy, the pre-call chain, the target, result normalization,
+//! the post-call chain, hook holds, and what discovery shows.
 //!
 //! The run registers its own fixtures (`pipe_*`) and hooks. The subject's
 //! one turn calls `pipe_echo` and then `pipe_held`, which a hook holds; the
@@ -153,7 +153,7 @@ fn wide_request(run_id: &str) -> Value {
 struct Ledger {
     /// Every fixture invocation: `{fixture, arguments}`.
     calls: Vec<Value>,
-    /// What the pre_trigger observer bound to every fixture saw.
+    /// What the pre-call observer bound to every fixture saw.
     observed: Vec<Value>,
     /// The resolver's two `harness::function::resolve` answers.
     resolves: Vec<Value>,
@@ -213,7 +213,7 @@ fn fixture_answer(name: &str, input: &Value) -> Value {
     }
 }
 
-/// The two chained pre_trigger hooks on `pipe_echo`. `z` runs first by
+/// The two chained pre-call hooks on `pipe_echo`. `z` runs first by
 /// priority although it sorts last by id; it also denies or throws when
 /// the call asks it to.
 fn chain_answer(mark: &str, input: &Value) -> Result<Value, iii_sdk::errors::Error> {
@@ -349,7 +349,7 @@ impl Scenario for DispatchPipeline {
                     RegisterFunction::new_async(move |input: Value| async move {
                         chain_answer(mark, &input)
                     })
-                    .description("E2E dispatch_pipeline chained pre_trigger hook.")
+                    .description("E2E dispatch_pipeline chained pre-call hook.")
                     .metadata(json!({ "internal": true })),
                 ),
             );
@@ -376,7 +376,7 @@ impl Scenario for DispatchPipeline {
                         "mutations": { "content": [{ "type": "text", "text": "N2-REWRITTEN" }] },
                     }))
                 })
-                .description("E2E dispatch_pipeline post_trigger rewrite.")
+                .description("E2E dispatch_pipeline post-call rewrite.")
                 .metadata(json!({ "internal": true })),
             ),
         );
@@ -867,7 +867,7 @@ fn holder(
                 }))
             }
         })
-        .description("E2E dispatch_pipeline holding pre_trigger hook.")
+        .description("E2E dispatch_pipeline holding pre-call hook.")
         .metadata(json!({ "internal": true })),
     )
 }

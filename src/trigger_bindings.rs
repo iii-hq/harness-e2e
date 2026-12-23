@@ -17,7 +17,7 @@ use crate::context::E2eContext;
 use crate::harness_invariants::{HarnessInvariant, HarnessViolation};
 use crate::wire::SessionMetricsPayload;
 
-/// `TriggerOutcome` in `harness/src/subscriptions/fired.rs`.
+/// `FireOutcome` in `harness/src/subscriptions/fired.rs`.
 const OUTCOMES: [&str; 6] = [
     "delivered",
     "delivery_failed",
@@ -32,10 +32,10 @@ const TEARDOWN_POLL: Duration = Duration::from_millis(250);
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct TriggerBindings {
-    /// Every binding the session tree owned before teardown or named in a
-    /// `trigger_fired` record or a wake.
+    /// Every binding the session tree owned before teardown or named in an
+    /// `observer_fired` record or a wake.
     pub subscriptions: BTreeSet<String>,
-    /// The tree's `trigger_fired` records by `outcome` (`missing` without one).
+    /// The tree's `observer_fired` records by `outcome` (`missing` without one).
     pub fired: BTreeMap<String, u64>,
     /// The bindings `harness::teardown` removed; absent when it did not answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -105,19 +105,13 @@ pub fn observe(transcripts: &[Value], listed: impl IntoIterator<Item = String>) 
                 bindings.subscriptions.insert(binding.to_string());
             }
         }
-        // `trigger_fired` is the name transcripts written before 0.26 carry.
-        if !matches!(
-            text(entry, "/custom/custom_type"),
-            Some("observer_fired" | "trigger_fired")
-        ) {
+        if text(entry, "/custom/custom_type") != Some("observer_fired") {
             continue;
         }
         let Some(data) = entry.pointer("/custom/data") else {
             continue;
         };
-        let binding = text(data, "/observer_id")
-            .or_else(|| text(data, "/subscription_id"))
-            .unwrap_or("an unnamed binding");
+        let binding = text(data, "/observer_id").unwrap_or("an unnamed binding");
         bindings.subscriptions.insert(binding.to_string());
         let outcome = text(data, "/outcome");
         *bindings
@@ -141,8 +135,7 @@ pub fn observe(transcripts: &[Value], listed: impl IntoIterator<Item = String>) 
         if outcome != Some("delivered") {
             continue;
         }
-        // Records written before the delivery hop name a wake `notify`.
-        if matches!(text(data, "/target"), Some("harness::send" | "notify")) {
+        if text(data, "/target") == Some("harness::send") {
             *wake_delivered.entry(binding).or_default() += 1;
         }
         if data.get("once").and_then(Value::as_bool) == Some(true) {
@@ -204,8 +197,7 @@ pub async fn verify_teardown(
     }
 }
 
-/// Engine triggers that deliver one of the run's bindings, and bindings a
-/// session still lists.
+/// Engine observers of the run's bindings, and bindings a session still lists.
 pub fn leaks(
     subscriptions: &BTreeSet<String>,
     delivering: &[(String, String)],
@@ -378,8 +370,8 @@ mod tests {
                     1,
                     json!({ "outcome": "fired", "target": "state::set" }),
                 ),
-                json!({ "custom": { "custom_type": "trigger_fired", "data": {
-                    "subscription_id": "sub_b", "target": "state::set", "retired": false,
+                json!({ "custom": { "custom_type": "observer_fired", "data": {
+                    "observer_id": "sub_b", "target": "state::set", "retired": false,
                 } } }),
                 fired(
                     "sub_c",

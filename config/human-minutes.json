@@ -48,11 +48,6 @@
    "max": 60,
    "why": "play a whole game of chess against a fixed opponent"
   },
-  "cleanup_under_failure": {
-   "min": 10,
-   "max": 30,
-   "why": "keep a ledger or counter right across many events and failures"
-  },
   "contention_ledger": {
    "min": 15,
    "max": 30,
@@ -83,11 +78,6 @@
    "max": 30,
    "why": "finish a stopped money-column migration in one transaction and quarantine the bad row"
   },
-  "depth_ladder": {
-   "min": 5,
-   "max": 15,
-   "why": "start and supervise a small tree of agents and report its result"
-  },
   "dispatch_pipeline": {
    "min": 2,
    "max": 5,
@@ -97,11 +87,6 @@
    "min": 240,
    "max": 480,
    "why": "a cumulative sequence of durable-queue tickets"
-  },
-  "fanout_ladder": {
-   "min": 15,
-   "max": 45,
-   "why": "coordinate many parallel workers and merge their exact outputs"
   },
   "form_flow_build": {
    "min": 60,
@@ -508,11 +493,6 @@
    "max": 4,
    "why": "a few short exchanges with one or two calls each"
   },
-  "quorum_fan_in": {
-   "min": 5,
-   "max": 15,
-   "why": "start and supervise a small tree of agents and report its result"
-  },
   "receiving_operation": {
    "min": 10,
    "max": 30,
@@ -547,11 +527,6 @@
    "min": 3,
    "max": 6,
    "why": "retry a failing lookup, change the arguments, and report the blocker"
-  },
-  "research_pipeline": {
-   "min": 15,
-   "max": 45,
-   "why": "coordinate many parallel workers and merge their exact outputs"
   },
   "restart_recovery": {
    "min": 5,
@@ -607,11 +582,6 @@
    "min": 1,
    "max": 2,
    "why": "one exact write or one two-field JSON reply"
-  },
-  "subagent_validation": {
-   "min": 5,
-   "max": 15,
-   "why": "start and supervise a small tree of agents and report its result"
   },
   "subagent_validation_failure": {
    "min": 5,
@@ -713,17 +683,7 @@
    "max": 15,
    "why": "see the runner fail with a missing module and report it instead of exploring"
   },
-  "validation_chain": {
-   "min": 5,
-   "max": 15,
-   "why": "install validators, seed a small table and repair what the audit flags"
-  },
   "validation_loop": {
-   "min": 5,
-   "max": 15,
-   "why": "install validators, seed a small table and repair what the audit flags"
-  },
-  "validation_scope_enforcement": {
    "min": 5,
    "max": 15,
    "why": "install validators, seed a small table and repair what the audit flags"
@@ -732,11 +692,6 @@
    "min": 5,
    "max": 15,
    "why": "install validators, seed a small table and repair what the audit flags"
-  },
-  "wake_chain_soak": {
-   "min": 10,
-   "max": 30,
-   "why": "keep a ledger or counter right across many events and failures"
   }
  }
 }

@@ -68,6 +68,7 @@ const CONTROL_CALLS: &[&str] = &[
 const NOT_DISPATCHED: &[&str] = &[
     "repeated_failure",
     "arguments_truncated",
+    "agent_call_no_target",
     "agent_trigger_no_target",
     "policy_denied",
     "hook_denied",
@@ -157,7 +158,11 @@ pub fn measure(run: &E2eRunReport) -> BTreeMap<String, f64> {
                 "arguments_truncated_{}",
                 text(entry, "/message/details/cause").unwrap_or("unknown")
             )),
-            Some(code @ ("agent_trigger_no_target" | "repeated_failure")) => count(code.into()),
+            // Charted under the key it had before 0.26 renamed the wrapper.
+            Some("agent_call_no_target" | "agent_trigger_no_target") => {
+                count("agent_trigger_no_target".into())
+            }
+            Some("repeated_failure") => count("repeated_failure".into()),
             // The run's share of the sweep's `resolved` counter.
             Some("pending_timeout") => count("sweep_resolved_calls".into()),
             _ => {}
@@ -512,7 +517,7 @@ mod tests {
                 "t1",
                 "c6",
                 3,
-                json!({ "error": "agent_trigger_no_target" }),
+                json!({ "error": "agent_call_no_target" }),
                 true
             ),
             result(

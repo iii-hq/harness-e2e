@@ -896,7 +896,7 @@ mod tests {
             { "message": { "role": "assistant" }, "origin": { "turn_id": "t1" } },
             { "message": { "role": "function_result" }, "origin": { "turn_id": "t1" } },
             { "message": { "role": "assistant" }, "origin": { "turn_id": "t1" } },
-            { "custom": { "custom_type": "trigger_fired" } },
+            { "custom": { "custom_type": "observer_fired" } },
             { "message": { "role": "assistant" }, "origin": { "turn_id": "t2" } },
         ] });
 

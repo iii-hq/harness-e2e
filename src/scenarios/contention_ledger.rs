@@ -143,8 +143,9 @@ impl Scenario for ContentionLedger {
     }
 
     // Revision 1: the grader reads the calls an fp::batch carried, and counts the ones that failed inside it.
+    // Revision 2: an observe call that also carries the obsolete `trigger_type` counts as the completion watch.
     fn grader_revision(&self) -> u32 {
-        1
+        2
     }
 
     fn case(&self, seed: u64) -> anyhow::Result<ScenarioCase> {
@@ -178,10 +179,9 @@ impl Scenario for ContentionLedger {
             filesystem_root: None,
             execution: ExecutionPolicy {
                 max_turns: Some(24),
-                // The single-response plan (tables, trigger, three spawns) is
+                // The single-response plan (tables, watch, three spawns) is
                 // long; a reasoning model spent a whole 8k turn thinking it
-                // through and emitted nothing. Same budget as the fan-out
-                // scenarios.
+                // through and emitted nothing.
                 max_output_tokens: Some(32_768),
                 max_total_tokens: Some(1_000_000),
                 stuck_timeout_seconds: 420,
@@ -291,29 +291,7 @@ impl Scenario for ContentionLedger {
 
     async fn cleanup(&self, context: &E2eContext, run_id: &str) -> anyhow::Result<()> {
         let names = Names::new(run_id);
-        let listed = context
-            .trigger_value(
-                "harness::observers::list",
-                json!({ "session_id": names.root_session }),
-            )
-            .await?;
-        for observer_id in listed
-            .get("observers")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(|observer| observer.get("observer_id").and_then(Value::as_str))
-        {
-            let _: Value = context
-                .trigger(
-                    "harness::observers::dispose",
-                    json!({
-                        "session_id": names.root_session,
-                        "observer_id": observer_id,
-                    }),
-                )
-                .await?;
-        }
+        common::dispose_session_observers(context, &names.root_session).await?;
         for key in done_keys() {
             let _: Value = context
                 .trigger("state::delete", json!({ "scope": names.scope, "key": key }))
@@ -504,7 +482,7 @@ fn evaluate_observation(
     let single_response_spawns =
         common::back_to_back_spawns(&observation.transcript) == usize::from(WRITERS);
 
-    let records = common::trigger_fired_records(&observation.transcript);
+    let records = common::observer_fired_records(&observation.transcript);
     let completion_records: Vec<_> = records
         .iter()
         .filter(|record| {
@@ -538,12 +516,6 @@ fn evaluate_observation(
         .iter()
         .rfind(|outcome| outcome.function_id == "database::query")
         .is_some_and(|outcome| outcome.is_error == Some(true));
-    let discovery_errors =
-        common::identified_discovery_errors(&observation.transcript) + audit.discovery_errors;
-    let operational_errors = common::operational_function_errors(
-        observation.metrics.totals.function_call_errors,
-        discovery_errors,
-    );
 
     assessment::build_evaluation([
         BALANCED_LEDGER.full_or_zero(
@@ -602,7 +574,7 @@ fn evaluate_observation(
                 && audit.failed_writes == 0
                 && !root_check_failed,
             format!(
-                "writers_in_tree={}, balanced={balanced}, report_verified={report_verified}, response_chars={}, writer_failed_writes={}, root_check_failed={root_check_failed}, function_errors={}, discovery_errors={discovery_errors}, operational_errors={operational_errors}",
+                "writers_in_tree={}, balanced={balanced}, report_verified={report_verified}, response_chars={}, writer_failed_writes={}, root_check_failed={root_check_failed}, function_errors={}",
                 audit.children_in_tree,
                 observation.response.chars().count(),
                 audit.failed_writes,
@@ -714,7 +686,6 @@ struct ContentionAudit {
     all_children_contended: bool,
     all_children_incremented: bool,
     no_extra_sessions: bool,
-    discovery_errors: u64,
     failed_writes: usize,
 }
 
@@ -754,10 +725,8 @@ fn writer_audit(
 ) -> ContentionAudit {
     let mut contended_children = 0usize;
     let mut incrementing_children = 0usize;
-    let mut discovery_errors = 0;
     let mut failed_writes = 0usize;
     for (writer, transcript) in writers {
-        discovery_errors += common::identified_discovery_errors(transcript);
         failed_writes += common::function_outcomes(transcript)
             .iter()
             .filter(|outcome| {
@@ -778,7 +747,6 @@ fn writer_audit(
         all_children_contended: all(contended_children),
         all_children_incremented: all(incrementing_children),
         no_extra_sessions: observation.metrics.by_session.len() == usize::from(WRITERS) + 1,
-        discovery_errors,
         failed_writes,
         children_in_tree: writers.len(),
         contended_children,
@@ -1139,7 +1107,7 @@ pub(crate) mod tests {
             .collect::<Vec<_>>();
         let mut messages = vec![json!({ "message": { "role": "assistant", "content": blocks } })];
         messages.extend(wakes.iter().map(|(outcome, retired)| {
-            json!({ "custom": { "custom_type": "trigger_fired", "data": {
+            json!({ "custom": { "custom_type": "observer_fired", "data": {
                 "label": names.complete_label, "outcome": outcome, "retired": retired, "once": true,
             } } })
         }));
@@ -1621,13 +1589,13 @@ pub(crate) mod tests {
             arguments: arguments.clone(),
         };
         assert!(is_completion_watch(&call, &names));
-        // The removed registration API, a watch on one key, and a call target
-        // are not the scope-wide wake.
-        let legacy = common::ObservedFunctionCall {
-            function_id: "engine::register_trigger".to_string(),
+        // The same arguments sent to another function, a watch on one key,
+        // and a call target are not the scope-wide wake.
+        let other_function = common::ObservedFunctionCall {
+            function_id: "harness::send".to_string(),
             arguments: arguments.clone(),
         };
-        assert!(!is_completion_watch(&legacy, &names));
+        assert!(!is_completion_watch(&other_function, &names));
         let mut one_key = call.clone();
         one_key.arguments["filters"]["input.key"] = json!({ "$eq": "done-00" });
         assert!(!is_completion_watch(&one_key, &names));

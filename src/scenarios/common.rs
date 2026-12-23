@@ -428,27 +428,6 @@ fn batch_entries(block: &Value, result: &Value) -> Option<Vec<(Value, Value)>> {
     (!entries.is_empty()).then_some(entries)
 }
 
-/// Failed trigger-info probes against the fallback namespace are discovery,
-/// not failed product work. Only correlated, fully identified failures count.
-pub fn identified_discovery_errors(transcript: &Value) -> u64 {
-    function_outcomes(transcript)
-        .iter()
-        .filter(|outcome| {
-            outcome.function_id == "engine::triggers::info"
-                && outcome
-                    .arguments
-                    .get("namespace")
-                    .is_none_or(|namespace| namespace.as_str() == Some("default"))
-                && outcome.is_error == Some(true)
-                && outcome.error_code.as_deref() == Some("NOT_FOUND")
-        })
-        .count() as u64
-}
-
-pub fn operational_function_errors(total: u64, identified_discovery: u64) -> u64 {
-    total.checked_sub(identified_discovery).unwrap_or(total)
-}
-
 pub fn state_value(response: Value) -> Value {
     match response {
         Value::Object(mut object)
@@ -469,36 +448,43 @@ pub fn requested_once(arguments: &Value) -> bool {
             == Some(true)
 }
 
-/// A `harness::observe` with no target (or `harness::send`) wakes the
-/// session; its `function_id` is the observed source. An
-/// `engine::register_trigger` (its `trigger_type` says so, before 0.26) named
-/// its target `function_id`.
-pub fn is_wake_registration(arguments: &Value) -> bool {
-    let legacy_target = arguments.get("trigger_type").is_some()
-        && arguments.get("function_id").is_some_and(|id| !id.is_null());
-    !legacy_target
-        && arguments.get("target").is_none_or(|target| {
-            target.is_null()
-                || target.get("function_id").and_then(Value::as_str) == Some("harness::send")
-        })
-}
-
-/// Whether ANY text block in the transcript contains `needle` — for spotting
-/// error results and machine messages regardless of which entry carried them.
-pub fn transcript_contains(transcript: &Value, needle: &str) -> bool {
-    fn walk(value: &Value, needle: &str) -> bool {
-        match value {
-            Value::String(text) => text.contains(needle),
-            Value::Array(items) => items.iter().any(|item| walk(item, needle)),
-            Value::Object(map) => map.values().any(|item| walk(item, needle)),
-            _ => false,
+/// Reads the arguments and their `fields` as the Harness dispatched them: it
+/// parses an object, an array, a boolean or a null the model sent as JSON text
+/// before the call, and the transcript keeps the text.
+// shortcut: the arguments and their top-level fields only, and no number;
+// replay the `origin.reconciled` of the call's result if a run loses points
+// to another repair.
+pub fn as_dispatched(arguments: &mut Value, fields: &[&str]) {
+    fn parse(value: &mut Value) {
+        let parsed = value
+            .as_str()
+            .and_then(|text| serde_json::from_str::<Value>(text).ok());
+        if let Some(parsed) = parsed.filter(|parsed| !parsed.is_string() && !parsed.is_number()) {
+            *value = parsed;
         }
     }
-    walk(transcript, needle)
+    parse(arguments);
+    for field in fields {
+        if let Some(argument) = arguments.get_mut(*field) {
+            parse(argument);
+        }
+    }
+}
+
+/// A `harness::observe` with no target wakes the session; its `function_id` is
+/// the observed source.
+// shortcut: an explicit `harness::send` target also reads as a wake though
+// the Harness refuses it, as upstream's copy does; drop it, with a revision of
+// each caller, if a run is credited for one.
+pub fn is_wake_registration(arguments: &Value) -> bool {
+    arguments.get("target").is_none_or(|target| {
+        target.is_null()
+            || target.get("function_id").and_then(Value::as_str) == Some("harness::send")
+    })
 }
 
 /// Validation nudges the harness appended to this transcript — the
-/// re-prompts a `harness::hook::post-turn` validator (or the output
+/// re-prompts a `harness::hook::on-post-turn` validator (or the output
 /// contract) produced. Recognized by the durable entry id
 /// (`e_<turn>_nudge_<n>`) or the `validation` origin flag.
 pub fn validation_nudges(transcript: &Value) -> usize {
@@ -520,19 +506,17 @@ pub fn validation_nudges(transcript: &Value) -> usize {
         .count()
 }
 
-pub fn trigger_fired_records(transcript: &Value) -> Vec<&Value> {
+/// The data of each `observer_fired` record: what the Harness appends when an
+/// observer delivers, fails to, or ends.
+pub fn observer_fired_records(transcript: &Value) -> Vec<&Value> {
     transcript
         .get("messages")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
         .filter_map(|entry| entry.get("custom"))
-        // `trigger_fired` is the record's name before 0.26.
         .filter(|custom| {
-            matches!(
-                custom.get("custom_type").and_then(Value::as_str),
-                Some("observer_fired" | "trigger_fired")
-            )
+            custom.get("custom_type").and_then(Value::as_str) == Some("observer_fired")
         })
         .filter_map(|custom| custom.get("data"))
         .collect()
@@ -549,6 +533,34 @@ pub async fn active_binding_count(context: &E2eContext, session_id: &str) -> any
         .and_then(Value::as_array)
         .map(Vec::len)
         .unwrap_or(usize::MAX))
+}
+
+/// Removes every observer `session_id` still holds, for a scenario's cleanup.
+pub async fn dispose_session_observers(
+    context: &E2eContext,
+    session_id: &str,
+) -> anyhow::Result<()> {
+    let listed = context
+        .trigger_value(
+            "harness::observers::list",
+            json!({ "session_id": session_id }),
+        )
+        .await?;
+    for observer_id in listed
+        .get("observers")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|observer| observer.get("observer_id").and_then(Value::as_str))
+    {
+        let _: Value = context
+            .trigger(
+                "harness::observers::dispose",
+                json!({ "session_id": session_id, "observer_id": observer_id }),
+            )
+            .await?;
+    }
+    Ok(())
 }
 
 /// Score a fixture-driven scenario from its atomic observations. `metrics`
@@ -729,30 +741,6 @@ pub fn normalized_block_call(block: &Value) -> Option<(&str, &Value)> {
         ));
     }
     Some((function, arguments))
-}
-/// The most `harness::spawn` calls in one assistant response.
-pub fn max_parallel_spawns(transcript: &Value) -> usize {
-    transcript
-        .get("messages")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|entry| entry.get("message"))
-        .filter(|message| message.get("role").and_then(Value::as_str) == Some("assistant"))
-        .map(|message| {
-            message
-                .get("content")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .filter(|block| {
-                    normalized_block_call(block)
-                        .is_some_and(|(function, _)| function == "harness::spawn")
-                })
-                .count()
-        })
-        .max()
-        .unwrap_or(0)
 }
 /// A `harness::todo` call block, native or wrapped, with or without a payload.
 fn is_todo_call(block: &Value) -> bool {
@@ -1515,39 +1503,25 @@ mod tests {
     }
 
     #[test]
-    fn excludes_only_identified_default_namespace_trigger_discovery_errors() {
-        let transcript = json!({"messages": [
-            {"message": {"role": "assistant", "content": [
-                {"type": "function_call", "id": "discovery", "function_id": "engine::triggers::info", "arguments": {"id": "timer"}},
-                {"type": "function_call", "id": "write", "function_id": "state::set", "arguments": {"scope": "s", "key": "k", "value": 1}},
-                {"type": "function_call", "id": "registration", "function_id": "engine::register_trigger", "arguments": {"namespace": "default"}}
-            ]}},
-            {"message": {"role": "function_result", "function_call_id": "discovery", "function_id": "engine::triggers::info", "is_error": true, "details": {"error": {"code": "NOT_FOUND"}}}},
-            {"message": {"role": "function_result", "function_call_id": "write", "function_id": "state::set", "is_error": true, "error_code": "WRITE_FAILED"}},
-            {"message": {"role": "function_result", "function_call_id": "registration", "function_id": "engine::register_trigger", "is_error": true, "error_code": "NOT_FOUND"}}
-        ]});
-
-        let discovery = identified_discovery_errors(&transcript);
-        assert_eq!(discovery, 1);
-        assert_eq!(operational_function_errors(1, discovery), 0);
-        assert_eq!(operational_function_errors(3, discovery), 2);
-    }
-
-    #[test]
-    fn malformed_or_uncorrelated_discovery_evidence_does_not_hide_errors() {
-        let transcript = json!({"messages": [
-            {"message": {"role": "assistant", "content": [
-                {"type": "function_call", "id": "missing", "function_id": "engine::triggers::info", "arguments": {"id": "timer", "namespace": "default"}},
-                {"type": "function_call", "id": "wrong-namespace", "function_id": "engine::triggers::info", "arguments": {"id": "timer", "namespace": "other"}},
-                {"type": "function_call", "id": "missing-code", "function_id": "engine::triggers::info", "arguments": {"id": "timer", "namespace": "default"}}
-            ]}},
-            {"message": {"role": "function_result", "function_call_id": "wrong-namespace", "function_id": "engine::triggers::info", "is_error": true, "error_code": "NOT_FOUND"}},
-            {"message": {"role": "function_result", "function_call_id": "missing-code", "function_id": "engine::triggers::info", "is_error": true}}
-        ]});
-
-        assert_eq!(identified_discovery_errors(&transcript), 0);
-        assert_eq!(operational_function_errors(3, 0), 3);
-        assert_eq!(operational_function_errors(1, 2), 1);
+    fn as_dispatched_parses_the_text_the_harness_parses() {
+        let sent = json!({
+            "object": "{\"a\":1}", "array": "[1]", "boolean": "true", "null": "null",
+            "number": "5", "quoted": "\"q\"", "text": "plain", "unlisted": "{}",
+        });
+        let mut arguments = json!(sent.to_string());
+        as_dispatched(
+            &mut arguments,
+            &[
+                "object", "array", "boolean", "null", "number", "quoted", "text",
+            ],
+        );
+        assert_eq!(
+            arguments,
+            json!({
+                "object": { "a": 1 }, "array": [1], "boolean": true, "null": null,
+                "number": "5", "quoted": "\"q\"", "text": "plain", "unlisted": "{}",
+            })
+        );
     }
 
     #[test]
@@ -1597,7 +1571,7 @@ mod tests {
     }
 
     #[test]
-    fn parallel_spawns_count_one_response_only() {
+    fn one_spawn_per_response_is_still_one_fan_out() {
         let spread: Vec<Value> = (0..16)
             .flat_map(|index| {
                 let id = format!("s{index}");
@@ -1607,17 +1581,7 @@ mod tests {
                 ]
             })
             .collect();
-        let spread = json!({"messages": spread});
-        assert_eq!(max_parallel_spawns(&spread), 1);
-        assert_eq!(back_to_back_spawns(&spread), 16);
-
-        let ids: Vec<String> = (0..16).map(|index| format!("s{index}")).collect();
-        let calls: Vec<(&str, &str)> = ids
-            .iter()
-            .map(|id| (id.as_str(), "harness::spawn"))
-            .collect();
-        let one_response = json!({"messages": [response(&calls)]});
-        assert_eq!(max_parallel_spawns(&one_response), 16);
+        assert_eq!(back_to_back_spawns(&json!({"messages": spread})), 16);
     }
 
     #[test]
@@ -1637,11 +1601,11 @@ mod tests {
         // The Harness prompt allows one large call per response, so a model
         // spawns three writers in three responses with only their results between.
         let split = json!({"messages": [
-            response(&[("r", "engine::register_trigger")]),
-            result("r", "engine::register_trigger"),
+            response(&[("r", "harness::observe")]),
+            result("r", "harness::observe"),
             response(&[("a", "harness::spawn")]),
             result("a", "harness::spawn"),
-            {"custom": {"kind": "trigger_fired"}},
+            {"custom": {"custom_type": "observer_fired"}},
             response(&[("b", "harness::spawn")]),
             result("b", "harness::spawn"),
             response(&[("c", "harness::spawn")]),
@@ -1650,7 +1614,7 @@ mod tests {
         assert_eq!(back_to_back_spawns(&split), 3);
 
         let batched = json!({"messages": [
-            response(&[("r", "engine::register_trigger"), ("a", "harness::spawn"), ("b", "harness::spawn")]),
+            response(&[("r", "harness::observe"), ("a", "harness::spawn"), ("b", "harness::spawn")]),
         ]});
         assert_eq!(back_to_back_spawns(&batched), 2);
     }

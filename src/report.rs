@@ -867,7 +867,7 @@ pub struct E2eRunReport {
     /// costs the run.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub harness_violations: Vec<crate::harness_invariants::HarnessViolation>,
-    /// The session tree's trigger bindings and what teardown left of them.
+    /// The session tree's observer bindings and what teardown left of them.
     /// Absent on a report written before it, or a composite or adaptive run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trigger_bindings: Option<crate::trigger_bindings::TriggerBindings>,
@@ -1660,13 +1660,10 @@ fn observed_wake_resumes(transcript: Option<&Value>) -> Option<u64> {
             .iter()
             .filter_map(|entry| entry.get("custom"))
             .filter(|custom| {
-                matches!(
-                    custom.get("custom_type").and_then(Value::as_str),
-                    Some("observer_fired" | "trigger_fired")
-                ) && matches!(
-                    custom.pointer("/data/target").and_then(Value::as_str),
-                    Some("harness::send" | "notify")
-                ) && custom.pointer("/data/outcome").and_then(Value::as_str) == Some("delivered")
+                custom.get("custom_type").and_then(Value::as_str) == Some("observer_fired")
+                    && custom.pointer("/data/target").and_then(Value::as_str)
+                        == Some("harness::send")
+                    && custom.pointer("/data/outcome").and_then(Value::as_str) == Some("delivered")
             })
             .count()
             .try_into()
@@ -2472,7 +2469,8 @@ pub struct ObservationMode {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ObservationSelectedCase {
-    pub scenario_id: crate::scenarios::ScenarioId,
+    // A string: a report that names a scenario since removed still decodes.
+    pub scenario_id: String,
     pub behavior_sha256: String,
     pub case_id: String,
     pub seed: u64,
@@ -2520,7 +2518,7 @@ impl ObservationRunContract {
         }
         let mut identities = HashSet::new();
         for case in &self.selected_cases {
-            if case.case_id.trim().is_empty() {
+            if case.scenario_id.trim().is_empty() || case.case_id.trim().is_empty() {
                 bail!("run_contract contains an invalid selected case identity");
             }
             validate_observation_sha256(&case.behavior_sha256, "selected case definition")?;
@@ -4021,7 +4019,7 @@ mod tests {
             },
             attempt: 1,
             selected_cases: vec![ObservationSelectedCase {
-                scenario_id: crate::scenarios::ScenarioId::ContextPressure,
+                scenario_id: "context_pressure".into(),
                 behavior_sha256: format!("sha256:{}", "d".repeat(64)),
                 case_id: "context_pressure:v4:seed-0000000000000001".into(),
                 seed: 1,
@@ -4160,10 +4158,11 @@ mod tests {
         assert_eq!(report.aggregate.mean_score, Some(90.0));
     }
 
-    /// The 26 subject errors of the local history before causes, as their
+    /// The subject errors of the local history before causes, as their
     /// reports recorded them: failure, the Harness's error entry, and the
-    /// gate's nudges. Each run carries its scenario's own prompt and ends as
-    /// the suite ends it: a counted run always has a score.
+    /// gate's nudges (25 of the 26: the other ran a test since removed). Each
+    /// run carries its scenario's own prompt and ends as the suite ends it: a
+    /// counted run always has a score.
     #[test]
     fn local_history_subject_errors_each_fall_in_one_cause() {
         #[derive(Deserialize)]
@@ -4220,7 +4219,7 @@ mod tests {
         assert_eq!(
             counted,
             BTreeMap::from([
-                (RunCause::ResourceLimit, 2),
+                (RunCause::ResourceLimit, 1),
                 (RunCause::InvalidProviderRequest, 1),
                 (RunCause::ContextOverflow, 1),
                 (RunCause::PlannerFormat, 2),
@@ -4429,19 +4428,11 @@ mod tests {
         let failed = |prompt: &str, message: &str| {
             failed_with(prompt, &[], RunStatus::SubjectError, message)
         };
-        // validation_chain's deliberately broken validator, which its prompt
-        // names: a Harness that fails it closed is the regression the
-        // scenario protects, never an incomplete stack.
-        let chain = crate::scenarios::ScenarioId::ValidationChain
-            .spec("run")
-            .prompt;
-        let broken = chain
-            .split("function_id \"")
-            .nth(1)
-            .and_then(|rest| rest.split('"').next())
-            .unwrap();
-        assert!(broken.starts_with("e2e::does_not_exist_"), "{broken}");
-        let hook = format!("hook {broken} failed: remote error (function_not_found): Function {broken} not found in namespace my-project.");
+        // A validator a prompt breaks on purpose and names: a Harness that
+        // fails it closed is what such a test protects, never an incomplete
+        // stack.
+        let broken_prompt = "Add a post-turn validator whose target is `e2e::does_not_exist_run`.";
+        let hook = "hook e2e::does_not_exist_run failed: remote error (function_not_found): Function e2e::does_not_exist_run not found in namespace my-project.";
         for (status, message, cause) in [
             (
                 RunStatus::ResourceLimit,
@@ -4454,7 +4445,7 @@ mod tests {
                 RunCause::SubjectFailure,
             ),
         ] {
-            assert_eq!(failed_with(&chain, &[], status, &message), cause, "{message}");
+            assert_eq!(failed_with(broken_prompt, &[], status, &message), cause, "{message}");
         }
         // A function the run registers itself and needs is owed, named or not.
         let resolver = "turn ended as Failed: hook e2etest::contract_resolver_1 failed: remote error (function_not_found): Function e2etest::contract_resolver_1 not found in namespace my-project.";
@@ -4474,7 +4465,7 @@ mod tests {
         let missing = "turn ended as Failed: max_turns reached with the post-turn gate unsatisfied: hook fp::pipe failed: remote error (function_not_found): Function fp::pipe not found in namespace my-project.";
         assert_eq!(
             failed(
-                "Call engine::register_trigger with function_id: \"fp::pipe\".",
+                "Add a post-turn validator whose target is `fp::pipe`.",
                 missing
             ),
             RunCause::TestEnvironmentIncomplete
@@ -4482,7 +4473,7 @@ mod tests {
         // The agent's typo: the scenario never named it.
         assert_eq!(
             failed(
-                "Call engine::register_trigger with function_id: \"fp::pipeline\".",
+                "Add a post-turn validator whose target is `fp::pipeline`.",
                 missing
             ),
             RunCause::SubjectFailure
@@ -5155,7 +5146,7 @@ mod tests {
     #[test]
     fn a_wake_resume_is_a_delivered_wake_record_whatever_its_note() {
         let fired = |target: &str, outcome: &str, note: Option<&str>| {
-            serde_json::json!({"custom": {"custom_type": "trigger_fired", "data": {
+            serde_json::json!({"custom": {"custom_type": "observer_fired", "data": {
                 "target": target, "outcome": outcome, "note": note,
             }}})
         };
@@ -5375,7 +5366,9 @@ mod tests {
     #[test]
     fn observation_contract_is_persisted_in_report_and_manifest() {
         let output = tempfile::tempdir().unwrap();
-        let contract = observation_contract();
+        let mut contract = observation_contract();
+        // A scenario this runner no longer has: the report still reads.
+        contract.selected_cases[0].scenario_id = "security_review".into();
         let mut manifest = manifest();
         manifest.observation_contract = Some(contract.clone());
         let mut report = report(vec![aggregate(vec![run(100, true)])]);
@@ -5383,7 +5376,10 @@ mod tests {
         report.write_to(output.path(), &manifest).unwrap();
 
         let (decoded, _) = E2eReport::read_from(output.path()).unwrap();
-        assert_eq!(decoded.observation_contract, Some(contract));
+        assert_eq!(decoded.observation_contract, Some(contract.clone()));
+
+        contract.selected_cases[0].scenario_id = " ".into();
+        assert!(contract.validate().is_err());
     }
 
     #[test]

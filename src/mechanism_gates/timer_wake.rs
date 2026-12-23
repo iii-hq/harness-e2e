@@ -220,7 +220,7 @@ mod tests {
                 "is_error": false, "details": {"observer_id": sub, "once": true}}}),
             json!({"entry_id": format!("e_fire_{sub}_1"), "origin": {"binding": sub, "notification": true},
                 "message": {"role": "user", "content": [{"type": "text",
-                    "text": "[notification] timer-wake:r: {\"trigger\":\"timer\"}"}]}}),
+                    "text": format!("[notification] timer-wake:r: {{\"scheduled_at\":7000,\"actual_at\":{actual_at}}}")}]}}),
             json!({"entry_id": format!("e_obsfired_{sub}_1"), "custom": {"custom_type": "observer_fired", "data": {
                 "observer_id": sub, "outcome": "delivered", "retired": true,
                 "retirement_reason": "once_consumed",
@@ -299,7 +299,7 @@ mod tests {
             .unwrap()
             .remove("label");
         entries[3]["message"]["content"][0]["text"] =
-            json!("[notification] {\"trigger\":\"timer\"}");
+            json!("[notification] {\"scheduled_at\":7000,\"actual_at\":7001}");
 
         assert_eq!(gates_of(entries), Vec::<String>::new());
     }

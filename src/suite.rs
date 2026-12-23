@@ -1617,7 +1617,7 @@ async fn run_once(context: &Arc<E2eContext>, request: AttemptRequest<'_>) -> E2e
             RunStatus::InfrastructureError,
             FailurePhase::Cleanup,
             format!(
-                "scenario '{}': unbind harness::turn-completed failed: {error:#}",
+                "scenario '{}': unbind harness::on-turn-completed failed: {error:#}",
                 spec.id
             ),
         );
@@ -1637,7 +1637,7 @@ async fn run_once(context: &Arc<E2eContext>, request: AttemptRequest<'_>) -> E2e
                         RunStatus::InfrastructureError,
                         FailurePhase::Cleanup,
                         format!(
-                            "scenario '{}': verify the teardown of trigger bindings: {error:#}",
+                            "scenario '{}': verify the teardown of observer bindings: {error:#}",
                             spec.id
                         ),
                     );
@@ -2972,7 +2972,7 @@ async fn execute(
         .map_err(|error| {
             collection_failure(
                 FailurePhase::Collect,
-                format!("collect the trigger bindings: {error:#}"),
+                format!("collect the observer bindings: {error:#}"),
             )
         })?,
     );
@@ -3166,7 +3166,7 @@ fn finish_native_assessment(spec: &ScenarioSpec, report: &mut E2eRunReport) {
 /// measurement untrustworthy, an infrastructure error the slot re-runs. Any
 /// other broken invariant (a lost function result, a call run past the
 /// repeated-failure breaker, unmetered or misaccounted usage, a misrouted
-/// model, a lost transient recovery, a trigger binding out of contract, a
+/// model, a lost transient recovery, an observer binding out of contract, a
 /// drifted prompt surface, a turn event or session state out of contract, a
 /// session without a shared prompt prefix, a mechanism gate) is incomplete
 /// like a failed gate, whatever the agent delivered; the score stays what the

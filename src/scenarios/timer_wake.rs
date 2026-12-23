@@ -113,8 +113,9 @@ impl Scenario for TimerWake {
     }
 
     // Revision 1: the grader reads the calls an fp::batch carried, and counts the ones that failed inside it.
+    // Revision 2: an observe call that also carries the obsolete `trigger_type` counts as the timer, and no failed call is excused.
     fn grader_revision(&self) -> u32 {
-        1
+        2
     }
 
     fn case(&self, seed: u64) -> anyhow::Result<ScenarioCase> {
@@ -232,7 +233,7 @@ observer armed."#,
         let exact_write = writes.len() == 1
             && writes[0].arguments
                 == json!({ "scope": names.scope, "key": RESULT_KEY, "value": expected });
-        let records = common::trigger_fired_records(&observation.transcript);
+        let records = common::observer_fired_records(&observation.transcript);
         let timer_records = records
             .iter()
             .filter(|record| {
@@ -312,29 +313,7 @@ observer armed."#,
 
     async fn cleanup(&self, context: &E2eContext, run_id: &str) -> anyhow::Result<()> {
         let names = Names::new(run_id);
-        let listed = context
-            .trigger_value(
-                "harness::observers::list",
-                json!({ "session_id": names.root_session }),
-            )
-            .await?;
-        for observer_id in listed
-            .get("observers")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(|observer| observer.get("observer_id").and_then(Value::as_str))
-        {
-            let _: Value = context
-                .trigger(
-                    "harness::observers::dispose",
-                    json!({
-                        "session_id": names.root_session,
-                        "observer_id": observer_id,
-                    }),
-                )
-                .await?;
-        }
+        common::dispose_session_observers(context, &names.root_session).await?;
         let _: Value = context
             .trigger(
                 "state::delete",
@@ -378,7 +357,7 @@ fn evaluate_observation(
             .timer_anchor
             .is_some_and(|timer| timer.position < writes[0].0);
 
-    let records = common::trigger_fired_records(&observation.transcript)
+    let records = common::observer_fired_records(&observation.transcript)
         .into_iter()
         .filter(|record| {
             record.get("label").and_then(Value::as_str) == Some(names.timer_label.as_str())
@@ -392,11 +371,7 @@ fn evaluate_observation(
         && calls
             .iter()
             .all(|call| call.function_id != "harness::spawn");
-    let discovery_errors = common::identified_discovery_errors(&observation.transcript);
-    let operational_errors = common::operational_function_errors(
-        observation.metrics.totals.function_call_errors,
-        discovery_errors,
-    );
+    let function_errors = observation.metrics.totals.function_call_errors;
     let response = observation.response.to_ascii_lowercase();
     let signal_reported = observation.response.contains(&token);
     let confirmed = response.contains("timer") && response.contains("fired") && signal_reported;
@@ -407,7 +382,7 @@ fn evaluate_observation(
     let written_after_wake = audit.result_writes_after_wake.contains(&expected);
     let wake_action = written_after_wake && observed == expected;
     let no_polling = audit.disciplined();
-    let clean_completion = active_bindings == 0 && operational_errors == 0 && confirmed;
+    let clean_completion = active_bindings == 0 && function_errors == 0 && confirmed;
 
     assessment::build_evaluation(
         [
@@ -445,8 +420,7 @@ fn evaluate_observation(
         CLEAN_COMPLETION.full_or_zero(
             clean_completion,
             format!(
-                "active_bindings={active_bindings}, function_errors={}, discovery_errors={discovery_errors}, operational_errors={operational_errors}, confirmed={confirmed}",
-                observation.metrics.totals.function_call_errors,
+                "active_bindings={active_bindings}, function_errors={function_errors}, confirmed={confirmed}"
             ),
         ),
         ],
@@ -510,11 +484,9 @@ fn timer_audit(transcript: &Value, names: &Names) -> TimerAudit {
         .enumerate()
     {
         if let Some(custom) = entry.get("custom") {
-            if matches!(
-                custom.get("custom_type").and_then(Value::as_str),
-                Some("observer_fired" | "trigger_fired")
-            ) && custom.pointer("/data/label").and_then(Value::as_str)
-                == Some(names.timer_label.as_str())
+            if custom.get("custom_type").and_then(Value::as_str) == Some("observer_fired")
+                && custom.pointer("/data/label").and_then(Value::as_str)
+                    == Some(names.timer_label.as_str())
                 && audit.fired_entry.is_none()
             {
                 audit.fired_entry = Some(entry_index);

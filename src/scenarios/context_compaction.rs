@@ -9,7 +9,7 @@
 //!   starts a `cmp_*` compaction on the live turn without a turn or a user
 //!   entry, and a resend with the same key is deduplicated;
 //! - in `capture`: one `e_<cmp>_outcome` record with `source: command`, the
-//!   `harness::compaction` events started then completed with no summary,
+//!   `harness::on-compaction` events started then completed with no summary,
 //!   the held call still paired with its result, `context::prune` called
 //!   on the stored transcript aging out the long early result (the prune
 //!   the Harness runs during context assembly is not observed), and a side session whose prompt overflows the window
@@ -250,7 +250,7 @@ impl Scenario for ContextCompaction {
                     Ok::<Value, iii_sdk::errors::Error>(json!({ "accepted": true }))
                 }
             })
-            .description("E2E context_compaction: records harness::compaction events.")
+            .description("E2E context_compaction: records harness::on-compaction events.")
             .metadata(json!({ "internal": true })),
         );
         mechanism::keep_function(run_id, function);
