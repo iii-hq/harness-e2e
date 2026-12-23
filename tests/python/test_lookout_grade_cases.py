@@ -1,3 +1,4 @@
+import contextlib
 import importlib.util
 import json
 import os
@@ -150,6 +151,117 @@ class LookoutGradeCases(unittest.TestCase):
         # Without a restart the read proves nothing.
         self.answers = {"lookout::put": [{}], "compose::down": ["busy"], listing: [functions(there)]}
         self.assertEqual(GRADE.run_cases(PORT, [case]), {"flows-0001": 0.5})
+
+    def stop_test(self, coupled=(), wrong=(), lost=(), stuck=(), keys=("a", "b")):
+        """stop_test over a fake engine: container `x` owns `lookout::x`, whose domain is `x`.
+
+        `coupled` holds (domain, container it needs), `wrong` the domains whose probe answers a step in two wrongly
+        with everything up, `lost` the containers that never come back, `stuck` those that cannot be stopped.
+        """
+        up, self.log, self.spaces, clock = set(keys), [], [], [0]
+
+        def iii(*args, timeout):
+            name, options = args[3], dict(zip(args[4::2], args[5::2]))
+            payload, answer = json.loads(options.get("--json", "{}")), {}
+            if name.startswith("compose::"):
+                self.log.append((name.split("::")[1], payload["container"]))
+                if name.endswith("up"):
+                    self.assertEqual(options["--timeout-ms"], "60000")
+                if name.endswith("down") and payload["container"] in stuck:
+                    return subprocess.CompletedProcess(args, 1, "", "failed")
+                if name.endswith("down"):
+                    up.remove(payload["container"])
+                elif payload["container"] in lost:
+                    return subprocess.CompletedProcess(args, 1, "", "failed")
+                else:
+                    up.add(payload["container"])
+            elif name == "engine::functions::list":
+                answer = functions([f"lookout::{key}" for key in sorted(up)])
+            else:
+                domain = name.split("::")[1]
+                self.log.append((domain, frozenset(set(keys) - up)))
+                self.spaces.append(payload["space"])
+                if domain not in up or any(domain == d and need not in up for d, need in coupled):
+                    return subprocess.CompletedProcess(args, 1, "", "no such function")
+                answer = 0 if domain in wrong and payload.get("half") else 1
+            return subprocess.CompletedProcess(args, 0, json.dumps(answer), "")
+
+        probes = {domain: [{"id": f"{domain}{n}", "steps": [step(domain, 1), step(domain, 1, half=True)]}
+                           for n in range(3)] for domain in ("a", "b")}
+        with mock.patch.object(STACK, "_iii", iii), \
+                mock.patch.object(GRADE.time, "monotonic", lambda: clock[0]), \
+                mock.patch.object(GRADE.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + s)):
+            stops = GRADE.stop_test(PORT, dict.fromkeys(reversed(keys)), probes)
+        self.waited = clock[0]
+        return stops
+
+    def test_one_container_is_down_at_a_time(self):
+        self.assertEqual(self.stop_test(), {"a": {"a": False, "b": True}, "b": {"a": True, "b": False}})
+        self.assertEqual([row for row in self.log if row[0] in ("down", "up")],
+                         [("down", "a"), ("up", "a"), ("down", "b"), ("up", "b")])
+        self.assertEqual({row[1] for row in self.log if row[0] in ("a", "b")},
+                         {frozenset(), frozenset("a"), frozenset("b")})
+        self.assertEqual(self.stop_test(coupled=[("b", "a")])["a"], {"a": False, "b": False})
+        keys = ["a", "b", *(f"c{n:02}" for n in range(12))]
+        self.assertEqual(list(self.stop_test(keys=keys)), keys[:12])
+
+    def test_a_probe_is_compared_with_its_own_answer_before_the_stop(self):
+        # A wrong answer in every case is a fault of the behaviour, not of the split.
+        self.assertEqual(self.stop_test(wrong=["b"])["a"], {"a": False, "b": True})
+        # With a score of 0 before the stop there is nothing to keep.
+        self.assertEqual(self.stop_test(keys=("a", "c"))["c"], {"a": True, "b": False})
+
+    def test_every_probe_run_has_a_space_of_its_own(self):
+        self.stop_test()
+        self.assertEqual({space: self.spaces.count(space) for space in self.spaces if space.endswith("-a0")},
+                         {"probe-1-a0": 2, "probe-2-a0": 1, "probe-3-a0": 2, "probe-4-a0": 2})  # 1: the call failed
+
+    def test_a_declared_start_order_is_cut_for_the_stop_test_alone(self):
+        ran, probes = [], {"cobalt": [{"id": "p001", "steps": []}]}
+
+        @contextlib.contextmanager
+        def started(collector, compose, run, containers, wanted):
+            ran.append((run, {key: entry.get("start_after") for key, entry in containers.items()}, sorted(wanted)))
+            yield PORT, seen.pop(0), []
+
+        def grade(containers):
+            ran.clear()
+            result = {"cases": {}, "stops": {}}
+            collector = mock.Mock(sources={"a": "work-file", "b": "work-file"}, containers=containers)
+            with mock.patch.dict(os.environ, LOOKOUT_RUBRIC=str(SAMPLE)), mock.patch.multiple(
+                    GRADE, _started=started, describe=mock.Mock(return_value={}), _ask=mock.Mock(),
+                    workers=mock.Mock(return_value={}),
+                    run_cases=lambda port, cases: ran.append([case["id"] for case in cases] or "cases") or {},
+                    stop_test=lambda port, keys, asked:
+                    ran.append("stops") or {"asked": sorted(keys), "same": asked is probes}):
+                GRADE.start(result, collector, {}, "run", {"functions": ["f", "g"]}, {}, probes,
+                            lambda: (mock.Mock(run="again", sources=collector.sources, containers=containers), {}))
+            self.probed = result["probed"]
+            return result["stops"]
+
+        ordered = {"a": {}, "b": {"start_after": ["state", "a"]}, "state": {"start_after": ["a"]}}
+        seen = [{"f": "a"}, {"f": "a"}]
+        self.assertEqual(grade(ordered), {"asked": ["a", "b"], "same": True})
+        self.assertEqual(ran, [("run", {"a": None, "b": ["state", "a"], "state": ["a"]}, ["f", "g"]), "cases",
+                               ["probe-0-p001"], ("again", {"a": None, "b": ["state"], "state": []}, ["f"]), "stops"])
+        self.assertEqual(self.probed, {"cobalt": False})  # the stubbed probe scores 0
+        # The second start lacks a function of the first or gives it to another worker, or Compose exited: no answer.
+        for second in ({}, {"f": "b"}, None):
+            seen = [{"f": "a"}, second]
+            self.assertEqual(grade(ordered), {})
+        # No delivered container is named: one start serves both.
+        seen = [{"f": "a"}]
+        grade({"a": {}, "b": {"start_after": ["state"]}, "state": {}})
+        self.assertEqual([row if isinstance(row, str) else row[0] for row in ran],
+                         ["run", "cases", "probe-0-p001", "stops"])
+
+    def test_a_container_that_does_not_come_back_ends_the_stop_test(self):
+        self.assertEqual(self.stop_test(lost=["a"]), {"a": {"a": False, "b": True}})
+        self.assertNotIn(("down", "b"), self.log)
+        self.assertTrue(GRADE.BACK_S <= self.waited <= GRADE.BACK_S + 2 * GRADE.POLL_S, self.waited)
+        # Nor is there an answer after one that could not be stopped.
+        self.assertEqual(self.stop_test(stuck=["a"]), {})
+        self.assertNotIn(("down", "b"), self.log)
 
 
 if __name__ == "__main__":

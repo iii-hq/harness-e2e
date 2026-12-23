@@ -8,6 +8,7 @@ import argparse
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 import time
@@ -88,7 +89,9 @@ def credential(family, trial, limit_min=240, move_codex_login=False):
         {**environ, "HARNESS_E2E_RUN_TIMEOUT_SECONDS": str(limit_min * 60)}, Path(trial, "cred"), time.time())
     if family == "codex":
         folder, home = Path(trial, "cred", provider), Path(lk_stack.CRED, "codex-home")
-        (folder / "config.toml").write_text('sandbox_mode = "danger-full-access"\napproval_policy = "never"\n')
+        # apps: the login's hosted apps (mail, drive and others) run at the provider, where the wall has no say.
+        (folder / "config.toml").write_text(
+            'sandbox_mode = "danger-full-access"\napproval_policy = "never"\n\n[features]\napps = false\n')
         if move_codex_login:
             (home / "moved-to").write_text(f"{os.path.realpath(trial)}\n")
             # A rename, so that two copies never exist: the store and the trial share a volume.
@@ -103,7 +106,11 @@ def give_back(trial):
         raise RuntimeError(f"{home}/auth.json exists: not replaced")
     if (home / "moved-to").read_text().strip() != trial:
         raise RuntimeError(f"the Codex login was not moved to {trial}")
-    os.rename(f"{trial}/cred/openai-codex/auth.json", home / "auth.json")
+    login = f"{trial}/cred/openai-codex/auth.json"
+    # The agent could write there: a link in the store would lead the next sign-in to another login.
+    if not stat.S_ISREG(os.lstat(login).st_mode):
+        raise RuntimeError(f"{login} is not a regular file: not given back")
+    os.rename(login, home / "auth.json")
 
 
 def checked(trial, check):

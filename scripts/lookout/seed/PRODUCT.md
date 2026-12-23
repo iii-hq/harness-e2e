@@ -61,7 +61,7 @@ The standards are Prometheus 3.17.0 (with its PromQL), Alertmanager 0.35.1, VRL 
 
 ## Samples and how answers are compared
 
-`examples/` holds sample requests per function, without answers; some of them must be rejected. `tests/public/cases.json` holds cases. A case is a list of calls made in order in one space, each with its request (`space` is added when it runs), the expected answer and the way to compare them. `./run-public-tests` runs every case on the engine at `III_URL`, in a fresh space each time; a case passes when every call scores 1.
+`examples/` holds sample requests per function, without answers; some of them must be rejected. `tests/public/cases.json` holds cases. A case is a list of calls made in order in one space, each with its request (`space` is added when it runs), the expected answer and the way to compare them. `./run-public-tests` runs every case on the engine at `III_URL`, in a fresh space each time; a case passes when every call scores 1. A step `{"grader": "restart"}` is not a call: the grader waits 10 seconds, then stops and starts the product there; `./run-public-tests` skips it.
 
 The `message` of an error and the order of an object's keys never count. The four ways to compare:
 

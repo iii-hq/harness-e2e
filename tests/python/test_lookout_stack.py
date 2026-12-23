@@ -149,6 +149,7 @@ class LookoutStack(unittest.TestCase):
         self.fake_output("lsof", "".join(
             f"p{p}\nfcwd\nn{cwd}\nftxt\nn{exe}\nftxt\nn{self.tool}/lib/mapped.dylib\n" for p, _, _, cwd, exe in rows))
         self.assertEqual(STACK.leftovers(self.trial, t0), [10, 11, 12])
+        self.assertEqual(STACK.leftovers(self.trial, t0, shared=False), [10, 12])
 
     def test_the_wall_is_not_looked_up_in_the_trial(self):
         self.fake("sandbox-exec", "exit 0\n")

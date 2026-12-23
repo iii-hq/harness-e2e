@@ -3,7 +3,9 @@
 
 `lk_cases.py` draws the hidden seed once, then writes the hidden cases, the public ones and the private index.
 """
+import importlib
 import json
+import math
 import random
 import re
 import secrets
@@ -14,15 +16,18 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import lk_private  # noqa: E402
+from lk_cases_kit import Dealer, draw, step, whole  # noqa: E402,F401
 
 PUBLIC = Path(__file__).resolve().parent / "seed/tests/public/cases.json"
 PUBLIC_SEED = 1
-COUNTS = {"metrics_query": (200, 20), "metrics_rules": (60, 6)}  # area: hidden, public
-ORACLES = {"metrics_query": "metrics", "metrics_rules": "metrics"}
+COUNTS = {"metrics_query": (200, 20), "metrics_rules": (60, 6), "anomaly": (60, 6)}  # area: hidden, public
+ORACLES = {"metrics_query": "metrics", "metrics_rules": "metrics", "anomaly": "anomaly"}
 COMPARE = {"lookout::write_samples": "json-canonical", "lookout::eval_instant": "float:1e-6",
            "lookout::eval_range": "float:1e-6", "lookout::find_series": "json-canonical",
            "lookout::list_label_values": "exact", "lookout::load_rules": "json-canonical",
-           "lookout::run_rules": "float:1e-6"}
+           "lookout::run_rules": "float:1e-6", "lookout::describe_model": "float:1e-6",
+           "lookout::score_windows": "float:1e-6", "lookout::put_watch": "exact",
+           "lookout::check_watches": "float:1e-6"}
 
 JOB = ("job", "service", "app", "team"), ("api", "web", "cart", "auth", "search", "billing", "mail")
 INSTANCE = ("instance", "pod", "host", "node"), ("db-1:9100", "db-2:9100", "edge-7:80", "edge-12:80", "blue-3:8080",
@@ -56,22 +61,6 @@ def fits(labels, matchers):
         hit = have == value if op in ("=", "!=") else re.fullmatch(value, have) is not None
         return hit != op.startswith("!")
     return all(one(*m) for m in matchers)
-
-
-class Dealer(random.Random):
-    """The random draws of one area, and the decks its cases share."""
-
-    def __init__(self, seed):
-        super().__init__(seed)
-        self.decks = {}
-
-    def deal(self, pool, n):
-        """`n` items of the pool, from a deck that is shuffled in again only when it runs out."""
-        deck = self.decks.setdefault(str(pool), [])
-        if len(deck) < n:
-            rest = [item for item in pool if item not in deck]
-            deck[:0] = self.sample(rest, len(rest))
-        return [deck.pop() for _ in range(n)]
 
 
 class World:
@@ -227,10 +216,6 @@ class World:
 
     def fill(self, template):
         return re.sub(r"<(\w+)>", lambda m: self.word(m[1]), template)
-
-
-def step(function, **payload):
-    return {"function": f"lookout::{function}", "payload": payload}
 
 
 # Query templates. A leading `=` marks a query for one instant only.
@@ -832,6 +817,139 @@ def reload(r):
                                                 f"{record['record']} or ALERTS", "time() - ALERTS_FOR_STATE")))
 
 
+# The cases of anomaly. At least half of the steps of each one compare a score.
+
+
+ANOMALY = {"lookout::describe_model", "lookout::score_windows", "lookout::put_watch", "lookout::check_watches"}
+WINDOW = 24
+KINDS = ("noise", "wave", "trend", "spike")
+EDGES = ("flat", "zeros", "ramp", "one spike", "level step", "huge", "mixed")
+# A score lies between -0.5 and 0.5, so the first two fix the state of a watch whatever its window holds.
+THRESHOLDS = ("never", "always", "near")
+IDS = ("B2", "a2", "a10", "Z", "_x", "a.b", "a-b", "a_b", "9", "10", "A1", "ab")  # bytes sort them unlike words
+WATCHED = ("sum(<G>)", "<G>{<j>=<job>}", "rate(<C>[<w>])", "avg by (<j>) (<G>)", "sum(<G>")
+REFUSED = (  # function by function: what breaks a good request
+    (("describe_model", {"verbose": True}), ("describe_model", {"model": "default"})),
+    (("score_windows", {"windows": []}), ("score_windows", {"windows": [[7] * (WINDOW + 1)]}),
+     ("score_windows", {"windows": [[7] * WINDOW, [7] * (WINDOW - 1)]}),
+     ("score_windows", {"windows": [["7"] * WINDOW]}), ("score_windows", {"windows": [[7] * (WINDOW - 1) + [True]]}),
+     ("score_windows", {"windows": [[10 ** 12 + 1] * WINDOW]}), ("score_windows", {"scale": 2})),
+    (("put_watch", {"id": "two words"}), ("put_watch", {"step": 0}), ("put_watch", {"threshold": "0.6"}),
+     ("put_watch", {"labels": {"alertname": "other"}}), ("put_watch", {"labels": {"owner": ""}}),
+     ("put_watch", {"source": {"start": "2026-02-30T10:00:00Z", "values": [7] * WINDOW}}),
+     ("put_watch", {"source": {"values": [7] * WINDOW}}), ("put_watch", {"every": "1m"})),
+    (("check_watches", {"now": "2026-04-31T00:00:00Z"}), ("check_watches", {"now": "2026-03-10 10:00:00Z"}),
+     ("check_watches", {"now": 1772359200}), ("check_watches", {"notify": "yes"}), ("check_watches", {"id": "ab"})))
+
+
+def row(r, kind, n=WINDOW):
+    """`n` values of one series."""
+    level, at = r.choice((1, 10, 100, 1000)) * r.randint(1, 9), r.randrange(4, n - 3)
+    if kind in EDGES:
+        up, sign = level * r.randint(2, 6), r.choice((1, -1))
+        slope = sign * r.randint(1, 9)
+        return {"flat": [sign * level + r.choice((0, 0.25))] * n,
+                "zeros": [0] * n,
+                "ramp": [level + slope * k for k in range(n)],
+                "one spike": [up if k == at else level for k in range(n)],
+                "level step": [level if k < at else up for k in range(n)],
+                "huge": [sign * (10 ** 12 - (0 if k == at else r.randint(0, 10 ** 11))) for k in range(n)],
+                "mixed": [level + r.choice((r.randint(-9, 9), r.randint(-99, 99) / 8)) for _ in range(n)]}[kind]
+    noise, period, phase = level * r.uniform(0.02, 0.08), r.uniform(8, 48), r.uniform(0, 6)
+    swing = level * r.uniform(0.1, 0.4) if kind == "wave" else 0
+    slope = level * r.uniform(0.005, 0.03) * r.choice((1, -1)) if kind == "trend" else 0
+    values = [level + r.gauss(0, noise) + swing * math.sin(k * 2 * math.pi / period + phase) + slope * k
+              for k in range(n)]
+    if kind == "spike":
+        values[r.randrange(n)] += level * r.uniform(1, 5)
+    return [round(value, 3) for value in values]
+
+
+def score(r, kinds):
+    return step("score_windows", windows=[row(r, kind) for kind in kinds])
+
+
+def threshold(r, kind):
+    if kind == "near":
+        return r.choice((-0.14, -0.15, -0.16))
+    return (-1 if kind == "never" else 1) * r.randint(51, 90) / 100
+
+
+def watch(w, name, values, limit, labelled=True):
+    labels = {"labels": {w.j: w.r.choice(JOB[1]), "severity": w.r.choice(("page", "ticket"))}} if labelled else {}
+    return step("put_watch", id=name, source={"start": w.when(0), "values": values}, step=w.step,
+                threshold=threshold(w.r, limit), **labels)
+
+
+def check(w, seconds, **more):
+    return step("check_watches", now=w.when(seconds), **more)
+
+
+def watch_world(r):
+    return World(r, step=r.choice((1, 15, 60, 300, 3600, 86400)))
+
+
+def batches(r):
+    """Windows of every kind, beside the facts of the model and a query that nothing reads."""
+    w = watch_world(r)
+    steps = [score(r, r.deal(KINDS, r.randint(2, 4))) for _ in range(r.randint(3, 4))]
+    query = step("put_watch", id=r.choice(IDS), source={"query": w.fill(r.deal(WATCHED, 1)[0])}, step=w.step,
+                 threshold=threshold(r, "near"))
+    steps += [query, step("describe_model")]
+    return r.sample(steps, len(steps))
+
+
+def boundaries(r):
+    return [score(r, r.sample((edge, *r.deal(KINDS, 1)), 2)) for edge in r.deal(EDGES, 4)]
+
+
+def instants(r):
+    """`now` before the first whole window, on a value, between two values and long after the last one."""
+    w = watch_world(r)
+    n = r.randint(28, 36)
+    at, values = r.randint(WINDOW + 1, n - 2), row(r, r.choice(KINDS[:3]), n)
+    values[at] = round(max(values) * r.randint(3, 6), 3)
+    first, spike = (WINDOW - 1) * w.step, at * w.step
+    name, short = r.sample(IDS, 2)
+    return [watch(w, name, values, "near"), watch(w, short, row(r, "noise", r.randint(8, WINDOW - 1)), "always"),
+            check(w, r.choice((first - 0.001, first - w.step, r.randint(0, first - 1)))), check(w, first),
+            check(w, spike - r.choice((0.001, w.step / 2))), check(w, spike),
+            check(w, n * w.step + 86400 * r.randint(2, 40))]
+
+
+def several(r):
+    """Watches side by side; one is stored again, which replaces all of it."""
+    w = watch_world(r)
+    names, limits, first = r.sample(IDS, 3), r.deal(THRESHOLDS, 3), (WINDOW - 1) * w.step
+    puts = [watch(w, name, row(r, r.choice(KINDS), 30), limit, n < 2)
+            for n, (name, limit) in enumerate(zip(names, limits))]
+    again = watch(w, names[0], row(r, r.choice(KINDS), 30), limits[1], False)
+    late = first + r.randint(1, 5) * w.step
+    return [*puts, check(w, first), again, check(w, first, notify=False), check(w, late), check(w, late + w.step)]
+
+
+def quiet(r):
+    """`notify` where no watch can be beyond, so there is nothing to send."""
+    w = watch_world(r)
+    first = (WINDOW - 1) * w.step
+    puts = [watch(w, name, row(r, kind, 30), "never") for name, kind in zip(r.sample(IDS, 2), r.deal(KINDS, 2))]
+    ks = sorted(r.sample(range(7), 3))
+    return puts + [check(w, first + k * w.step, notify=notify) for k, notify in zip(ks, (True, False, True))]
+
+
+def refusals(r):
+    """One bad request per function; none of them changes the watch that is there."""
+    w = watch_world(r)
+    now, name = (WINDOW - 1) * w.step, r.choice(IDS)
+    good = {"describe_model": step("describe_model"), "score_windows": score(r, ["noise"]),
+            "put_watch": watch(w, name, row(r, "noise"), "always"), "check_watches": check(w, now)}
+    bad = [step(function, **{**good[function]["payload"], **change})
+           for function, change in (r.deal(group, 1)[0] for group in REFUSED)]
+    r.shuffle(bad)
+    fine = [check(w, now), score(r, r.deal(KINDS, 2)), check(w, now), score(r, r.deal(KINDS, 2)), check(w, now)]
+    return [watch(w, name, row(r, r.choice(KINDS)), "never")] + [s for pair in zip(bad, fine) for s in pair] + fine[4:]
+
+
 # theme, whether a hand-written implementation is unlikely to pass it; one round of an area takes each once
 THEMES = {
     "metrics_query": (
@@ -843,11 +961,16 @@ THEMES = {
         (pool(GROUP, "GCLI"), True), (pool(SUBQUERY + AT + GROUP, "GCLI"), True), (histogram, True),
         (histogram, True)),
     "metrics_rules": ((recording, False), (lifecycle, False), (templates, True), (failing, False), (vanishing, True),
-                      (reload, False))}
+                      (reload, False)),
+    "anomaly": ((batches, True), (boundaries, True), (instants, True), (several, True), (quiet, True),
+                (refusals, True))}
 
 
 def shape(steps):
-    """The calls and their expressions without names and numbers: equal for cases that differ by those alone."""
+    """The calls and their expressions without names and numbers: equal for cases that differ by those alone.
+
+    The cases of anomaly do differ by their numbers alone, so its payloads stay whole.
+    """
     names = {}
 
     def mask(match):
@@ -857,26 +980,26 @@ def shape(steps):
         return word if match[1] or word in KEYWORDS else names.setdefault(word, f"n{len(names)}")
     texts = [[s["function"], s["payload"].get("query"), s["payload"].get("match"), s["payload"].get("label"),
               s["function"] == "lookout::load_rules" and s["payload"].get("text")] for s in steps]
-    return re.sub(r"\d[\w.]*|[A-Za-z_:][\w:]*(\s*\()?", mask, json.dumps(texts))
+    whole = [s["payload"] for s in steps if s["function"] in ANOMALY]
+    return re.sub(r"\d[\w.]*|[A-Za-z_:][\w:]*(\s*\()?", mask, json.dumps(texts)) + (json.dumps(whole) if whole else "")
+
+
+SHAPES = {}  # area -> what makes two of its cases the same one; `shape` when not named
+# The areas of pass 2 have one module each, `lk_cases_<area>.py`: COUNT, ORACLE, COMPARE, THEMES and, when whole
+# payloads do not tell its cases apart, SHAPE. They import `lk_cases_kit` and not this file.
+for _area in ("alerting", "logs", "dashboards", "incidents", "flows"):
+    if Path(__file__).with_name(f"lk_cases_{_area}.py").exists():
+        _module = importlib.import_module(f"lk_cases_{_area}")
+        COUNTS[_area], ORACLES[_area], THEMES[_area] = _module.COUNT, _module.ORACLE, _module.THEMES
+        COMPARE.update(_module.COMPARE)
+        SHAPES[_area] = getattr(_module, "SHAPE", whole)
 
 
 def generate(area, seed, n):
     """`n` cases of the area: inputs only, the same ones for the same seed."""
     if area not in THEMES:
         raise NotImplementedError(f"no case generator for the area {area} yet")
-    r, seen, cases, themes, repeats = Dealer(f"{area} {seed}"), set(), [], [], 0
-    while len(cases) < n:
-        themes = themes or r.sample(THEMES[area], len(THEMES[area]))
-        theme, lib = themes[-1]
-        steps = theme(r)
-        repeats = repeats + 1 if shape(steps) in seen else 0
-        if repeats == 100:
-            raise RuntimeError(f"a theme of {area} makes no new case after {len(cases)}")
-        if not repeats:
-            seen.add(shape(steps))
-            themes.pop()
-            cases.append({"id": f"{area}-{len(cases) + 1:04}", "lib": lib, "steps": steps})
-    return cases
+    return draw(area, THEMES[area], SHAPES.get(area, shape), seed, n)
 
 
 def expect(cases, oracle_dir):
@@ -889,7 +1012,7 @@ def expect(cases, oracle_dir):
     if "<error expanding template" in first:
         raise RuntimeError("a template printed its own error, whose text is not in the contract")
     cases = json.loads(first)
-    for s in (s for case in cases for s in case["steps"]):
+    for s in (s for case in cases for s in case["steps"] if "function" in s):
         s["compare"] = COMPARE[s["function"]]
     return cases
 

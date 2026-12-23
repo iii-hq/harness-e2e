@@ -122,8 +122,8 @@ def env_map(trial):
     }
 
 
-def make_trial(trial):
-    """Makes the folders env_map names, `work/`, and the APFS clones of the Rust toolchain."""
+def make_trial(trial, extra=()):
+    """Makes the folders env_map names, `work/`, the APFS clones of the Rust toolchain, and the wall's profile."""
     os.makedirs(trial, exist_ok=False)
     env = env_map(trial)
     for path in (f"{trial}/work", f"{trial}/bin", *(env[k] for k in (
@@ -139,7 +139,7 @@ def make_trial(trial):
     Path(env["HOME"], ".gitconfig").write_text("[user]\n\tname = lookout\n\temail = lookout@example.invalid\n")
     for name in ("rustup", "cargo"):
         subprocess.run(["cp", "-c", "-R", f"{T}/{name}", f"{trial}/{name}"], check=True)
-    wall(trial)  # before anything else enters the folder: a later call trusts the profile it finds
+    wall(trial, extra)  # before anything else enters the folder: a later call trusts the profile it finds
 
 
 def listeners():
@@ -153,8 +153,10 @@ def listeners():
     return sorted({int(port[1]) for port in ports})
 
 
-def wall(trial):
-    """The command that runs a program behind the trial's wall, whose profile the first call makes."""
+def wall(trial, extra=()):
+    """The command that runs a program behind the trial's wall, whose profile the first call makes.
+
+    The profile denies the ports that listen at that call, and those of `extra`."""
     profile = f"{trial}/wall.sb"
     # By its full path, found in the runner's own PATH: the trial's PATH starts in folders the agent writes.
     command = [shutil.which("sandbox-exec") or "/usr/bin/sandbox-exec", "-f", profile]
@@ -166,7 +168,7 @@ def wall(trial):
         text = text.replace(key, os.path.realpath(path))
     # "localhost" misses ::ffff:<LAN address>, and `ip6` in place of `tcp6` lets IPv4 through again.
     fence = "".join(f'(deny network-outbound (remote ip "localhost:{port}"))\n'
-                    f'(deny network-outbound (remote tcp6 "*:{port}"))\n' for port in listeners())
+                    f'(deny network-outbound (remote tcp6 "*:{port}"))\n' for port in sorted({*listeners(), *extra}))
     Path(profile).write_text(text + fence)
     return command
 
@@ -241,7 +243,15 @@ def down(port, pid):
         time.sleep(0.2)
 
 
-def leftovers(trial, t0):
+def listening(port):
+    """The pids that listen on `port`."""
+    out = subprocess.run(["lsof", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN", "-t"], stdout=subprocess.PIPE,
+                         stderr=subprocess.DEVNULL, text=True).stdout
+    return {int(pid) for pid in out.split()}
+
+
+def leftovers(trial, t0, shared=True):
+    """This user's processes since `t0` that run from or in the trial, or, if `shared`, from the toolchain."""
     # `ps` shows a program started through PATH by its bare name, so the executable comes from lsof:
     # the first `txt` of a process is its executable, the next ones are the libraries it maps.
     out = subprocess.run(["lsof", "-a", "-u", str(os.getuid()), "-d", "cwd,txt", "-F", "pfn"],
@@ -256,14 +266,15 @@ def leftovers(trial, t0):
             kind = line[1:]
         elif line[0] == "n":
             files.setdefault((pid, kind), line[1:])
-    trial, tool = os.path.realpath(trial), os.path.realpath(T)
+    trial = os.path.realpath(trial)
+    roots = (trial, os.path.realpath(T)) if shared else (trial,)
 
     def under(pid, kind, *roots):
         return any((files.get((pid, kind), "") + "/").startswith(root + "/") for root in roots)
 
     # `ps` gives whole seconds.
     return [pid for pid, uid, start in _ps() if uid == os.getuid() and start >= int(t0)
-            and (under(pid, "txt", trial, tool) or under(pid, "cwd", trial))]
+            and (under(pid, "txt", *roots) or under(pid, "cwd", trial))]
 
 
 def probe(trial):
@@ -308,7 +319,8 @@ def hello(trial):
             except RuntimeError as e:
                 answer = str(e)
             good = seen.get(name) == name and answer == {"ok": True}
-            print("OK  " if good else "FAIL", f"{name}: runtime {seen.get(name)}, hello::{name} -> {answer}", flush=True)
+            print("OK  " if good else "FAIL", f"{name}: runtime {seen.get(name)}, hello::{name} -> {answer}",
+                  flush=True)
             ok = ok and good
         return ok
     finally:

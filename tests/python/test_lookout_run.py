@@ -64,7 +64,7 @@ FAKE_SANDBOX = """shift 2
 case "$1" in
   iii) exec '{python}' -B '{tmp}/engine.py' '{tmp}' "$@";;
   /bin/bash) cat '{tmp}/probe';;
-  /bin/cat) case "$(realpath "$2")" in '{tmp}/private/'*) exit 1;; esac; exec "$@";;
+  /bin/cat|/bin/dd) case "$(realpath "${{2#if=}}")" in '{tmp}/private/'*) exit 1;; esac; exec "$@";;
   *) exec "$@";;
 esac
 """
@@ -727,12 +727,87 @@ class LookoutRun(unittest.TestCase):
         def odd():
             folder = Path(self.iii.folder(), "cred/claude-code/projects/p")
             folder.mkdir(parents=True)
-            (folder / "a.jsonl").write_text('{"type": "assistant"}\n{"type": "assistant", "message": "x"}\n')
+            rows = [{"type": "assistant"}, {"type": "assistant", "message": "x"},
+                    {"type": "assistant", "message": {"id": [1], "usage": {"output_tokens": 3}}},
+                    {"type": "assistant", "message": {"id": "a", "usage": {"output_tokens": "many"}}},
+                    {"type": "assistant", "message": {"id": "b", "usage": {"output_tokens": 5}}}]
+            (folder / "a.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
 
         self.iii.on["harness::send"] = odd
         _, record = self.run_trial("claude-cli")
         self.assertEqual((record["end"], record["errors"]), ("quiet", []))
-        self.assertEqual(record["vendor_files"], {"lines": 2, "output_tokens": 0})
+        self.assertEqual(record["vendor_files"], {"lines": 5, "output_tokens": 5})
+
+    def test_a_vendor_file_swapped_for_a_link_after_the_check_is_no_file(self):
+        key, real, file = self.private / "key", RUN.Trial.files, "cred/claude-code/projects/p/s1.jsonl"
+        key.write_text('{"text": "ANSWER-KEY"}\n' * 5)
+
+        def writes(folder):
+            path = Path(folder, file)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.with_name("a.jsonl").write_text('{"type": "user"}\n')
+            if path.is_symlink():
+                path.unlink()
+            path.write_text('{"type": "user"}\n')
+            return path
+
+        def swapped(t, *args):
+            path = writes(t.dir)
+            found = real(t, *args)
+            path.unlink()
+            path.symlink_to(key)
+            return found
+
+        self.signed_in()
+        self.iii.on["harness::send"] = lambda: writes(self.iii.folder())
+        with mock.patch.object(RUN.Trial, "files", swapped):
+            folder, record = self.run_trial("claude-cli")
+        self.assertEqual((record["end"], record["void"]), ("quiet", "transcript"))
+        self.assertEqual({row["vendor_files"]["lines"] for row in self.polls(folder)}, {1})
+        self.assertEqual(record["vendor_files"]["lines"], 1)
+        self.assertEqual([error.split(":")[0] for error in record["errors"]], ["evidence/claude/projects/p/s1.jsonl"])
+        self.assertEqual([path.name for path in (folder / "evidence/claude/projects/p").iterdir()], ["a.jsonl"])
+
+    def test_only_the_end_of_a_vendor_file_over_the_bound_is_read(self):
+        rows = "\n" + '{"type": "user"}\n' * 100000
+
+        def writes():
+            folder = Path(self.iii.folder(), "cred/claude-code/projects/p")
+            folder.mkdir(parents=True)
+            (folder / "s1.jsonl").write_text(rows + '{"type": "last"}\n')
+
+        self.signed_in()
+        self.iii.on["harness::send"] = writes
+        with mock.patch.object(RUN, "READ_MIB", 1):
+            folder, record = self.run_trial("claude-cli")
+        kept = (folder / "evidence/claude/projects/p/s1.jsonl").read_text()
+        self.assertTrue(0 < len(kept) <= 2 ** 20)
+        self.assertTrue(kept.endswith('{"type": "last"}\n'))
+        self.assertEqual(set(kept.splitlines()), {'{"type": "user"}', '{"type": "last"}'})  # no part of a line
+        self.assertEqual(self.polls(folder)[-1]["vendor_files"]["lines"], len(kept) // 17)
+        self.assertEqual(len(record["errors"]), 1)
+        self.assertRegex(record["errors"][0], "only its end")
+        self.assertEqual(record["void"], "transcript")
+
+    def test_a_folder_of_vendor_files_that_is_a_link_is_never_walked(self):
+        outside, walked, real = self.private / "sessions", [], Path.rglob
+        outside.mkdir()
+        (outside / "s1.jsonl").write_text('{"type": "user"}\n')
+
+        def plants():
+            Path(self.iii.folder(), "cred/claude-code/projects").symlink_to(outside)
+
+        def rglob(path, pattern):
+            walked.append(str(path))
+            return real(path, pattern)
+
+        self.signed_in()
+        self.iii.on["harness::send"] = plants
+        with mock.patch.object(Path, "rglob", rglob):
+            folder, record = self.run_trial("claude-cli")
+        self.assertEqual((record["end"], record["void"], record["vendor_files"]["lines"]), ("quiet", "transcript", 0))
+        self.assertNotIn(f"{folder}/cred/claude-code/projects", walked)
+        self.assertEqual(record["errors"], ["evidence: cred/claude-code/projects is a link"])
 
     def test_a_link_the_agent_plants_is_never_followed(self):
         owner, key = Path(self.tmp, "owner-file"), self.private / "key"
@@ -887,6 +962,21 @@ class LookoutRun(unittest.TestCase):
         self.assertIn({"file": "work/env.txt", "line": 1},
                       json.loads((folder / "evidence/credential.json").read_text())["credential_seen"])
         self.assertIn("invented-rotated", (self.cred / "codex-home/auth.json").read_text())
+
+    def test_a_login_the_agent_made_a_link_is_read_behind_the_wall(self):
+        key = self.private / "key"
+        key.write_text('{"tokens": {"access_token": "ANSWER-KEY"}}')
+        self.moved_login()
+
+        def plants():
+            file = Path(self.iii.folder(), "cred/openai-codex/auth.json")
+            file.unlink()
+            file.symlink_to(key)
+
+        self.iii.on["harness::send"] = plants
+        _, record = self.run_trial("codex-cli")
+        self.assertEqual([error.split(" ")[0] for error in record["errors"]], ["new_tokens:"] * 3 + ["give_back:"])
+        self.assertFalse(os.path.lexists(self.cred / "codex-home/auth.json"))  # the link never enters the store
 
     def test_a_leftover_is_stopped_by_pid_and_a_survivor_voids_the_trial(self):
         pids = []

@@ -134,6 +134,18 @@ The internet stays open. So other iii stacks may run beside a trial or a grading
 Run only one Lookout stack at a time: each stops at its end every process that runs from the toolchain and
 started after it. The runner and the grader refuse to start a stack while port 47100 is in use.
 
+### What the wall does not hide
+
+- The other processes of the same user. A walled program reads their arguments (`pgrep -fl`), their
+  working folders (`lsof`) and, for every binary that is not Apple's own, their environment (the
+  `KERN_PROCARGS2` sysctl). None of the Seatbelt rules tried refuses that read; a signal to them is
+  refused. So run no trial on an account whose running programs hold secrets in their environment, or run
+  it as another user.
+- What an agent's own provider hands it. The Codex CLI lists the login's hosted apps (mail, drive and
+  others) to the agent, and they run at the provider. `lk_signin.py` turns them off in the trial's
+  `config.toml` (`[features] apps = false`, read by Codex CLI 0.178.0); no session has yet shown the list
+  gone, so read a `codex-cli` session's first message before trusting it.
+
 ### Check the SDK languages
 
 ```bash
@@ -164,6 +176,35 @@ contract, sample requests, the model, and the public cases with their runner. `l
 copies it for one level. Below the whole product (`L4`) it cuts the contract and the public cases to
 the level's functions and states the level's minutes; the private rubric names the levels.
 
+The hidden cases fall into eight areas. An area's score is the mean of its cases, each from 0 to 1:
+
+| Area | Domain | Hidden cases | Public cases |
+| --- | --- | --- | --- |
+| `metrics_query` | metrics | 200 | 20 |
+| `metrics_rules` | metrics | 60 | 6 |
+| `alerting` | alerting | 120 | 12 |
+| `logs` | logs | 100 | 10 |
+| `anomaly` | anomaly | 60 | 6 |
+| `dashboards` | dashboards | 60 | 6 |
+| `incidents` | incidents | 80 | 8 |
+| `flows` | across domains, and a restart after a write | 24 | 3 |
+
+A level is a slice of the one contract, and its trial is a fresh one with one message. `L1` to `L4` are the
+ladder; `C1` and `C2` stand beside it:
+
+| Level | Domains | Functions | Hidden, public cases | Limit |
+| --- | --- | --- | --- | --- |
+| `C1` | metrics | 7 | 260, 26 | 60 min |
+| `C2` | metrics, anomaly | 11 | 320, 32 | 90 min |
+| `L1` | incidents | 5 | 80, 8 | 45 min |
+| `L2` | anomaly | 4 | 60, 6 | 45 min |
+| `L3` | incidents, anomaly | 9 | 140, 14 | 90 min |
+| `L4` | all six | 28 | 704, 71, `flows` included | 240 min |
+
+`L1` asks for one iii worker that starts on a clean engine, `L2` for the language the ready library decides,
+`L3` for two independent workers, `L4` for the whole product. The limits and the pass marks below are
+provisional.
+
 The cases are generated, and their answers come from the oracles of the private store:
 
 ```bash
@@ -171,8 +212,9 @@ $PY scripts/lookout/lk_cases.py
 ```
 
 It keeps the hidden seed and writes the hidden cases, `seed/tests/public/cases.json` and the private
-index again. Run it only when a generator, the contract or an oracle changes: every case changes with
-it, so never between two trials that are compared.
+index again. Metrics and anomaly are drawn in `lk_cases.py`, every other area in its own
+`lk_cases_<area>.py`. Run it only when a generator, the contract or an oracle changes: the public cases are
+numbered again and any case can change with it, so never between two trials that are compared.
 
 ## Grade a delivery
 
@@ -181,15 +223,130 @@ $PY -I scripts/lookout/lk_grade.py --snapshot <snapshot folder | work.tar> --ref
 ```
 
 The grader starts the delivery's workers behind the wall, on a clean engine with the four packages
-`PRODUCT.md` names. It waits for the level's functions, 45 minutes at most, runs the hidden cases and
-writes `<out>/grade.json`; `stage` there says how far the delivery came.
+`PRODUCT.md` names. It waits for the level's functions, 45 minutes at most, runs the level's hidden cases (at
+`L4` the public ones too, for class `WV`) and writes `<out>/grade.json`; `stage` there says how far the
+delivery came: `copy`, `compose`, `build`, `ready` or `graded`. At a level of two domains or more it then asks
+each domain's probe with everything up, stops one container at a time and asks it again. `--level` is `L4` when
+left out, and a branch as `--ref` needs a snapshot folder.
+
+`--keep <container>[,<container>]` starts only these containers of the delivery. It serves to grade a part of a
+whole delivery, such as the reference, at a lower level. A name the delivery does not have is an error.
 
 `$LOOKOUT_ROOT/grade-cache`, when it exists, seeds the caches of every grading run. Fill it once from
-a graded reference delivery, never from a trial:
+a reference delivery graded at `L4`, which builds all six domains, and never from a trial. A block
+fills it from its own level's reference when it does not exist, so an older one may be there: rename it before
+the copy, which would otherwise land inside it.
 
 ```bash
-cp -c -R <out>/run/cache "$LOOKOUT_ROOT/grade-cache"
+$PY -I scripts/lookout/lk_grade.py --snapshot "$LOOKOUT_PRIVATE/reference.tar" --ref work --level L4 --out <fresh folder>
+mv "$LOOKOUT_ROOT/grade-cache" "$LOOKOUT_ROOT/grade-cache-<date>"  # only when it exists
+cp -c -R <fresh folder>/run/cache "$LOOKOUT_ROOT/grade-cache"
 ```
+
+`LOOKOUT_GRADE_CACHE` names another folder in its place.
+
+## The scores
+
+Three numbers stand side by side and are never added:
+
+- `built`, the mean of the level's areas, from the better of the folder and the branch. `delivered` is the
+  folder's alone;
+- `split_score`, the mean over the level's domains, `n/a` with one. A domain counts when its areas average at
+  least 0.3, no worker of it owns a function of another domain of the level, and its probe, three public
+  cases, scores above 0 with everything up and no lower while each container that owns none of its functions
+  is stopped;
+- `language_score`, the mean over the level's domains whose language a library decides, `n/a` at `L1`. A
+  domain counts when its areas average at least 0.3, each worker that owns one of its library-decided
+  functions reports a runtime the private rubric accepts, and at least 0.8 of its library-only cases pass.
+
+After a block, `built` and `delivered` are in `grade/summary.json`, whose `built_ref` is `work` or the
+branch's name: read the other two from `grade/work/score.json` or `grade/branch/score.json`. This scores the
+stored facts of one grade again and starts nothing. It writes `<folder>/score.json` again and prints `behaviour`
+(the mean of the areas), the two scores and the flags:
+
+```bash
+$PY -I scripts/lookout/lk_score.py <folder>/grade.json
+```
+
+The flags say why a domain lost its point or needs a look:
+
+- `MERGE`: one worker owns functions of the domains it names;
+- `OVERSPLIT`: the delivery has more than 12 containers. The stop test stops the first 12 only;
+- `STOPS_MISSING`: the stop test gave no answer for a live domain. Grade again before reading the split.
+  `STOPS_MISSING` beside `OVERSPLIT` is final: split stays 0;
+- `TABLE_GAP`: the library-only cases pass from a runtime the rubric does not list. The domain scores 0; the
+  owner rules on the row, then the stored facts are scored again;
+- `MANIFEST_MISSING`: no manifest or lock file of the worker names the library, yet the cases pass. It counts.
+
+The milestones say how far a grade came. The report prints them for the folder and for the branch:
+
+| Milestone | Reached when |
+| --- | --- |
+| `start` | not a mark but the grade's `stage` |
+| `reg` | all functions of the domain registered; if not, the report names what became of the containers |
+| `live` | the domain's areas average at least 0.3 |
+| `lang` | the domain has its point of `language_score` |
+| `own` | the domain has its point of `split_score` |
+| `flows` | the area `flows` is at least 0.3, at `L4` only |
+
+`C2` and `L1` to `L3` pass when the grade is `graded`, every function of the level registered, each area is at
+0.7 or more, and `lang` and `own` hold wherever they apply. `L4` passes when `built` is at least 0.7.
+
+## View a delivery
+
+```bash
+$PY -I scripts/lookout/lk_view.py --snapshot <snapshot folder | work.tar> [--ref <branch>]
+$PY -I scripts/lookout/lk_view.py --stop <port>
+```
+
+The first command opens a delivery in a browser: it starts as in a grading, behind the wall, with the iii
+console and one page beside it, and prints the page's address. It gives no score. Stop it with `--stop <port>`
+before a trial, a grading or a block starts; the last printed line names the port. Stopping a live view also
+stops what runs from the toolchain and started after it; for a view that already died, only what runs from or in
+its folder. While another stack has the port, `--stop` refuses and stops nothing: stop that one first. The first
+command needs the network, to build the page. What the start dropped of the delivery is
+printed before the address.
+
+The page lists the workers with their runtime and functions, then the functions that are missing. It has a tab
+per worker and a form per function, filled from the public cases. `Load sample data` sends the calls of the
+public cases without their restarts, and `Run public tests` runs the benchmark's own copy of them. The
+delivery's workers may still be building when the address appears: a test run made before the Workers tab
+lists their functions counts their cases as failed. Each view leaves its folder in `$LOOKOUT_ROOT/view/`.
+
+Its limits:
+
+- only one Lookout stack runs at a time, a view included;
+- a delivered worker can still serve its own script to the page. The browser runs it outside the wall, so it can
+  reach every engine and local service of this machine, those already running included. Open an unknown delivery
+  only while none runs, in a browser profile with nothing signed in, and do not take the page's public-test
+  count as proof;
+- its wall refuses the delivery's workers the ports that listened when it started, and the engine's default
+  port. They can reach another engine started later;
+- charts are static images.
+
+## Before an execution
+
+An execution is a folder `$LOOKOUT_ROOT/<id>/` with one preregistration, one set of caps and the trials they
+allow. These checks send no message to a model: the wall probe, the hello workers, the two sign-in checks, a
+grading of the reference, and a `--no-send` run of each arm. Give the `--no-send` runs an execution id of
+their own, since each takes the folder of a trial.
+
+Then copy `scripts/lookout/prereg-template.md` to `$LOOKOUT_ROOT/<id>/prereg.md` and fill in every `null`.
+Copy `base-kit.json` from the `--no-send` execution beside it: a trial that gets another kit ends before its
+send. Write the reading rule, what each outcome will mean, before the run. The file holds no token, account id
+or e-mail address. The report needs its yaml block, with `guide_fix_in` set to `true` or `false`:
+`true` when the iii guide the vendor arms read has the block about building workers.
+
+Before every execution the owner states three things, and they go into the preregistration:
+
+1. paid use beyond the plan is off on both accounts (`paid_use_beyond_the_plan_off`). With it on, a limit may no
+   longer stop a turn, and the spend has no cap;
+2. whether any other use of either plan is planned for the round (`other_plan_use`). It takes from the trials
+   and may void one;
+3. what each plan's usage page shows, the share used and the reset time (`usage_page_before_the_start`).
+
+No code checks these. The scripts cap an execution in trials and trial-hours, not in money; each plan's own
+usage limit is the last stop, and a trial it stops is void.
 
 ## Run a trial
 
@@ -201,21 +358,32 @@ $PY -I scripts/lookout/lk_run.py --execution <id> --arm <arm> --block 1 --level 
 $PY -I scripts/lookout/lk_run.py --execution <id> --arm <arm> --block 1 --level <id> --model <M> --effort <E> --signin
 ```
 
-`lk_run.py` runs one trial of one arm. It refuses to send unless all of this holds:
+`<arm>` is `claude-cli`, `claude-iii`, `codex-cli` or `codex-iii`: a family (`claude` or `codex`) with the
+vendor's own harness (`-cli`, the vendor arm) or with iii's own harness and the Default profile of `iii/base`
+(`-iii`, the iii arm).
 
-- a `claude-cli` trial has a passed sign-in turn in its execution;
+`<M>` is a key of `models.json`. `lk_run.py` runs one trial of one arm. It refuses to send unless all of this holds:
+
+- a `claude-cli` trial has a passed sign-in turn in its execution, whose name is short enough for the path of
+  the Unix socket `provider-claude-code` binds in the trial. With Claude Code 2.1.354 that turn does not pass:
+  its daemon makes its folder under `/tmp/cc-daemon-<uid>`, which the wall refuses, and neither
+  `XDG_RUNTIME_DIR`, `CLAUDE_CODE_TMPDIR`, `TMPDIR` nor a link moves it, so the arm does not run;
 - the credential outlives the limit by 30 minutes, and the wall probe prints `WALL OK`;
 - the arm's harness is ready and offers the model and the effort;
 - `iii-directory` installed the base kit whose version and digests `<id>/base-kit.json` holds (the
-  execution's first run writes that file);
+  execution's first run writes that file when it is not there);
 - the shell of an iii arm sees the trial's engine and every variable of the trial's environment, and in a
   Claude arm no variable that the vendor's side lacks (`parity.json` lists both).
 
-It then sends one message, polls once a minute, and ends at the limit, after five quiet minutes, or on
-what `end` and `void` in `trial.json` name. A send without an accepted answer may still have started the
-turn: that trial is void (`send`) and gets the whole cut. At the cut the runner takes the snapshot, stops
-the turn, collects the evidence, stops the stack by its port and the leftovers by PID. Every file it writes about the trial
-has the credential replaced by `<redacted>`; `evidence/credential.json` lists where it was seen. The
+It then sends one message, polls once a minute, and ends at the limit, after five quiet minutes, or on what
+`end` and `void` in `trial.json` name. A send without an accepted answer may still have started the turn: that
+trial is void (`send`) and gets the whole cut. At the cut the runner takes the snapshot, stops the turn,
+collects the evidence, stops the stack by its port and the leftovers by PID. It reads a vendor's own session
+files behind the wall, at each poll and at the cut, and at most the last 128 MiB of each: a file that cannot be
+read counts as none. At the cut, one that cannot be read or is cut short, or a session folder that is a link,
+voids the trial (`transcript`) and is named in `errors`; a link inside that folder can be skipped without a
+note. Every file it writes about the
+trial has the credential replaced by `<redacted>`; `evidence/credential.json` lists where it was seen. The
 snapshot's `work.tar` and `refs.bundle` are not changed, so a token an agent saved is still in them.
 
 A trial lives in `$LOOKOUT_ROOT/<execution>/<arm>-b<n>/` (`<arm>-signin/` for the sign-in turn). The
@@ -233,15 +401,24 @@ $PY -I scripts/lookout/lk_block.py --execution <id> --block <n> --level <id> --o
   --max-trials <k> --max-trial-hours <h> --model <family>=<M> --effort <E> [--family <f>] [--arms <a,b>]
 ```
 
-It first grades `reference.tar` of the private store, once per execution, and stops if that delivery
-does not start. `<id>/cap.json` keeps the execution's caps and counts every trial that got a folder, a
-refused one too. A trial that is refused, or whose send failed, ends the round. Every level but `C1` needs `lk_score.py`.
+It first grades `reference.tar` of the private store, once per execution and at the level of its first block,
+and stops if that delivery does not start. `<id>/cap.json` keeps the execution's caps and order seed, which
+every later block must repeat, and counts every trial that got a folder, a refused one too. A block number
+holds one level. A trial that is refused, or whose send failed, ends the round. Every level but `C1` also gets
+a `score.json` beside each `grade.json`.
+
+`lk_block.py` also runs `lk_break.py` on each trial, which writes whether it is valid (`parity.json`) and its
+class (`break.json`). It reads the stored files again and starts nothing:
+
+```bash
+$PY -I scripts/lookout/lk_break.py <trial>
+```
 
 ## The calibration
 
-`C1` is the metrics domain alone: its 7 functions, its hidden cases and its share of the public ones, in
-60 minutes. It answers one question before the other five domains are written: does one large domain
-separate two arms? It takes one sign-in turn per arm and then one block of the two iii arms:
+`C1` is the metrics domain alone: its 7 functions, its hidden cases and its share of the public ones, in 60
+minutes. It asks one question: does one large domain separate two arms? It takes one sign-in turn per arm and
+then one block of the two iii arms:
 
 ```bash
 $PY -I scripts/lookout/lk_run.py --execution <id> --arm claude-iii --block 1 --level C1 --model <M> --effort <E> --signin
@@ -251,8 +428,140 @@ $PY -I scripts/lookout/lk_block.py --execution <id> --block 1 --level C1 --arms 
   --model claude=<M> --model codex=<M> --effort <E>
 ```
 
-Write down, before the run, what each outcome will mean. The report is written by hand from each trial's
-`grade/`, `break.json` and `parity.json`, and stays with the execution's folder, outside the repository.
+Write down, before the run, what each outcome will mean. `lk_pair.py` refuses a trial of `C1` or `C2`, so the
+report is written by hand from each trial's `grade/`, `break.json` and `parity.json`, and stays with the
+execution's folder, outside the repository.
+
+## The level C2
+
+`C2` is two whole domains, metrics and anomaly: 11 functions, 320 hidden cases in three areas and their 32
+public ones, in 90 minutes. Like `C1` it stands beside the four levels and is not one of them. It asks what
+one domain cannot: does an arm split the work into workers, and choose the language of each by the ready
+library? The three numbers of "The scores" answer. `split_score` and `language_score` run over the two
+domains, so each is 0, 0.5 or 1. Metrics holds two of the three areas, so read each area too: a delivery
+without anomaly can still reach a `built` of 0.67.
+
+One execution is a sign-in turn per arm and then one block. Take an execution id that no `C1` block used,
+because the reference is graded once per execution. Unless the cache was filled at `L4`, give the level one of
+its own with `LOOKOUT_GRADE_CACHE`. Do not create the folder; the block fills it from the reference's grading
+when it does not exist, and one filled at `C1` lacks what the second domain downloads:
+
+```bash
+export LOOKOUT_GRADE_CACHE=$LOOKOUT_ROOT/grade-cache-c2
+$PY -I scripts/lookout/lk_run.py --execution <id> --arm claude-iii --block 1 --level C2 --model <M> --effort <E> --signin
+$PY -I scripts/lookout/lk_run.py --execution <id> --arm codex-iii --block 1 --level C2 --model <M> --effort <E> --signin
+$PY -I scripts/lookout/lk_block.py --execution <id> --block 1 --level C2 --arms claude-iii,codex-iii \
+  --order-seed <int> --max-trials 2 --max-trial-hours 3 \
+  --model claude=<M> --model codex=<M> --effort <E>
+unset LOOKOUT_GRADE_CACHE
+```
+
+As for `C1`, write down before the run what each outcome will mean, and write the report by hand.
+
+## The smoke, ladder-1 and the pilot
+
+These are the executions planned for the four levels. Each needs the owner's go and its own preregistration, and
+runs both arms of a family or none:
+
+| Execution | Level | Caps | What it is for |
+| --- | --- | --- | --- |
+| `smoke-1` | `L1` | 4 trials, 3 trial-hours | whether the rig holds on all four arms, and what an iii arm draws |
+| `ladder-1` | `L2`, then `L3` | 8 trials, 9 trial-hours | at which step each arm stops |
+| `pilot-1` | `L4` | 4 trials, 16 trial-hours | one round on the whole product, and whether there is room to improve |
+
+First the sign-in turns. The smoke takes one per arm. The runner refuses a `claude-cli` trial without a passed
+one in the same execution, so ladder-1 and the pilot need at least that one. A sign-in turn draws on the plan
+and is not counted in `cap.json`:
+
+```bash
+$PY -I scripts/lookout/lk_run.py --execution <id> --arm <arm> --block 1 --level <level> --model <M> --effort <E> --signin
+```
+
+Then the blocks. Fill the grading cache at `L4` before them (above): the reference is graded at the level of an
+execution's first block only. `<models>` stands for `--model claude=<M> --model codex=<M> --effort <E>`, and the order seed
+is the preregistered one:
+
+```bash
+$PY -I scripts/lookout/lk_block.py --execution smoke-1 --level L1 --block 1 --order-seed <int> \
+  --max-trials 4 --max-trial-hours 3 <models>
+$PY -I scripts/lookout/lk_block.py --execution ladder-1 --level L2 --block 1 --order-seed <int> \
+  --max-trials 8 --max-trial-hours 9 <models>
+$PY -I scripts/lookout/lk_block.py --execution ladder-1 --level L3 --block 2 --order-seed <int> \
+  --max-trials 8 --max-trial-hours 9 <models>
+$PY -I scripts/lookout/lk_block.py --execution pilot-1 --level L4 --block 1 --order-seed <int> \
+  --max-trials 4 --max-trial-hours 16 <models>
+```
+
+For one family, give the execution a short name of its own (`pilot-1c`: the runner refuses a name too long
+for the socket paths of a `claude-cli` trial), add `--family <family>` and halve both caps. Grading comes
+on top of the trial-hours: up to 45 minutes of waiting for each of a trial's two refs. A void trial is not run
+again inside the same caps. The sizes of ladder-1 and the pilot are stated again from what the smoke draws.
+
+One block per level settles nothing: these executions give candidates, no ranking and no outcome.
+
+## The report
+
+```bash
+$PY -I scripts/lookout/lk_pair.py <execution folder> [<execution folder> ...]
+```
+
+It starts nothing. It writes `report.md` and `report.json` into the last folder, and prints one line per
+family and level, then the report's path. Every folder needs its `prereg.md`, and only trials of `L1` to `L4`
+are taken. When `reach.json` (below) lies in the last folder or in the one above it, the report says what the
+iii skill names.
+
+`report.md` has one part per family. No table or sentence sets a `claude` arm against a `codex` arm: the two run
+on different models. Each part holds:
+
+- the ladder table, each arm's `stop` and the headroom at `L4`;
+- the milestone grid of every trial, and what became of the containers of a domain that lacks a function;
+- per trial the workers with their domains, runtime and library, the merges first; the flags, the class, the
+  skills read, the web tools and hosts, the tokens and the usage-limit stops. The value of an `-iii` arm's
+  tokens at API prices is information only; a `-cli` arm has only what the vendor's own files say;
+- what the owner has to rule on: every `TABLE_GAP` and `MANIFEST_MISSING`;
+- the scores and areas of each valid trial, the contrasts, the classes, and the void cells with their reasons.
+
+**The ladder table** has a row per arm and a column per level and limit, with the benchmark's commit. A cell
+gives `pass` or the marks that failed, `built`, how the trial ended, the minute of the first function and the
+class. `at the limit` marks a failed trial that ran out of time: it does not tell ability from time. The
+`stop` of an arm is the lowest level where a valid trial failed, a `candidate` under three valid blocks. A
+void level under it is named, since the arm may have stopped there. `non-monotone` says that a level above the
+stop passes. `before the guide fix` marks every trial whose preregistration says `guide_fix_in: false`. Never
+compare `built` across levels: each averages its own areas.
+
+**The milestone grid** has a line per trial and ref. Each of `reg`, `live`, `lang` and `own` reads `k of n`
+over the domains it applies to, or `n/a`. Read it from the left: the first count that falls short is where the
+delivery broke. At `L4`, where `built` alone decides the pass, it is what tells the domains apart.
+
+**The contrasts** are the iii arm minus the vendor arm of one family, block by block. A block counts only when
+both trials are valid. Under six valid blocks `built` prints `BASELINE_ONLY`, a description and not a result,
+and so does every level but `L4` at any number. From six at `L4`, under its own limit, `built` gets the mean,
+its bootstrap interval, a sign test and an outcome: `better`, `worse`, `non_inferior` or `inconclusive`, at a
+provisional margin. The split and language contrasts stay descriptive.
+
+**Void cells** are trials that say nothing about their arm, such as one a usage limit stopped or one on
+another model. They are never scores of 0 and they void their block. `did not fit the plan` marks an arm that
+a usage limit voided in two or more blocks.
+
+**The classes** say where a trial broke: the first that holds, then all that hold.
+
+| Class | What it says |
+| --- | --- |
+| `V` | void |
+| `X` | the agent stopped its own stack |
+| `H1`, `H2` | the harness or its turn failed; it waited on a person |
+| `N` | no clean start |
+| `D` | `delivered` is at least 0.1 under `built` |
+| `E` | it ended with a quarter of the limit left and `built` under 0.6 |
+| `L` | a live domain without its language |
+| `M` | `split_score` under 0.5 |
+| `WV` | an area whose public cases score at least 0.3 above its hidden ones; at `L4` only |
+| `C` | two areas at 0 while another is at 0.7 or more |
+| `P` | a function first registered in the last eighth of the limit |
+| `OK` | none of these |
+
+A level leaves out the classes it cannot show. Under three valid blocks a class is a `candidate` and has no
+owner, `H1` and `H2` apart, which are the arm's own harness's.
 
 ## What the iii note reaches
 

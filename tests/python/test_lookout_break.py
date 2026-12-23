@@ -353,6 +353,16 @@ class LookoutBreak(unittest.TestCase):
         trial.grade(stage="compose", areas={"amber": 0, "birch": 0})
         self.assertVoid(trial, "trust-card")
 
+    def test_a_cut_transcript_voids_and_hides_no_harness_failure(self):
+        trial = self.trial("claude-cli")
+        trial.record(end="error", void="transcript")
+        parity, broke = self.assertVoid(trial, "transcript")
+        self.assertEqual(broke["all"], ["V", "H1"])
+        self.assertEqual(parity["void_reasons"], ["transcript"])
+        trial.poll(status={"status": "failed", "failure": {"code": "llm.usage_limit", "retryable": False}})
+        parity, _ = self.assertVoid(trial, "transcript")
+        self.assertEqual(parity["void_reasons"], ["transcript", "usage-limit"])
+
     def test_a_trial_process_outside_the_wall_is_void(self):
         trial = self.trial("claude-cli")
         trial.record(end="error", void="outside-the-wall")
@@ -508,7 +518,8 @@ class LookoutBreak(unittest.TestCase):
                 self.assertClass(trial, "OK")
 
     def test_classes_a_level_cannot_show_are_skipped(self):
-        for level, shown in (("L4", ["L", "M", "WV", "C"]), ("L3", ["L", "M"]), ("L2", ["L"]), ("L1", []), ("C1", [])):
+        for level, shown in (("L4", ["L", "M", "WV", "C"]), ("L3", ["L", "M"]), ("L2", ["L"]), ("L1", []),
+                             ("C2", ["L", "M", "C"]), ("C1", [])):
             with self.subTest(level):
                 trial = self.trial("claude-iii")
                 trial.record(level=level)

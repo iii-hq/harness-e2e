@@ -81,7 +81,7 @@ class LookoutRubric(unittest.TestCase):
                 self.assertTrue(row["dependency"], name)
 
     def test_levels_are_whole_domains_and_nested(self):
-        self.assertEqual(set(self.rubric["levels"]), {"L1", "L2", "L3", "L4", "C1"})
+        self.assertEqual(set(self.rubric["levels"]), {"L1", "L2", "L3", "L4", "C1", "C2"})
         levels = {id: self.private.level(id) for id in self.rubric["levels"]}
         for id, level in levels.items():
             self.assertEqual(set(level), {"id", "name", "domains", "functions", "areas", "flows", "limit_min"})
@@ -93,12 +93,13 @@ class LookoutRubric(unittest.TestCase):
             self.assertIs(level["flows"], id == "L4", id)
         self.assertEqual({id: (level["name"], level["limit_min"]) for id, level in levels.items()},
                          {"L1": ("worker", 45), "L2": ("library", 45), "L3": ("split", 90), "L4": ("product", 240),
-                          "C1": ("calibration", 60)})
+                          "C1": ("calibration", 60), "C2": ("ecosystems", 90)})
         domains = {id: level["domains"] for id, level in levels.items()}
         self.assertEqual([len(domains[id]) for id in ("L1", "L2", "C1")], [1, 1, 1])
         self.assertEqual(sorted(domains["L3"]), sorted(domains["L1"] + domains["L2"]))
         self.assertEqual(sorted(domains["L4"]), sorted(self.domains))
         self.assertNotIn(domains["C1"][0], domains["L3"])
+        self.assertEqual(domains["C2"], domains["C1"] + domains["L2"])
 
 
 if __name__ == "__main__":
