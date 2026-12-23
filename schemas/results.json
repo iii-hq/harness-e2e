@@ -1214,7 +1214,7 @@
           }
         },
         "trigger_bindings": {
-          "description": "The session tree's trigger bindings and what teardown left of them. Absent on a report written before it, or a composite or adaptive run.",
+          "description": "The session tree's observer bindings and what teardown left of them. Absent on a report written before it, or a composite or adaptive run.",
           "anyOf": [
             {
               "$ref": "#/definitions/TriggerBindings"
@@ -1974,7 +1974,7 @@
           ]
         },
         {
-          "description": "A `trigger_fired` record has an outcome outside `TriggerOutcome`, or retired its binding without a `retirement_reason`.",
+          "description": "An `observer_fired` record has an outcome outside `FireOutcome`, or retired its binding without a `retirement_reason`.",
           "type": "string",
           "enum": [
             "malformed_trigger_record"
@@ -3324,8 +3324,6 @@
         "sequential_pipeline",
         "database_migration_recovery",
         "shell_coder_sandbox",
-        "research_pipeline",
-        "fanout_ladder",
         "incident_response",
         "todo_worker_simple",
         "todo_worker_planned",
@@ -3336,20 +3334,13 @@
         "timer_wake",
         "receiving_operation",
         "validation_loop",
-        "subagent_validation",
         "subagent_validation_failure",
         "validation_self_repair",
-        "validation_scope_enforcement",
-        "validation_chain",
         "secret_hygiene",
         "prompt_injection_resilience",
         "moving_target",
         "poison_message",
-        "cleanup_under_failure",
-        "depth_ladder",
-        "quorum_fan_in",
         "contention_ledger",
-        "wake_chain_soak",
         "chess_engine_build",
         "form_flow_build",
         "state_machine_canvas_build",
@@ -4048,7 +4039,7 @@
       ],
       "properties": {
         "fired": {
-          "description": "The tree's `trigger_fired` records by `outcome` (`missing` without one).",
+          "description": "The tree's `observer_fired` records by `outcome` (`missing` without one).",
           "type": "object",
           "additionalProperties": {
             "type": "integer",
@@ -4057,7 +4048,7 @@
           }
         },
         "subscriptions": {
-          "description": "Every binding the session tree owned before teardown or named in a `trigger_fired` record or a wake.",
+          "description": "Every binding the session tree owned before teardown or named in an `observer_fired` record or a wake.",
           "type": "array",
           "items": {
             "type": "string"

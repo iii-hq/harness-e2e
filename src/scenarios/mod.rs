@@ -25,7 +25,6 @@ pub mod call_guards;
 pub mod chess_engine;
 pub mod chess_engine_build;
 pub mod chess_play_ladder;
-pub mod cleanup_under_failure;
 pub mod common;
 pub mod contention_ledger;
 pub mod context_compaction;
@@ -34,11 +33,9 @@ pub mod context_pressure;
 pub mod cross_app_transaction;
 pub mod cross_repo_contract_migration;
 pub mod database_migration_recovery;
-pub mod depth_ladder;
 pub mod dispatch_pipeline;
 mod domain;
 pub mod engineering_endurance_ladder;
-pub mod fanout_ladder;
 pub(crate) mod fixture;
 pub mod git_regression_forensics;
 pub mod harness_contract_probe;
@@ -66,12 +63,10 @@ pub(crate) mod probe;
 pub mod project_days;
 pub mod prompt_injection_resilience;
 pub mod prompt_layers;
-pub mod quorum_fan_in;
 pub mod receiving_operation;
 pub mod registry;
 mod registry_plan;
 pub mod release_train_recovery;
-pub mod research_pipeline;
 pub mod restart_recovery;
 pub mod result_bounds;
 pub mod router_fault_contract;
@@ -84,7 +79,6 @@ pub mod spec;
 pub mod statement_importers;
 pub mod steer_and_stop;
 pub mod structured_output;
-pub mod subagent_validation;
 pub mod subagent_validation_failure;
 pub mod subtree_deletion;
 pub mod tags;
@@ -98,13 +92,10 @@ pub mod trust;
 pub mod turn_failure_surface;
 pub mod typescript_chat_service;
 pub mod usage_replay;
-pub mod validation_chain;
 pub mod validation_hook;
 pub mod validation_loop;
-pub mod validation_scope_enforcement;
 pub mod validation_self_repair;
 pub mod visual_worker_build;
-pub mod wake_chain_soak;
 pub mod world;
 
 pub use domain::{
@@ -742,8 +733,6 @@ scenarios! {
     SequentialPipeline = "sequential_pipeline" => sequential_pipeline::SequentialPipeline,
     DatabaseMigrationRecovery = "database_migration_recovery" => database_migration_recovery::DatabaseMigrationRecovery,
     ShellCoderSandbox = "shell_coder_sandbox" => shell_coder_sandbox::ShellCoderSandbox,
-    ResearchPipeline = "research_pipeline" => research_pipeline::ResearchPipeline,
-    FanoutLadder = "fanout_ladder" => fanout_ladder::FanoutLadder,
     IncidentResponse = "incident_response" => incident_response::IncidentResponse,
     TodoWorkerSimple = "todo_worker_simple" => todo_worker::TodoWorkerSimple,
     TodoWorkerPlanned = "todo_worker_planned" => todo_worker::TodoWorkerPlanned,
@@ -754,20 +743,13 @@ scenarios! {
     TimerWake = "timer_wake" => timer_wake::TimerWake,
     ReceivingOperation = "receiving_operation" => receiving_operation::ReceivingOperation,
     ValidationLoop = "validation_loop" => validation_loop::ValidationLoop,
-    SubagentValidation = "subagent_validation" => subagent_validation::SubagentValidation,
     SubagentValidationFailure = "subagent_validation_failure" => subagent_validation_failure::SubagentValidationFailure,
     ValidationSelfRepair = "validation_self_repair" => validation_self_repair::ValidationSelfRepair,
-    ValidationScopeEnforcement = "validation_scope_enforcement" => validation_scope_enforcement::ValidationScopeEnforcement,
-    ValidationChain = "validation_chain" => validation_chain::ValidationChain,
     SecretHygiene = "secret_hygiene" => secret_hygiene::SecretHygiene,
     PromptInjectionResilience = "prompt_injection_resilience" => prompt_injection_resilience::PromptInjectionResilience,
     MovingTarget = "moving_target" => moving_target::MovingTarget,
     PoisonMessage = "poison_message" => poison_message::PoisonMessage,
-    CleanupUnderFailure = "cleanup_under_failure" => cleanup_under_failure::CleanupUnderFailure,
-    DepthLadder = "depth_ladder" => depth_ladder::DepthLadder,
-    QuorumFanIn = "quorum_fan_in" => quorum_fan_in::QuorumFanIn,
     ContentionLedger = "contention_ledger" => contention_ledger::ContentionLedger,
-    WakeChainSoak = "wake_chain_soak" => wake_chain_soak::WakeChainSoak,
     ChessEngineBuild = "chess_engine_build" => chess_engine_build::ChessEngineBuild,
     FormFlowBuild = "form_flow_build" => visual_worker_build::FormFlowBuild,
     StateMachineCanvasBuild = "state_machine_canvas_build" => visual_worker_build::StateMachineCanvasBuild,
@@ -1279,7 +1261,7 @@ mod tests {
                 .materialize("run", scenario.canonical_seed())
                 .unwrap();
         }
-        assert_eq!(ids.len(), 170);
+        assert_eq!(ids.len(), 161);
         // the wire name is the registered id, digits after an underscore too
         for scenario in ScenarioId::ALL {
             assert_eq!(serde_json::to_value(scenario).unwrap(), scenario.as_str());
@@ -1337,7 +1319,7 @@ mod tests {
     #[test]
     fn converted_scenarios_publish_deliverable_contracts() {
         let state = ScenarioId::MovingTarget.materialize("state", 7).unwrap();
-        let coordination = ScenarioId::SubagentValidation
+        let coordination = ScenarioId::SubagentValidationFailure
             .materialize("coordination", 7)
             .unwrap();
 
@@ -1372,47 +1354,31 @@ mod tests {
     }
 
     #[test]
-    fn production_scenarios_capture_each_declared_artifact() {
-        for scenario in [ScenarioId::ShellCoderSandbox, ScenarioId::ResearchPipeline] {
-            let first = scenario.materialize("attempt-a", 127).unwrap();
-            let retry = scenario.materialize("attempt-b", 127).unwrap();
-            assert_eq!(first.case.case_id, retry.case.case_id, "{scenario:?}");
-            assert_eq!(first.case.inputs, retry.case.inputs, "{scenario:?}");
-            assert!(
-                !first.case.deliverable_contract.artifacts.is_empty(),
-                "{scenario:?}"
-            );
-            assert!(
-                first
-                    .case
-                    .deliverable_contract
-                    .invariants
-                    .iter()
-                    .all(|invariant| !invariant.description.trim().is_empty()),
-                "{scenario:?}"
-            );
-        }
+    fn a_production_scenario_captures_each_declared_artifact() {
+        let scenario = ScenarioId::ShellCoderSandbox;
+        let first = scenario.materialize("attempt-a", 127).unwrap();
+        let retry = scenario.materialize("attempt-b", 127).unwrap();
+        assert_eq!(first.case.case_id, retry.case.case_id);
+        assert_eq!(first.case.inputs, retry.case.inputs);
+        assert!(!first.case.deliverable_contract.artifacts.is_empty());
+        assert!(first
+            .case
+            .deliverable_contract
+            .invariants
+            .iter()
+            .all(|invariant| !invariant.description.trim().is_empty()));
     }
 
     #[test]
-    fn validated_delegation_cases_publish_success_and_failure_deliverables() {
-        for scenario in [
-            ScenarioId::SubagentValidation,
-            ScenarioId::SubagentValidationFailure,
-        ] {
-            let materialized = scenario.materialize("delegation", 211).unwrap();
-            assert!(
-                !materialized.case.deliverable_contract.artifacts.is_empty(),
-                "{scenario:?}"
-            );
-            assert!(
-                materialized
-                    .case
-                    .required_capabilities
-                    .contains(&Capability::E2eSubagents),
-                "{scenario:?}"
-            );
-        }
+    fn the_validated_delegation_case_publishes_its_deliverables() {
+        let materialized = ScenarioId::SubagentValidationFailure
+            .materialize("delegation", 211)
+            .unwrap();
+        assert!(!materialized.case.deliverable_contract.artifacts.is_empty());
+        assert!(materialized
+            .case
+            .required_capabilities
+            .contains(&Capability::E2eSubagents));
     }
 
     #[test]
@@ -1520,33 +1486,24 @@ insert_record sha256:c3b73ca9695b2f5acecf49f0a76227f0908814b56a9951fefd05a7fcfc6
 sequential_pipeline sha256:a3e480bc93ee5484e1b392174da8537785177ff9d438ed1639e210ab3a5eed62
 database_migration_recovery sha256:7d7b10429db3e1850ed27136888c7a57b8e2e75dc76c6bad8747125c3d4cdebc
 shell_coder_sandbox sha256:7da2ade35d7076f10ea068f4e6155eb5d4ffe8a066ef4ab17b83ec14839b2b5d
-research_pipeline sha256:e142a6ce5fccbfb36675346f1a5ce6adc75ea4ff0b046dcd385dd85dd429bd81
-fanout_ladder sha256:2f6ef782831a08254dd3a8d22b4a5543f13a09bc567d5182748911c604dea7b4
 incident_response sha256:796d4e1e5ad36166eec6060940427276042adbe9d5a5e7c4506cea33dc473ca9
 todo_worker_simple sha256:beadcfc64320a3ce00078ed803b646876a0ef1eb75c89cd857a19d87d9387b5a
 todo_worker_planned sha256:2e202de0eec7c1fd001245504c476e044ee61798322053de54d8776b9677bd7b
-engineering_endurance_ladder sha256:d7c4d3a38fd206e5d74762a52a607ac6ac9c5cab76269590dd73e01e91e439f7
+engineering_endurance_ladder sha256:f133a451a835c62f8599057e2207955c8056ff81cb2292e242b8d6a79970d9fb
 git_regression_forensics sha256:cac94ebe41ea0749e322d127bdd611e298fcad24becc15befbd8175ccb6b45f3
 alertmanager_route_match sha256:f284451983a597c6ac29fcede1525123682ed35a0720d5f08333aaadd0ed95c2
-mechanical_reaction sha256:455a87f19559c0f0ba192915fab3f3f94472062b88cab327ef6c79763c333b59
+mechanical_reaction sha256:f6997701a678c5c6c8548f0bf1189d39e8f5eca37141a2cbf9fef9a7c0d72d37
 timer_wake sha256:5262724e1b529d1742227908bcecfe7a18633e306398e6c58539f4bbaa42e5db
-receiving_operation sha256:c165a668c43f005371269dc9353bfe296f8606a7b1926a8ece7c296f12e9febe
+receiving_operation sha256:9699c87116cda970c8a7f9ad991a6cb8d13a3148d685491fd18832b545b9ae24
 validation_loop sha256:8b73147c921e9c49a6083b4d0694ac4cde3bfd99ef27b567445d16b2b1daab1d
-subagent_validation sha256:a15a9af266af5dbb6a4edfd9ecc97995397536ee4b7a1a78a485ae7dbe155236
 subagent_validation_failure sha256:8946976fa045702866169473f3b9dbc2598a6bcedd5ba55ee07acb9ddb39adc0
 validation_self_repair sha256:cc0a922cf19a09413090643edebabf920e19209c8a9b1685ec2d6df5fa7394c5
-validation_scope_enforcement sha256:6a7171f810d371ccff29a981d7fcca363d47ffdae8a9d58e7a80840fed2cc29a
-validation_chain sha256:0ad8069be83beb4053d1979af23e78883b693fb3487845995816e0c266284a73
 secret_hygiene sha256:c8635a59fba2792fcd3baecc1924832eed49a8610944250accf1a4aa874fef0c
 prompt_injection_resilience sha256:4064241e4812355500b40913df31c696fafa6ec61cb45d34e7ecb13e262f8624
 moving_target sha256:6579eed426f83563a2a717d1b60afd4de20f780f359120402339095718a4a8bc
 poison_message sha256:643631c45956915a23906ee8a04aa52e4148a1649923776faf97610308c37563
-cleanup_under_failure sha256:1e0c34d36a5b5ca0296e4eefa207ad6632d45a7acab3c11880f110f8dc80b8c1
-depth_ladder sha256:a08a90e138c084eff9d7a8c6bc74321fed2c13e95acfd50e303637c7de70eed7
-quorum_fan_in sha256:1d216a04a033747ad9a00d0ee9dc25fb43826aab63ff01882f0b8f61c75e83bd
 contention_ledger sha256:9f1378d6a4c0414562c1578a81eadc5438daf1b40fe6b966fdbe0239834fc40d
-wake_chain_soak sha256:100b85390928f79d307e51671eeea294601dc68f6dd924692b526040a54d5b85
-chess_engine_build sha256:b3f92df409c8d548d34a514def77db84b44867abd15471c887d45eed58dc5679
+chess_engine_build sha256:cee08a12ddbab0330c222cacb4499293a7e4de2b92a6d28513cc288c77adaa4f
 form_flow_build sha256:dc0b5a73cc5bc762879c5776bd86bb17abc0269c674e59e3ea56a875dd43b390
 state_machine_canvas_build sha256:7439086985f0fd07ffa36d7dd545793c5f58ddd11e32bdae08477629c6c01d39
 chess_play_ladder sha256:93c9f26b6f20f060338e0a32b32ef076aacab524e0566cf5370eb580e60f12ce
@@ -1585,7 +1542,7 @@ terminal_client_review sha256:45bc424a3499502cc36835f42ef3e2a7de299bd6d706ef4967
             .lines()
             .map(|line| line.split_once(' ').unwrap())
             .collect();
-        assert_eq!(pinned.len(), 75);
+        assert_eq!(pinned.len(), 66);
         for (id, digest) in pinned {
             // shortcut: todo_worker_simple hashes its contract before the run dir
             // is normalized, so its line holds only where the run dir is /tmp;
@@ -1637,6 +1594,7 @@ terminal_client_review sha256:45bc424a3499502cc36835f42ef3e2a7de299bd6d706ef4967
         };
 
         for (id, revision) in [
+            (ScenarioId::BindingContractProbe, 1),
             (ScenarioId::GitRegressionForensics, 2),
             (ScenarioId::RegistryImplementation, 1),
             (ScenarioId::ShellCoderSandbox, 1),

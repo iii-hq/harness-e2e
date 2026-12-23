@@ -6,7 +6,7 @@
 //!
 //! Phase 2, during the third exchange: the subject calls a run-scoped hold
 //! that does not answer, and while it is held the runner restarts the Harness.
-//! The new Harness announces `harness::ready` once, the held turn completes
+//! The new Harness announces `harness::on-ready` once, the held turn completes
 //! within 240 s of the restart with one result per call and one turn
 //! completion, and `session::get` reads `done` before the runner calls
 //! `harness::status`, which would repair the status itself: the read runs in
@@ -24,14 +24,14 @@
 //! observes every surviving record again, a timer at its same instant, and
 //! reads the key of a one-shot state binding that never fired, to deliver a
 //! value written while nobody observed it. The runner writes the key when it
-//! hears the restarted Harness's `harness::ready`, and the sink must count one
+//! hears the restarted Harness's `harness::on-ready`, and the sink must count one
 //! delivery of each binding. A run that never calls the hold arms nothing,
 //! waits for nothing and leaves the check unevaluated; the subject's session
 //! owns none of this.
 //!
 //! The ready, turn-completed and hold registrations are made before either
 //! restart, so the run first checks that they survive one: a binding the
-//! engine did not hand to the restarted Harness never hears `harness::ready`.
+//! engine did not hand to the restarted Harness never hears `harness::on-ready`.
 //!
 //! After the dialogue, two pauses the runner makes itself, by stopping a
 //! worker's processes (SIGSTOP, so the runner must share the stack's host;
@@ -96,7 +96,7 @@ const BINDING_KEY: &str = "binding";
 const TIMER_MS: u64 = 20_000;
 /// How long arming may hold the restart back.
 const ARM_LIMIT: Duration = Duration::from_secs(20);
-/// How long after `harness::ready` and the timer's instant a delivery may
+/// How long after `harness::on-ready` and the timer's instant a delivery may
 /// take. The boot replay starts at that ready, and a healthy one takes
 /// milliseconds. Its waits are a store call (`session_timeout_ms`, 10 s by
 /// default), 5 s to take over a held observer id (`REPLAY_READY_WAIT`,
@@ -316,7 +316,7 @@ struct Probe {
     record: ProbeRecord,
     root_session_id: Option<String>,
     restarted_at: Option<Instant>,
-    /// When the runner heard the restarted Harness's first `harness::ready`.
+    /// When the runner heard the restarted Harness's first `harness::on-ready`.
     ready_at: Option<Instant>,
 }
 
@@ -1234,7 +1234,7 @@ fn register_probes(context: &E2eContext, run_id: &str) -> anyhow::Result<Runtime
                     Ok::<Value, iii_sdk::errors::Error>(json!({ "ok": true }))
                 }
             })
-            .description("Counts harness::ready for the E2E restart test.")
+            .description("Counts harness::on-ready for the E2E restart test.")
             .metadata(json!({ "internal": true })),
         ),
     );

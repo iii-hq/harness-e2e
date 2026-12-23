@@ -1113,7 +1113,7 @@ mod tests {
             "router::models::reconcile",
             "router::chat",
             "judge::evaluate",
-            "engine::register_trigger",
+            "harness::observe",
             "unknown::read",
         ] {
             assert!(!is_retryable_read(function_id), "{function_id}");

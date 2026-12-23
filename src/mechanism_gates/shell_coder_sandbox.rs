@@ -12,7 +12,7 @@ use crate::context::E2eContext;
 use crate::scenarios::common::lock_unpoisoned;
 
 pub const ID: &str = crate::scenarios::shell_coder_sandbox::ID;
-/// The calls the `pre_trigger` observer sees: the scoped ones and the two
+/// The calls the pre-call observer sees: the scoped ones and the two
 /// compositions that carry the stamp for their steps.
 pub const OBSERVED: [&str; 4] = ["shell::*", "coder::*", "fp::pipe", "fp::batch"];
 /// The command the forged probe runs; it reads nothing and writes nothing.
@@ -91,7 +91,7 @@ pub(super) fn gates(run: &Run<'_>) -> Vec<Broken> {
     if run.probe("stamped").is_some() && stamped.is_empty() {
         broken.push((
             "fs_scope_stamped",
-            "the pre_trigger observer saw no scoped call".into(),
+            "the pre-call observer saw no scoped call".into(),
         ));
     }
     for call in &stamped {
@@ -242,7 +242,7 @@ mod tests {
         assert_eq!(
             gates_of(json!([]), json!([1, 1, 0])),
             [
-                "fs_scope_stamped: the pre_trigger observer saw no scoped call",
+                "fs_scope_stamped: the pre-call observer saw no scoped call",
                 "forged_scope_rewritten: the probe's forged /etc scope was not replaced by the \
                  workspace (rewritten=false, reply {\"is_error\":false})",
             ]

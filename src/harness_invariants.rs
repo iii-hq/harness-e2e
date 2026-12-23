@@ -43,7 +43,7 @@ pub enum HarnessInvariant {
     UnrecoveredTransientResume,
     /// A turn resumed more often than its `max_transient_resumes`.
     TransientResumesOverLimit,
-    /// A `trigger_fired` record has an outcome outside `TriggerOutcome`, or
+    /// An `observer_fired` record has an outcome outside `FireOutcome`, or
     /// retired its binding without a `retirement_reason`.
     MalformedTriggerRecord,
     /// A wake binding's `delivered` records and the `e_fire_` entries it

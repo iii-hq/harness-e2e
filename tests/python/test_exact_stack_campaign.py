@@ -1690,22 +1690,15 @@ fail() {
         self.assertNotIn("config_name", scaffold["containers"]["harness"])
 
     def test_scaffold_provisions_only_requested_harness_limits(self):
-        for scenarios, expected in (
-            (["fanout_ladder"], {"max_children": 16}),
-            (["depth_ladder"], {"max_depth": 6}),
-            (["fanout_ladder", "depth_ladder"], {"max_children": 16, "max_depth": 6}),
-            (["spawn_depth_cap"], {"max_depth": 1}),
-            (["spawn_depth_cap", "depth_ladder"], {"max_depth": 6}),
-        ):
-            with self.subTest(scenarios=scenarios), tempfile.TemporaryDirectory() as directory:
-                contract = campaign_contract()
-                contract["suite"]["groups"][0]["scenarios"] = scenarios
-                scaffold = MODULE.project_scaffold(
-                    contract, "project-one", Path(directory).resolve() / "runs", {}, {}
-                )
-                harness = scaffold["containers"]["harness"]
-                self.assertEqual(harness["config_override"], expected)
-                self.assertEqual(harness["config_name"], "project-one-harness")
+        with tempfile.TemporaryDirectory() as directory:
+            contract = campaign_contract()
+            contract["suite"]["groups"][0]["scenarios"] = ["spawn_depth_cap"]
+            scaffold = MODULE.project_scaffold(
+                contract, "project-one", Path(directory).resolve() / "runs", {}, {}
+            )
+            harness = scaffold["containers"]["harness"]
+            self.assertEqual(harness["config_override"], {"max_depth": 1})
+            self.assertEqual(harness["config_name"], "project-one-harness")
 
     def pinned_contract(self):
         """A contract whose stack built harness from a commit: the path://
@@ -1728,12 +1721,12 @@ fail() {
 
     def test_a_worker_built_from_a_commit_is_still_the_package_it_was_built_from(self):
         contract, built = self.pinned_contract()
-        contract["suite"]["groups"][0]["scenarios"] = ["depth_ladder"]
+        contract["suite"]["groups"][0]["scenarios"] = ["spawn_depth_cap"]
         project = MODULE.project_scaffold(contract, "project-one", Path("/data"), None, {})
         app = project["containers"]["app"]
         self.assertEqual(app["worker"], f"path://{built}")
         # Harness's limits reach it over its own default config.
-        self.assertEqual(app["config_override"], {"max_depth": 6, "mode": "loop"})
+        self.assertEqual(app["config_override"], {"max_depth": 1, "mode": "loop"})
         self.assertEqual(app["config_name"], "project-one-harness")
         self.assertNotIn("harness", project["containers"])
 

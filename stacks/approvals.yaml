@@ -1,5 +1,5 @@
 # Select suite=approvals. The default stack plus the approval gate, which the
-# Harness does not bring. The gate binds `harness::hook::pre-trigger` on `*` in
+# Harness does not bring. The gate binds `harness::hook::on-pre-call` on `*` in
 # fail_closed mode (approval-gate src/configuration.rs), so every call of every
 # session on this stack waits for a human: no other suite runs here, and this
 # stack is never the default. Its own dependencies arrive with its package.

@@ -177,25 +177,18 @@ fn materialized_case_inputs() -> Result<Value> {
 }
 
 async fn setup_workspace(context: &E2eContext, run_id: &str) -> Result<()> {
-    preflight_validation_mechanism(context, false).await?;
+    preflight_validation_mechanism(context).await?;
     prepare_owned_workspace(&task_contract(run_id)?).map(|_| ())
 }
 
-async fn preflight_validation_mechanism(
-    context: &E2eContext,
-    post_turn_auditor: bool,
-) -> Result<()> {
-    let mut required = vec![
+async fn preflight_validation_mechanism(context: &E2eContext) -> Result<()> {
+    for function in [
         "compose::validate",
         "compose::up",
         "compose::down",
         "worker::status",
         "engine::functions::info",
-    ];
-    if post_turn_auditor {
-        required.push("engine::register_trigger");
-    }
-    for function in required {
+    ] {
         if !context.function_exists(function).await? {
             bail!("required Todo validation mechanism '{function}' is unavailable");
         }

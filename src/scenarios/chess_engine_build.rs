@@ -205,7 +205,7 @@ Observe `ade::ui::asset` with `iii.observe` once per asset, args `{{ kind: 'scri
 both targeting `{ui_content}`. Their paths must be `{script_path}` and `{style_path}`. The first
 must return an ESM module with `export default function setup(host)` that calls
 `host.pages.register({{ id: 'chess', ... }})`; the second must return CSS scoped under
-`[data-iii-ui="{worker}"]`. Do not use `engine::register_trigger` or `console:assets`.
+`[data-iii-ui="{worker}"]`.
 
 The registered Console page must render exactly 64 board squares carrying `data-square="a1"`
 through `data-square="h8"`; occupied squares must also carry `data-piece` with the FEN piece letter.

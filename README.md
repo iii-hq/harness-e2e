@@ -147,7 +147,7 @@ what broke.
 - A message whose calls the Harness dispatched (some have a result) leaves one
   without a result: incomplete, like a failed gate, and the score stays.
 - A turn of the root session ran one call (same target, same payload, its
-  `agent_trigger` description aside) into the same error more than twice: the
+  `agent_call` description aside) into the same error more than twice: the
   repeated-failure breaker answers the third locally, so the run went past it.
   Incomplete, and the score stays. A success between them, a different error
   or another turn starts the count over, as in the Harness. Only results the
@@ -162,12 +162,12 @@ what broke.
   exceeds the turn's `max_transient_resumes`: incomplete, the same way. The
   run's `transient_recovery` lists each turn's recovery rows, and
   `efficiency.transient_resumes` counts them over every session and turn.
-- The session tree's trigger bindings keep their contract, read from the
-  `trigger_fired` records of every session in `metrics.by_session`: each
+- The session tree's observer bindings keep their contract, read from the
+  `observer_fired` records of every session in `metrics.by_session`: each
   `outcome` is a known one and a retirement names its reason, a wake's
   `delivered` records match the `e_fire_` entries it injected, a `once`
   binding is delivered at most once, and after `harness::teardown` no session
-  lists a binding and no engine trigger delivers one. A broken one is
+  lists a binding and the engine keeps no observer of one. A broken one is
   incomplete, like a failed gate; the run's `trigger_bindings` keeps the
   counts by outcome and what teardown removed.
 - The prompt surface drifted, read before teardown from the root and every
@@ -236,8 +236,8 @@ what broke.
   function result.
 - The turn events keep their contract (`turn_events`): every root turn (an
   `origin.turn_id` of the root transcript) got exactly one
-  `harness::turn-started`, every turn of the tree at least one
-  `harness::turn-completed`, every turn the runner sent got its completion
+  `harness::on-turn-started`, every turn of the tree at least one
+  `harness::on-turn-completed`, every turn the runner sent got its completion
   event rather than ending only through the status poll, and `terminal` is
   `false` only on a root turn a wake follows and `true` on the last one.
   The flag is not required to be `false` before a wake, and children's flags
@@ -283,15 +283,14 @@ since no check depends on the Harness pruning during a turn
 refuses the run as an infrastructure error when:
 
 - the default `engine::functions::list` lacks a function the Harness
-  `register`s, a `register_internal` one is not registered, or
-  `engine::triggers::list` lacks `harness::ready`, `harness::turn-started`,
-  `harness::compaction`, `timer` or one of the six `harness::hook::*` types
-  (`harness_not_ready`, re-run in the same slot);
+  `register`s, a `register_internal` one is not registered, or one of its
+  event functions is not (`harness::on-ready`, `harness::on-turn-started`,
+  `harness::on-compaction`, `harness::on-timer` or one of the six
+  `harness::hook::on-*`) (`harness_not_ready`, re-run in the same slot);
 - an internal function is on the default catalog, a retired key
   (`provider_identity_prompt`, `permissions`, `providers`) is still set,
   `max_validation_retries` is not 2, `max_children` not 8, `max_depth` not 3
-  (16, 6 and 1 are the executor's `fanout_ladder`, `depth_ladder` and
-  `spawn_depth_cap` stamps),
+  (1 is the executor's `spawn_depth_cap` stamp),
   `default_max_turns` not 500, or `prompt_cache_sections` or `co_author` not
   true (`harness_misconfigured`, not re-run).
 
@@ -1286,7 +1285,7 @@ in motion. `spawn_depth_cap` reads the Harness's `max_depth` from its
 configuration entry and expects one session at each depth up to it and the
 next spawn refused (`harness/spawn_depth_exceeded`, `spawn depth N+1 exceeds
 max_depth N`); the executor stamps `max_depth: 1` on a stack that runs it, the
-cheapest cap that still refuses, unless `depth_ladder` needs 6.
+cheapest cap that still refuses.
 `repeated_failure_breaker` and `truncated_call_guard` check the two guards the
 Harness answers locally: the third identical failing call and a call whose
 arguments the output limit cut short never reach their run-scoped fixture. A
@@ -1310,7 +1309,7 @@ contract rather than an agent's work: `harness_contract_probe` (the sends
 `harness::send` must refuse, and the two output caps it must accept),
 `dispatch_pipeline` (policy, hook chain, result normalization, hook holds and
 discovery of a function call, and a child that asks for more than its parent
-has), `binding_contract_probe` (trigger bindings:
+has), `binding_contract_probe` (observer bindings:
 refusals, call bindings, wakes, the cap of 64 and teardown) and
 `turn_failure_surface` (a turn refused by its budget preflight or a `pre_turn`
 hook fails at zero tokens). The runner drives them directly, so each costs
@@ -2263,7 +2262,7 @@ enough); until then it runs only when dispatched. Release Control also runs
 
 The `approvals` suite runs `approval_roundtrip` once on the `approvals` stack,
 the default stack plus `approval-gate`. The gate binds the Harness's
-`pre_trigger` hook on `*` in fail_closed mode, so on that stack every call of
+pre-call hook on `*` in fail_closed mode, so on that stack every call of
 every session waits for a human; no other suite can run there. The runner plays
 the human: it reads `approval::list-pending` for its own session (the
 `e2e_run_id` it stamps on the session's metadata), allows the release fixture
@@ -3085,9 +3084,9 @@ Left out, and why. The seven Kanban chapters: their sessions may call one
 function only, the shell of the test's container, while the kit's profile
 writes files and loads its modules through functions of its own (`coder::*`,
 `directory::agents::get`), so the case would measure the policy, not the
-kit's work. `research_pipeline`, `typescript_chat_service`,
-`performance_regression` and `engineering_endurance_ladder`, for the same
-reason: each holds the session to a fixed list of functions.
+kit's work. `typescript_chat_service`, `performance_regression` and
+`engineering_endurance_ladder`, for the same reason: each holds the session
+to a fixed list of functions.
 `async_client_migration` stays in `large-work` only: `pending_board` carries
 the same 40-module migration. `todo_worker_simple`'s setup needs
 `worker::status`, which the `workflow` stack does not have, so it ended as an
@@ -3863,10 +3862,11 @@ from a protected supervisor. Lane promotion is governed by
 
 ## Observation
 
-The runner waits for a session tree to finish by binding
-`harness::turn-completed` to an internal sink, `e2e::on-turn-completed::<id>`,
-before `harness::send`, and `harness::turn-started` to
-`e2e::on-turn-started::<id>` for the turn-event invariants. `<id>` is unique to
+The runner waits for a session tree to finish by observing
+`harness::on-turn-completed` with an internal sink,
+`e2e::on-turn-completed::<id>`, before `harness::send`, and
+`harness::on-turn-started` with `e2e::on-turn-started::<id>` for the
+turn-event invariants. `<id>` is unique to
 each runner connection, so two runners on one engine and namespace never
 receive each other's events. Neither sink is a control-plane verb: they are not
 registered with `e2e::run`, `e2e::status`, or `e2e::cancel`, and they do not
@@ -3874,7 +3874,7 @@ appear in `e2e::scenarios-list`. Subject policies already deny `e2e::*`.
 
 A 15-second watchdog samples `harness::metrics` and one root
 `harness::status` for stuck detection, heartbeat logs, and `e2e::cancel`. If
-either trigger type is missing from `engine::triggers::list`, the run is
+either event function is missing from `engine::functions::list`, the run is
 unsupported infrastructure. There is no fallback that polls `harness::status`
 or `harness::metrics`. After the tree completes, the runner still collects
 terminal status, metrics, transcripts, and deliverables.

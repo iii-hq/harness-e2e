@@ -546,60 +546,6 @@
     }
   },
   {
-    "scenario": "validation_scope_enforcement",
-    "expected": "resource_limit",
-    "failure": {
-      "status": "subject_error",
-      "domain": "subject",
-      "phase": "execute",
-      "code": "subject_execution_failed",
-      "message": "turn ended as Failed: max_turns reached with the post-turn gate unsatisfied: result rejected by validator fp::pipe"
-    },
-    "transcript": {
-      "messages": [
-        {
-          "origin": {
-            "validation": true
-          },
-          "message": {
-            "role": "user",
-            "content": [
-              {
-                "type": "text",
-                "text": "Your previous result was not accepted: result rejected by validator fp::pipe. Please provide a corrected result that satisfies the required output contract."
-              }
-            ]
-          }
-        },
-        {
-          "origin": {
-            "validation": true
-          },
-          "message": {
-            "role": "user",
-            "content": [
-              {
-                "type": "text",
-                "text": "Your previous result was not accepted: result rejected by validator fp::pipe. Please provide a corrected result that satisfies the required output contract."
-              }
-            ]
-          }
-        },
-        {
-          "custom": {
-            "custom_type": "error",
-            "data": {
-              "code": "harness.output_contract_invalid",
-              "class": "llm.permanent",
-              "summary": "max_turns reached with the post-turn gate unsatisfied: result rejected by validator fp::pipe",
-              "detail": "max_turns reached with the post-turn gate unsatisfied: result rejected by validator fp::pipe"
-            }
-          }
-        }
-      ]
-    }
-  },
-  {
     "scenario": "contention_ledger",
     "expected": "provider_infrastructure",
     "failure": {

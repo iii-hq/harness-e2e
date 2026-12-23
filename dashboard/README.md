@@ -2,7 +2,7 @@
 
 This React application is an injectable Console page. Its build emits only
 `dist-console/page.js` and `dist-console/styles.css`; the worker serves both
-through `e2e::ui-content` and announces them with Console asset triggers.
+through `e2e::ui-content` and ships each with an `ade::ui::asset` observer.
 Runtime data and actions use the `e2e::dashboard::*` functions registered by the
 same worker. There is no standalone HTTP server, WebSocket proxy, static SPA or
 `dashboard`/`serve` CLI command.
@@ -96,7 +96,8 @@ cannot be read becomes a warning shown with the execution, never an error. A
 scenario this runner does not know, or a run that fails on this stack, fails
 only its own slot; the others run.
 
-The React page uses the Console host's iii client and change trigger. The initial
+The React page uses the Console host's iii client and observes
+`e2e::dashboard::changed`. The initial
 overview receives at most 25 compact
 summaries; filters, search, and subsequent pages execute on the server. An
 execution page fetches one summary plus one report. Tests first loads immutable

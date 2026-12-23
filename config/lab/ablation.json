@@ -5,7 +5,7 @@
   "config": {"context-manager": {"reserved_tokens_cap": 488000, "reserved_pct": 49}},
   "scenarios": [
     "persistent_state", "tool_contract_recovery", "shell_coder_sandbox", "database_migration_recovery",
-    "validation_self_repair", "subagent_validation", "todo_worker_planned", "router_fault_contract",
+    "validation_self_repair", "todo_worker_planned", "router_fault_contract",
     "context_pressure", "memory_value_preference", "memory_learn_then_recall"
   ],
   "components": [

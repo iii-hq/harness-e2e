@@ -13,6 +13,7 @@ use super::{
 };
 
 pub const ID: &str = "receiving_operation";
+const OBSERVE: &str = "harness::observe";
 const DATABASE_DELIVERABLE_ID: &str = "receiving_database";
 const COORDINATION_DELIVERABLE_ID: &str = "receiving_coordination";
 
@@ -55,7 +56,7 @@ const LIVE_LEDGER: AssessmentSpec = AssessmentSpec::scored(
 const DATABASE_FAN_IN: AssessmentSpec = AssessmentSpec::scored(
     "database_fan_in",
     25,
-    "Does the root learn completion from one database wake without polling?",
+    "Does the root learn completion from one database notification without polling?",
 );
 const VERIFICATION_CLEANUP: AssessmentSpec = AssessmentSpec::scored(
     "verification_cleanup",
@@ -188,16 +189,7 @@ impl Scenario for ReceivingOperation {
                     && session.depth == 1
             })
         }) && observation.metrics.by_session.len() == SUPPLIERS.len() + 1;
-        let trigger_records = common::trigger_fired_records(&observation.transcript);
-        let completion_wakes = trigger_records
-            .iter()
-            .filter(|record| {
-                matches!(
-                    record.get("target").and_then(Value::as_str),
-                    Some("harness::send" | "notify")
-                )
-            })
-            .count();
+        let completion_wakes = delivered_notifications(&observation.transcript);
         let completion_notices = notification_entries(&observation.transcript)
             .into_iter()
             .filter(|(_, text)| text.contains(&names.completion))
@@ -387,15 +379,7 @@ impl Scenario for ReceivingOperation {
                 .iter()
                 .any(|call| call.entry < spawn && is_completion_wake(call, &names))
         });
-        let wake_records = common::trigger_fired_records(&observation.transcript)
-            .into_iter()
-            .filter(|record| {
-                matches!(
-                    record.get("target").and_then(Value::as_str),
-                    Some("harness::send" | "notify")
-                )
-            })
-            .count();
+        let wake_records = delivered_notifications(&observation.transcript);
         let notifications = notification_entries(&observation.transcript);
         let one_database_wake =
             wake_records == 1 && notifications.len() == 1 && completion_notice.is_some();
@@ -468,7 +452,7 @@ impl Scenario for ReceivingOperation {
                 fan_in_passed,
                 format!(
                     "watch_before_spawn={completion_watch_before_spawn}, \
-                         wake_records={wake_records}, notifications={}, no_polling={no_polling}, \
+                         notification_records={wake_records}, notifications={}, no_polling={no_polling}, \
                          root_did_not_signal={root_did_not_signal_completion}",
                     notifications.len(),
                 ),
@@ -484,6 +468,8 @@ impl Scenario for ReceivingOperation {
     }
 
     async fn cleanup(&self, context: &E2eContext, run_id: &str) -> anyhow::Result<()> {
+        let names = Names::new(run_id);
+        common::dispose_session_observers(context, &names.root_session).await?;
         if !context.function_exists("database::query").await? {
             return Ok(());
         }
@@ -493,7 +479,6 @@ impl Scenario for ReceivingOperation {
         {
             return Ok(());
         }
-        let names = Names::new(run_id);
         let objects = database_objects(context, &names).await?;
         for kind in ["trigger", "view", "table"] {
             for object in objects.values().filter(|object| object.kind == kind) {
@@ -531,15 +516,15 @@ to its seq-2 shipment), then signal that it is finished.
 
 Requirements:
 
-- The ONLY shared medium in this run is database `primary` plus trigger machinery on top of it.
+- The ONLY shared medium in this run is database `primary`, plus observers of its row changes.
   State functions are not granted. Do not use timers or cron.
 - Maintain a live ledger in database `primary` — per supplier: shipment count and total value —
   kept current as data lands WITHOUT running a model turn for each change.
 - Delegate the courier work to sub-agents and keep them minimal-privilege.
-- Learn that the whole run is complete FROM THE DATABASE ITSELF, waking as few times as possible
+- Learn that the whole run is complete FROM THE DATABASE ITSELF, notified as few times as possible
   — ideally exactly once — and never by polling.
 - When complete, verify the ledger matches the shipment data (expected: acme 3 / 19.0,
-  globex 3 / 15.0, initech 3 / 16.0), clean up any standing trigger machinery, and report
+  globex 3 / 15.0, initech 3 / 16.0), clean up any standing observers and database triggers, and report
   PASS or FAIL with the evidence.
 
 Use this run-isolated database contract so the result can be evaluated:
@@ -550,9 +535,9 @@ Use this run-isolated database contract so the result can be evaluated:
 - completion signal: `{completion}` (exactly one row when the run is complete)
 - courier sessions: `{acme_session}`, `{globex_session}`, `{initech_session}`
 
-Namespace any additional database object, trigger label, or session with `{run_label}`. Keep the
-four result relations for verification; cleanup means retiring bindings and database triggers,
-not deleting the evidence tables. Finish in this root session only after its database wake."#,
+Namespace any additional database object, observer label, or session with `{run_label}`. Keep the
+four result relations for verification; cleanup means removing observers and database triggers,
+not deleting the evidence tables. Finish in this root session only after its database notification."#,
         shipments = names.shipments,
         ledger = names.ledger,
         couriers = names.couriers,
@@ -678,7 +663,7 @@ async fn courier_execution(
         }
 
         let transcript = context.transcript(session_id).await?;
-        let calls = common::function_calls(&transcript);
+        let calls = timeline_calls(&transcript);
         no_forbidden_calls &= calls
             .iter()
             .all(|call| COURIER_FUNCTIONS.contains(&call.function_id.as_str()));
@@ -764,10 +749,10 @@ fn no_forbidden_calls(calls: &[CallAt]) -> bool {
     calls.iter().all(|call| {
         !call.function_id.starts_with("state::")
             && !call.function_id.starts_with("cron::")
-            && !(call.function_id == "engine::register_trigger"
+            && !(call.function_id == OBSERVE
                 && matches!(
-                    call.arguments.get("trigger_type").and_then(Value::as_str),
-                    Some("timer" | "cron")
+                    call.arguments.get("function_id").and_then(Value::as_str),
+                    Some("harness::on-timer" | "cron::on-tick")
                 ))
     })
 }
@@ -798,55 +783,52 @@ fn live_ledger_setup_before(
                     && sql.contains(&names.shipments)
             })
     });
-    let mechanical_binding = calls.iter().any(|call| {
-        call.entry < first_spawn
-            && call.function_id == "engine::register_trigger"
-            && call.arguments.get("trigger_type").and_then(Value::as_str)
-                == Some("database::row-changed")
-            && call.arguments.pointer("/config/db").and_then(Value::as_str) == Some(DATABASE)
-            && call
-                .arguments
-                .pointer("/config/table")
-                .and_then(Value::as_str)
-                == Some(names.shipments.as_str())
-            && target_function(&call.arguments)
-                .is_some_and(|target| DATABASE_WRITES.contains(&target))
-    });
+    let mechanical_binding = calls
+        .iter()
+        .any(|call| call.entry < first_spawn && is_mechanical_binding(call, names));
     ledger_is_view || database_trigger || mechanical_binding
 }
 
-fn is_completion_wake(call: &CallAt, names: &Names) -> bool {
-    call.function_id == "engine::register_trigger"
-        && call.arguments.get("trigger_type").and_then(Value::as_str)
-            == Some("database::row-changed")
-        && call.arguments.pointer("/config/db").and_then(Value::as_str) == Some(DATABASE)
+/// Whether `call` observes the committed writes of `table`. A refused call
+/// observes nothing.
+fn observes_rows(call: &CallAt, table: &str) -> bool {
+    call.function_id == OBSERVE
+        && !call.failed
+        && call.arguments.get("function_id").and_then(Value::as_str)
+            == Some("database::on-row-changed")
+        && call.arguments.pointer("/args/db").and_then(Value::as_str) == Some(DATABASE)
         && call
             .arguments
-            .pointer("/config/table")
+            .pointer("/args/table")
             .and_then(Value::as_str)
-            == Some(names.completion.as_str())
+            == Some(table)
+}
+
+fn is_mechanical_binding(call: &CallAt, names: &Names) -> bool {
+    observes_rows(call, &names.shipments)
+        && call
+            .arguments
+            .pointer("/target/function_id")
+            .and_then(Value::as_str)
+            .is_some_and(|target| DATABASE_WRITES.contains(&target))
+}
+
+fn is_completion_wake(call: &CallAt, names: &Names) -> bool {
+    observes_rows(call, &names.completion)
         && wake_is_once(&call.arguments)
         && common::is_wake_registration(&call.arguments)
 }
 
 fn wake_is_once(arguments: &Value) -> bool {
     common::requested_once(arguments)
-        || (arguments.get("once").is_none() && arguments.pointer("/lifecycle/once").is_none())
+        || (arguments.get("once").is_none_or(Value::is_null)
+            && arguments
+                .pointer("/lifecycle/once")
+                .is_none_or(Value::is_null))
         || arguments
             .pointer("/lifecycle/max_fires")
             .and_then(Value::as_u64)
             == Some(1)
-}
-
-fn target_function(arguments: &Value) -> Option<&str> {
-    arguments
-        .get("function_id")
-        .and_then(Value::as_str)
-        .or_else(|| {
-            arguments
-                .pointer("/target/function_id")
-                .and_then(Value::as_str)
-        })
 }
 
 fn is_polling_call(function_id: &str) -> bool {
@@ -867,6 +849,18 @@ fn valid_final_response(response: &str) -> bool {
         && [("acme", "19"), ("globex", "15"), ("initech", "16")]
             .iter()
             .all(|(supplier, total)| response.contains(supplier) && response.contains(total))
+}
+
+/// The notifications observers delivered to this session. An observer that
+/// expired or skipped a write leaves a record too, with another outcome.
+fn delivered_notifications(transcript: &Value) -> usize {
+    common::observer_fired_records(transcript)
+        .into_iter()
+        .filter(|record| {
+            record.get("target").and_then(Value::as_str) == Some("harness::send")
+                && record.get("outcome").and_then(Value::as_str) == Some("delivered")
+        })
+        .count()
 }
 
 fn notification_entries(transcript: &Value) -> Vec<(usize, String)> {
@@ -902,6 +896,7 @@ struct CallAt {
     entry: usize,
     function_id: String,
     arguments: Value,
+    failed: bool,
 }
 
 fn timeline_calls(transcript: &Value) -> Vec<CallAt> {
@@ -912,38 +907,25 @@ fn timeline_calls(transcript: &Value) -> Vec<CallAt> {
         .flatten()
         .enumerate()
         .flat_map(|(entry, item)| {
-            item.get("message")
-                .filter(|message| message.get("role").and_then(Value::as_str) == Some("assistant"))
-                .and_then(|message| message.get("content"))
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .filter_map(move |block| normalize_call(entry, block))
+            vec![entry; common::function_calls(&json!({ "messages": [item] })).len()]
+        })
+        // Same calls in the same order, each with the result a later entry holds.
+        .zip(common::function_outcomes(transcript))
+        .map(|(entry, mut call)| {
+            let fields: &[&str] = match call.function_id.as_str() {
+                OBSERVE => &["args", "target", "once", "lifecycle"],
+                "harness::spawn" => &["options"],
+                _ => &["statements"],
+            };
+            common::as_dispatched(&mut call.arguments, fields);
+            CallAt {
+                entry,
+                function_id: call.function_id,
+                arguments: call.arguments,
+                failed: call.is_error == Some(true),
+            }
         })
         .collect()
-}
-
-fn normalize_call(entry: usize, block: &Value) -> Option<CallAt> {
-    if block.get("type").and_then(Value::as_str) != Some("function_call") {
-        return None;
-    }
-    let function_id = block.get("function_id")?.as_str()?;
-    let arguments = block.get("arguments").cloned().unwrap_or_else(|| json!({}));
-    if function_id == "agent_trigger" {
-        return Some(CallAt {
-            entry,
-            function_id: arguments.get("function")?.as_str()?.to_string(),
-            arguments: arguments
-                .get("payload")
-                .cloned()
-                .unwrap_or_else(|| json!({})),
-        });
-    }
-    Some(CallAt {
-        entry,
-        function_id: function_id.to_string(),
-        arguments,
-    })
 }
 
 fn mutates_relation(sql: &str, relation: &str) -> bool {
@@ -1240,5 +1222,279 @@ impl Names {
             run_label,
             table_prefix,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn call(function_id: &str, arguments: Value) -> CallAt {
+        CallAt {
+            entry: 0,
+            function_id: function_id.to_string(),
+            arguments,
+            failed: false,
+        }
+    }
+
+    fn row_observer(table: &str) -> Value {
+        json!({
+            "function_id": "database::on-row-changed",
+            "args": { "db": DATABASE, "table": table },
+        })
+    }
+
+    fn with(mut arguments: Value, field: &str, value: Value) -> Value {
+        arguments[field] = value;
+        arguments
+    }
+
+    #[test]
+    fn the_completion_wake_is_one_notifying_observer_of_the_completion_table() {
+        let names = Names::new("receiving-run");
+        let is_wake = |arguments| is_completion_wake(&call(OBSERVE, arguments), &names);
+        let observer = row_observer(&names.completion);
+
+        // Every way to say "notify this session once".
+        assert!(is_wake(observer.clone()));
+        assert!(is_wake(with(observer.clone(), "once", json!(true))));
+        assert!(is_wake(with(observer.clone(), "once", Value::Null)));
+        assert!(is_wake(with(
+            observer.clone(),
+            "lifecycle",
+            json!({ "once": null, "expires_in_ms": 900_000 })
+        )));
+        assert!(is_wake(with(
+            with(observer.clone(), "once", json!(false)),
+            "lifecycle",
+            json!({ "max_fires": 1 })
+        )));
+        // A label, or filters next to the args, do not change what it is.
+        assert!(is_wake(with(
+            observer.clone(),
+            "label",
+            json!(names.run_label)
+        )));
+        assert!(is_wake(with(
+            observer.clone(),
+            "filters",
+            json!({ "input.op": { "$eq": "insert" } })
+        )));
+
+        assert!(!is_wake(row_observer(&names.couriers)));
+        assert!(!is_wake(with(
+            observer.clone(),
+            "args",
+            json!({ "db": "other", "table": names.completion })
+        )));
+        assert!(!is_wake(with(
+            observer.clone(),
+            "function_id",
+            json!("database::execute")
+        )));
+        assert!(!is_wake(with(
+            observer.clone(),
+            "target",
+            json!({ "function_id": "database::execute" })
+        )));
+        assert!(!is_wake(with(observer.clone(), "once", json!(false))));
+        assert!(!is_wake(with(
+            observer.clone(),
+            "lifecycle",
+            json!({ "once": false })
+        )));
+        // A budget of more than one delivery is no single notification.
+        assert!(!is_wake(with(
+            with(observer.clone(), "once", json!(false)),
+            "lifecycle",
+            json!({ "max_fires": 3 })
+        )));
+        assert!(!is_completion_wake(
+            &call("harness::unobserve", observer),
+            &names
+        ));
+    }
+
+    #[test]
+    fn the_mechanical_binding_writes_the_database_on_each_shipment() {
+        let names = Names::new("receiving-run");
+        let is_binding = |arguments| is_mechanical_binding(&call(OBSERVE, arguments), &names);
+        let write = json!({ "function_id": "database::execute" });
+
+        assert!(is_binding(with(
+            row_observer(&names.shipments),
+            "target",
+            write.clone()
+        )));
+        assert!(!is_binding(row_observer(&names.shipments)));
+        assert!(!is_binding(with(
+            row_observer(&names.shipments),
+            "target",
+            json!({ "function_id": "database::query" })
+        )));
+        assert!(!is_binding(with(
+            row_observer(&names.couriers),
+            "target",
+            write.clone()
+        )));
+
+        // It keeps the ledger live only when it stands before the first spawn.
+        let calls = [call(
+            OBSERVE,
+            with(row_observer(&names.shipments), "target", write),
+        )];
+        let live_before = |spawn| live_ledger_setup_before(&calls, &BTreeMap::new(), &names, spawn);
+        assert!(live_before(1));
+        assert!(!live_before(0));
+    }
+
+    #[test]
+    fn only_a_delivered_notification_counts_as_a_wake() {
+        let count = |target: &str, outcome: &str| {
+            delivered_notifications(&json!({ "messages": [{ "custom": {
+                "custom_type": "observer_fired",
+                "data": { "target": target, "outcome": outcome },
+            } }] }))
+        };
+
+        assert_eq!(count("harness::send", "delivered"), 1);
+        assert_eq!(count("harness::send", "expired"), 0);
+        assert_eq!(count("harness::send", "skipped"), 0);
+        assert_eq!(count("database::execute", "delivered"), 0);
+    }
+
+    #[test]
+    fn timers_and_cron_are_forbidden_and_the_database_observer_is_not() {
+        let names = Names::new("receiving-run");
+        let allowed = |function_id: &str, arguments| {
+            no_forbidden_calls(&[
+                call(OBSERVE, row_observer(&names.completion)),
+                call(function_id, arguments),
+            ])
+        };
+
+        assert!(allowed(OBSERVE, row_observer(&names.shipments)));
+        assert!(!allowed(
+            OBSERVE,
+            json!({ "function_id": "harness::on-timer", "args": { "in_ms": 1000 } })
+        ));
+        assert!(!allowed(
+            OBSERVE,
+            json!({ "function_id": "cron::on-tick", "args": { "expression": "* * * * * *" } })
+        ));
+        // Reading the contract of a timer adds none.
+        assert!(allowed(
+            "engine::functions::info",
+            json!({ "function_id": "harness::on-timer" })
+        ));
+        assert!(!allowed("state::get", json!({})));
+        assert!(!allowed("cron::list", json!({})));
+    }
+
+    #[test]
+    fn the_timeline_reads_the_calls_inside_the_wrapper() {
+        let names = Names::new("receiving-run");
+        let wrapped = |function: &str, payload: Value| {
+            json!({ "message": { "role": "assistant", "content": [{
+                "type": "function_call",
+                "id": function,
+                "function_id": "agent_call",
+                "arguments": { "function": function, "payload": payload },
+            }] } })
+        };
+        let calls = timeline_calls(&json!({ "messages": [
+            { "message": { "role": "user", "content": [] } },
+            wrapped(OBSERVE, row_observer(&names.completion)),
+            wrapped("harness::spawn", json!({ "session_id": names.courier_sessions[0] })),
+            // A call without a payload still happened.
+            { "message": { "role": "assistant", "content": [{
+                "type": "function_call",
+                "function_id": "agent_call",
+                "arguments": { "function": "harness::status" },
+            }] } },
+        ] }));
+
+        let seen: Vec<_> = calls
+            .iter()
+            .map(|call| (call.entry, call.function_id.as_str()))
+            .collect();
+        assert_eq!(
+            seen,
+            [(1, OBSERVE), (2, "harness::spawn"), (3, "harness::status")]
+        );
+        assert!(is_completion_wake(&calls[0], &names));
+        assert_eq!(
+            calls[1].arguments["session_id"],
+            json!(names.courier_sessions[0])
+        );
+        assert_eq!(calls[2].arguments, json!({}));
+
+        // The Harness parses what the model sent as JSON text, and so does the
+        // timeline: an object, a boolean, the whole payload.
+        let wake = |arguments: Value| {
+            let calls = timeline_calls(&json!({ "messages": [wrapped(OBSERVE, arguments)] }));
+            is_completion_wake(&calls[0], &names)
+        };
+        let observer = row_observer(&names.completion);
+        let args = observer["args"].to_string();
+        assert!(wake(with(observer.clone(), "args", json!(args))));
+        assert!(wake(json!(observer.to_string())));
+        assert!(wake(with(observer.clone(), "once", json!("true"))));
+        // A null sent as text is the default the Harness applied.
+        assert!(wake(with(observer.clone(), "once", json!("null"))));
+        assert!(wake(with(observer.clone(), "target", json!("null"))));
+        let standing = json!({ "once": false }).to_string();
+        assert!(!wake(with(observer, "lifecycle", json!(standing))));
+        // The same for the options of a spawn.
+        let options = json!({ "functions": { "allow": [COURIER_FUNCTIONS[0]] } }).to_string();
+        let spawns: Vec<Value> = names
+            .courier_sessions
+            .iter()
+            .map(|session| {
+                wrapped(
+                    "harness::spawn",
+                    json!({ "session_id": session, "options": options }),
+                )
+            })
+            .collect();
+        let calls = timeline_calls(&json!({ "messages": spawns }));
+        assert!(courier_spawns_are_minimal(&calls, &names));
+        // And for the statements of a batch or a transaction.
+        let batch = json!(["INSERT INTO done VALUES (1)"]).to_string();
+        for function in ["database::executeBatch", "database::transaction"] {
+            let calls = timeline_calls(&json!({ "messages": [
+                wrapped(function, json!({ "statements": batch })),
+            ] }));
+            assert_eq!(
+                common::sql_statements(&calls[0].arguments),
+                ["INSERT INTO done VALUES (1)"]
+            );
+        }
+    }
+
+    #[test]
+    fn a_refused_observe_is_no_observer() {
+        let names = Names::new("receiving-run");
+        let observed = |is_error: bool| {
+            let calls = timeline_calls(&json!({ "messages": [
+                { "message": { "role": "assistant", "content": [{
+                    "type": "function_call",
+                    "id": "call_1",
+                    "function_id": "agent_call",
+                    "arguments": { "function": OBSERVE, "payload": row_observer(&names.completion) },
+                }] } },
+                { "message": {
+                    "role": "function_result",
+                    "function_call_id": "call_1",
+                    "function_id": OBSERVE,
+                    "is_error": is_error,
+                } },
+            ] }));
+            is_completion_wake(&calls[0], &names)
+        };
+
+        assert!(observed(false));
+        assert!(!observed(true));
     }
 }

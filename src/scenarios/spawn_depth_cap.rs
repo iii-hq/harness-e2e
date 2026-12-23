@@ -35,8 +35,8 @@ const DISPATCHED: &str = "DEPTH-CAP-DISPATCHED";
 const REFUSAL_CODE: &str = "harness/spawn_depth_exceeded";
 /// `harness/src/config.rs` `default_max_depth`, for an entry that leaves it out.
 const DEFAULT_MAX_DEPTH: u32 = 3;
-/// Deepest row key cleanup removes: past every cap a stack stamps (6 for
-/// depth_ladder) plus the refused level's child that must never exist.
+/// Deepest row key cleanup removes: past every cap a stack runs with (the
+/// default is 3) plus the refused level's child that must never exist.
 const CLEANUP_DEPTH: u32 = 8;
 
 const CAP_ENFORCED: AssessmentSpec = AssessmentSpec::gate(

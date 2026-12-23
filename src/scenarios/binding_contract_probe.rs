@@ -137,15 +137,20 @@ impl Scenario for BindingContractProbe {
     }
 
     fn title(&self) -> Option<&'static str> {
-        Some("Trigger bindings, from registration to teardown")
+        Some("Observer bindings, from observing to teardown")
     }
 
     fn summary(&self) -> Option<&'static str> {
-        Some("Answer OK, then each notification with OK, while the runner registers, fires, expires and removes the session's trigger bindings and fills its cap.")
+        Some("Answer OK, then each notification with OK, while the runner registers, fires, expires and removes the session's observer bindings and fills its cap.")
     }
 
     fn protects(&self) -> Option<&'static str> {
-        Some("An agent's trigger bindings fire exactly as bounded (count, deadline, burst), call their target under the session's own filesystem scope, wake the session once per event with a bounded message, tell it when a wake ends unfired, and are refused when malformed or past the cap. If it fails, agents miss events, act twice, act outside their workspace, or wait forever.")
+        Some("An agent's observer bindings fire exactly as bounded (count, deadline, burst), call their target under the session's own filesystem scope, wake the session once per event with a bounded message, tell it when a wake ends unfired, and are refused when malformed or past the cap. If it fails, agents miss events, act twice, act outside their workspace, or wait forever.")
+    }
+
+    // Revision 1: the expiry notice as Harness 1.25.0 reworded it counts.
+    fn grader_revision(&self) -> u32 {
+        1
     }
 
     fn required_functions(&self, run_id: &str) -> Vec<String> {
@@ -798,7 +803,7 @@ impl Prober<'_> {
             "wake.expiry",
             id.is_some()
                 && expired.len() == 1
-                && expired[0].starts_with("[notification] wake expired unfired:")
+                && is_expiry_notice(&expired[0])
                 && !self.is_listed(&id).await,
             json!({ "registered": registered, "notifications": expired }),
         );
@@ -960,6 +965,17 @@ fn notification_texts(transcript: &Value, needle: &str) -> Vec<String> {
         .collect()
 }
 
+/// The notice of an observer that expired unfired. Harness 1.25.0 reworded
+/// it, and a stack pinned before that writes the older text.
+fn is_expiry_notice(text: &str) -> bool {
+    [
+        "[notification] observer expired without firing:",
+        "[notification] wake expired unfired:",
+    ]
+    .iter()
+    .any(|prefix| text.starts_with(prefix))
+}
+
 /// A wake whose event was cut: its label prefix, then at most 8,000
 /// characters of event and the explicit truncation tail, then (Harness
 /// 1.20.0 on, workers#2064) a line saying where the full value lives. The
@@ -983,6 +999,20 @@ mod tests {
     use super::*;
     use crate::scenarios::probe::Probe;
     use crate::scenarios::ScenarioId;
+
+    #[test]
+    fn the_expiry_notice_is_read_in_both_wordings() {
+        let rest = "`state::on-changed` (binding sub_1) passed its lifecycle deadline";
+        for said in ["observer expired without firing", "wake expired unfired"] {
+            assert!(is_expiry_notice(&format!("[notification] {said}: {rest}")));
+        }
+        assert!(!is_expiry_notice(&format!(
+            "[notification] observer removed: {rest}"
+        )));
+        assert!(!is_expiry_notice(&format!(
+            "observer expired without firing: {rest}"
+        )));
+    }
 
     #[test]
     fn a_wake_counts_as_truncated_only_when_cut_to_the_ceiling() {
