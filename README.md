@@ -3656,7 +3656,11 @@ vault: the launcher asks `secrets::import` for each by name, the worker
 re-reads the value from a staging file under the run's `secrets/` folder (no
 value is ever on a command line), only a worker connected under the name of
 the container that references the key may resolve it (a name the caller
-declares itself; see below), and the staging file is deleted. llm-router gets a
+declares itself; see below), and the staging file is deleted. From `secrets`
+0.2.7 an import takes the vault's manager token: the launcher reads it from
+the file `secrets::status` names and hands it to that call alone in
+`III_CALL_DEFAULTS` (iii CLI 0.27.0 on), so it is on no command line either,
+and no evidence holds it. llm-router gets a
 `secret://` reference for each provider the stack runs, and each provider
 takes its key from the router; judge-typesafe gets one for
 `TYPESAFE_API_KEY`. The group waits until each of them resolved its own
