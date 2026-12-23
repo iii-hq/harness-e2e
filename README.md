@@ -191,8 +191,8 @@ what broke.
     layer is not its profile's `system_prompt` followed by the
     `<preloaded_functions>` and `<preloaded_skills>` blocks it declares
     (`default` when the run names no profile). A child is held to its
-    parent's identity only when its `harness::spawn` named no `agent` and no
-    `options.system_prompt`: to the run's profile when its parent ran it, and
+    parent's identity only when every `harness::spawn` of it named no `agent`
+    and no `options.system_prompt`: to the run's profile when its parent ran it, and
     to the `default_only` layer opening with `You are an iii agent worker.`
     when its parent ran no profile.
   - `runtime_context_malformed`: the frozen `runtime_context` aid does not
@@ -237,7 +237,9 @@ what broke.
   the subject's provider and model, or a child not on the model its spawn
   named, else its parent's, with the provider its spawn named, else its
   parent's. Sessions on an agent profile's route are not judged; a root on
-  `default` names no route, so it and the children that continue it are.
+  `default` names no route, so it and the children that continue it are. A
+  child that a later spawn reuses runs as that spawn asks: it and the sessions
+  it spawns are not judged, here or for `reasoning_while_disabled`.
 - A session that runs with the subject's thinking switch off (`--thinking
   off`) still reasoned (`reasoning_while_disabled`): reasoning tokens or a
   non-empty thinking block. Children inherit the switch unless their spawn
