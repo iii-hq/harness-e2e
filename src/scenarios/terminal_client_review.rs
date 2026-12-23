@@ -93,8 +93,9 @@ impl Scenario for TerminalClientReview {
     }
 
     // Revision 1: the grader reads the calls an fp::batch carried.
+    // Revision 2: the lookup gate reads the shell calls of other harnesses.
     fn grader_revision(&self) -> u32 {
-        1
+        2
     }
 
     fn case(&self, _seed: u64) -> Result<ScenarioCase> {
@@ -381,16 +382,19 @@ fn ran_and_failed(transcript: &Value, outcome: &common::ObservedFunctionOutcome)
 
 fn command_line(arguments: &Value) -> String {
     // An ACP agent's call carries what it ran under `input`, which the agent
-    // may leave out: only the title then says it.
-    let title = arguments.get("title");
-    let arguments = (arguments.get("input").filter(|input| input.is_object())).unwrap_or(arguments);
-    let list = |key| (arguments.get(key).and_then(Value::as_array).into_iter()).flatten();
-    (arguments.get("command").or(title).into_iter())
+    // may leave out or leave empty: only the title then names the program.
+    let input = (arguments.get("input").filter(|input| input.is_object())).unwrap_or(arguments);
+    let list = |key| (input.get(key).and_then(Value::as_array).into_iter()).flatten();
+    let mut words: Vec<&str> = (input.get("command").into_iter())
         .chain(list("command"))
-        .chain(list("args"))
         .filter_map(Value::as_str)
-        .collect::<Vec<_>>()
-        .join(" ")
+        .filter(|word| !word.is_empty())
+        .collect();
+    if words.is_empty() {
+        words.extend(arguments["title"].as_str());
+    }
+    words.extend(list("args").filter_map(Value::as_str));
+    words.join(" ")
 }
 
 // --- audit -------------------------------------------------------------------
@@ -847,6 +851,28 @@ mod tests {
         for title in [clone, curl, &format!("`{clone}`")] {
             let found = titled(title, None);
             assert_eq!(lookups([&found]).len(), 1, "{found}");
+        }
+        // The title stands in only for a call that says no command of its own.
+        let with_input = |input: Value| {
+            let block = json!({
+                "function_id": "agent::execute",
+                "arguments": {"title": clone, "input": input, "kind": "execute"},
+            });
+            session(block, "agent::execute", None)
+        };
+        for empty in [
+            json!({"command": null}),
+            json!({"command": ""}),
+            json!({}),
+            // Arguments alone name no program: the title still does.
+            json!({"args": ["--depth", "1"]}),
+        ] {
+            let found = with_input(empty);
+            assert_eq!(lookups([&found]).len(), 1, "{found}");
+        }
+        for said in [json!({"command": local}), json!({"command": ["ls", "-la"]})] {
+            let clean = with_input(said);
+            assert!(lookups([&clean]).is_empty(), "{clean}");
         }
         for clean in [
             titled(local, None),
