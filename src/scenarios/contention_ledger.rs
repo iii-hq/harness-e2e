@@ -143,7 +143,7 @@ impl Scenario for ContentionLedger {
     }
 
     // Revision 1: the grader reads the calls an fp::batch carried, and counts the ones that failed inside it.
-    // Revision 2: an observe call that also carries the obsolete `trigger_type` counts as the completion watch, and the grader reads the arguments the Harness dispatched.
+    // Revision 2: an observe call that also carries the obsolete `trigger_type` counts as the completion watch, and the grader reads the arguments the Harness dispatched. A writer's database write the repeated-failure breaker answered was not sent: it counts as a failed write only.
     fn grader_revision(&self) -> u32 {
         2
     }

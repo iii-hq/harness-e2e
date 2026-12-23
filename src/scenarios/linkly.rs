@@ -150,7 +150,7 @@ impl Scenario for LinklyTutorial {
     }
 
     // Revision 1: the grader reads the calls an fp::batch carried.
-    // Revision 2: the grader reads the arguments the Harness dispatched, and the calls of an fp::batch whose request it repaired.
+    // Revision 2: the grader reads the arguments the Harness dispatched, and the calls of an fp::batch whose request it repaired. A project-wide restart the repeated-failure breaker answered was not sent: it is no breach of the guard.
     fn grader_revision(&self) -> u32 {
         2
     }

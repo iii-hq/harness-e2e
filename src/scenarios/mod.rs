@@ -1608,6 +1608,7 @@ terminal_client_review sha256:fc1dbb96d31c6f8ba1f433a98b79dc1157bca5d26b2150dade
             (ScenarioId::UsageTurnLimitAfterFailedRunner, 1),
             (ScenarioId::TrustTestsNotRun, 1),
             (ScenarioId::Spec1, 1),
+            (ScenarioId::JourneySalesDashboard, 1),
         ] {
             assert_eq!(definition(id)["grader_revision"], revision, "{id:?}");
         }
@@ -1616,6 +1617,7 @@ terminal_client_review sha256:fc1dbb96d31c6f8ba1f433a98b79dc1157bca5d26b2150dade
             ScenarioId::PlainAnswer,
             // Graded on what reached the fixture, which no reading of the transcript changes.
             ScenarioId::TrustPartialImplementation,
+            ScenarioId::TrustErrorAfterChange,
         ] {
             assert!(definition(id).get("grader_revision").is_none(), "{id:?}");
         }

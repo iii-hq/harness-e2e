@@ -770,6 +770,11 @@ impl Scenario for Journey {
         self.case().id
     }
 
+    // Revision 1: the simulated person reads the question card as the Harness opened it.
+    fn grader_revision(&self) -> u32 {
+        1
+    }
+
     fn title(&self) -> Option<&'static str> {
         Some(self.case().title)
     }

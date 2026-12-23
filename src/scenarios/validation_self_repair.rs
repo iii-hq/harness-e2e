@@ -120,7 +120,7 @@ pub struct ValidationSelfRepair;
 
 #[async_trait]
 impl Scenario for ValidationSelfRepair {
-    // Revision 1: the grader reads the arguments the Harness dispatched, and the calls of an fp::batch whose request it repaired.
+    // Revision 1: the grader reads the arguments the Harness dispatched.
     fn grader_revision(&self) -> u32 {
         1
     }
