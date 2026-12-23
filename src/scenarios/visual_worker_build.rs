@@ -217,6 +217,12 @@ macro_rules! scenario_impl {
                 Some(VISUAL_PROTECTS)
             }
 
+            // Revision 1: the Canvas graph is read from the picture the Canvas
+            // page shows it as since canvas 0.2.6 (before, from an SVG in the page).
+            fn grader_revision(&self) -> u32 {
+                1
+            }
+
             fn case(&self, seed: u64) -> Result<ScenarioCase> {
                 scenario_case($kind, seed)
             }
@@ -1471,6 +1477,10 @@ return {{visible,same_id:sameId,url,canvas_route:/^#\/worker\/[^/]+\/canvas$/.te
         Some(canvas_url) => {
             // Sent from the candidate's page, so it keeps its SDK error type.
             route(context, session, canvas_url).await?;
+            // The Canvas page shows the diagram as a picture, so the label is
+            // found by its pixels: the picture drawn with the label and without
+            // it, at the size and place the page shows it.
+            // shortcut: waits 1.5 s for the picture to draw itself in (1.32 s today), read the wait from the picture's animations if the Canvas worker lengthens it.
             context
                 .trigger_value(
                     "browser::execute",
@@ -1483,13 +1493,40 @@ const background=element=>{{const layers=[];for(let node=element;node instanceof
 const luminance=color=>{{const channels=color.slice(0,3).map(v=>{{v/=255;return v<=.04045?v/12.92:Math.pow((v+.055)/1.055,2.4)}});return .2126*channels[0]+.7152*channels[1]+.0722*channels[2]}};
 const contrast=(a,b)=>(Math.max(luminance(a),luminance(b))+.05)/(Math.min(luminance(a),luminance(b))+.05);
 const opacity=target=>{{let value=1;for(let node=target;node instanceof Element;node=node.parentElement)value*=Number(getComputedStyle(node).opacity);return value}};
-for(let i=0;i<200;i++){{
-  const graph=document.querySelector('[data-iii-ui="canvas"] [aria-label^="diagram preview"] svg');
-  const labels=graph?[...graph.querySelectorAll('text,tspan,foreignObject *')].filter(e=>(e.textContent||'').includes(label)&&![...e.children].some(child=>(child.textContent||'').includes(label))):[];
-  const painted=labels.some(e=>{{const range=document.createRange();range.selectNodeContents(e);const r=range.getBoundingClientRect(),s=getComputedStyle(e),root=graph.getBoundingClientRect(),alpha=opacity(e);if(r.width<=0||r.height<=0||r.left<root.left||r.right>root.right||r.top<root.top||r.bottom>root.bottom||s.display==='none'||s.visibility==='hidden'||alpha<=0)return false;for(let node=e.parentElement;node&&node!==graph;node=node.parentElement){{const style=getComputedStyle(node);if(/hidden|clip|scroll|auto/.test(`${{style.overflow}} ${{style.overflowX}} ${{style.overflowY}}`)){{const clip=node.getBoundingClientRect();if(r.left<clip.left||r.right>clip.right||r.top<clip.top||r.bottom>clip.bottom)return false}}}}const hit=[.1,.5,.9].some(x=>[.1,.5,.9].some(y=>{{const top=document.elementFromPoint(r.left+r.width*x,r.top+r.height*y);return top===e||e.contains(top)}}));if(!hit)return false;const bg=background(e),fg=rgba(s.fill&&s.fill!=='none'?s.fill:s.color);fg[3]*=alpha;return fg[3]>0&&contrast(composite(fg,bg),bg)>=3}});
-  if(painted)return {{rendered_graph:true,graph_label:label,label_painted:true}};
+const painted=async picture=>{{
+  const box=picture.getBoundingClientRect(),width=Math.round(box.width),height=Math.round(box.height);
+  if(!width||!height||!picture.src.startsWith('data:image/svg+xml,'))return false;
+  const svg=new DOMParser().parseFromString(decodeURIComponent(picture.src.slice(picture.src.indexOf(',')+1)),'image/svg+xml');
+  const still=svg.createElementNS('http://www.w3.org/2000/svg','style');still.textContent='*{{animation:none!important}}';svg.documentElement.append(still);
+  const back=background(picture),alpha=opacity(picture);
+  const pixels=async()=>{{
+    const image=await new Promise(done=>{{const image=new Image();image.onload=()=>done(image);image.onerror=()=>done(null);image.src='data:image/svg+xml,'+encodeURIComponent(new XMLSerializer().serializeToString(svg))}});
+    if(!image)return null;
+    const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;const context=canvas.getContext('2d',{{willReadFrequently:true}});
+    context.fillStyle=`rgb(${{back.slice(0,3).join(',')}})`;context.fillRect(0,0,width,height);context.globalAlpha=alpha;context.drawImage(image,0,0,width,height);
+    return context.getImageData(0,0,width,height).data;
+  }};
+  const shown=await pixels();
+  for(const e of svg.querySelectorAll('text,tspan,foreignObject *'))if((e.textContent||'').includes(label)&&![...e.children].some(child=>(child.textContent||'').includes(label))){{e.style?.setProperty('fill','transparent','important');e.style?.setProperty('color','transparent','important')}}
+  const blank=await pixels();
+  if(!shown||!blank)return false;
+  for(let p=0;p<shown.length;p+=4){{
+    if(shown[p]===blank[p]&&shown[p+1]===blank[p+1]&&shown[p+2]===blank[p+2])continue;
+    if(contrast([shown[p],shown[p+1],shown[p+2]],[blank[p],blank[p+1],blank[p+2]])<3)continue;
+    const x=p/4%width,y=Math.floor(p/4/width);
+    if(document.elementFromPoint(box.left+(x+.5)*box.width/width,box.top+(y+.5)*box.height/height)===picture)return true;
+  }}
+  return false;
+}};
+const end=Date.now()+20000;
+do{{
+  const picture=document.querySelector('[data-iii-ui="canvas"] [aria-label^="diagram preview"] img');
+  if(picture?.complete&&picture.naturalWidth>0&&await painted(picture)){{
+    await new Promise(r=>setTimeout(r,1500));
+    return {{rendered_graph:true,graph_label:label,label_painted:true}};
+  }}
   await new Promise(r=>setTimeout(r,100));
-}}
+}}while(Date.now()<end);
 return {{rendered_graph:false,label_painted:false}};
 }})();"#, serde_json::to_string(if kind == Kind::Form { "Environment" } else { "cancelled" })?)}),
                 )

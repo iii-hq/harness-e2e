@@ -6,7 +6,7 @@ const playwright = (await import(process.env.PLAYWRIGHT_MODULE_PATH)).default
 const source = fs.readFileSync(new URL('../../../src/scenarios/visual_worker_build.rs', import.meta.url), 'utf8')
 const rawStrings = [...source.matchAll(/r#"([\s\S]*?)"#/g)].map(match => match[1])
 const themeProbe = rawStrings.find(code => code.includes('const settle=async()=>'))
-const graphProbe = rawStrings.find(code => code.includes('const labels=graph?'))
+const graphProbe = rawStrings.find(code => code.includes('const painted=async picture=>'))
 const trackerProbe = rawStrings.find(code => code.includes('window.__harnessRpc={{requests:[],results:[],invalid:0,sequence:0}}'))
 const rpcServer = await startWebSocketServer(message => {
   if (message.function_id === 'control::inbound-request') return {
@@ -63,12 +63,12 @@ try {
 
   const graphCode = graphProbe
     .replace('const label={};', 'const label="Environment";')
-    .replace('for(let i=0;i<200;i++){{', 'for(let i=0;i<1;i++){{')
+    .replace('Date.now()+20000', 'Date.now()')
     .replaceAll('{{', '{').replaceAll('}}', '}')
   const graphResult = async mode => {
-    const fill = mode === 'sameColor' ? 'white' : '#111'
-    const opacity = mode === 'transparentAncestor' ? 'opacity:0' : ''
-    await page.setContent(`<div data-iii-ui="canvas"><div aria-label="diagram preview"><svg width="300" height="100" style="background:white;${opacity}"><text x="20" y="40" fill="${fill}" style="${mode === 'hidden' ? 'display:none' : ''}">Environment</text>${mode === 'covered' ? '<rect x="0" y="0" width="200" height="80" fill="white" />' : ''}</svg></div></div>`)
+    // The Canvas page's picture: Mermaid's SVG in an <img>, drawing itself in.
+    const picture = `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="100" viewBox="0 0 300 100"><path d="M10 60H290" stroke="#111" style="--cv-length:280;animation:cv-stroke 420ms ease 0ms backwards"/><text x="20" y="40" fill="${mode === 'faint' ? '#ddd' : '#111'}" style="animation:cv-fade 260ms ease 170ms backwards;${mode === 'hidden' ? 'display:none' : ''}"><tspan>Environment</tspan></text><style>@keyframes cv-stroke{from{stroke-dasharray:var(--cv-length);stroke-dashoffset:var(--cv-length)}to{stroke-dasharray:var(--cv-length);stroke-dashoffset:0}}@keyframes cv-fade{from{opacity:0}}</style></svg>`
+    await page.setContent(`<div data-iii-ui="canvas" style="background:white"><div aria-label="diagram preview — drag to pan, scroll to zoom" style="position:relative;width:300px;height:100px;${mode === 'transparentAncestor' ? 'opacity:0' : ''}"><img src="data:image/svg+xml,${encodeURIComponent(picture)}" style="display:block;width:100%;height:100%">${mode === 'covered' ? '<div style="position:absolute;inset:0;background:white"></div>' : ''}</div></div>`)
     return page.evaluate(`(async()=>{${graphCode}})()`)
   }
   await page.setContent('<main>rpc</main>')
@@ -110,7 +110,7 @@ try {
     return { rpc: window.__harnessRpc, controls: { outboundFakeResults: 100, inboundFakeRequests: 100 } }
   }, { functionId, canvasFunction, url: rpcServer.url })
   const { rpc, controls } = tracked
-  console.log(JSON.stringify({ oldTheme, stableTheme, spaceBar, hiddenLabel: await graphResult('hidden'), coveredLabel: await graphResult('covered'), sameColorLabel: await graphResult('sameColor'), transparentAncestorLabel: await graphResult('transparentAncestor'), visibleLabel: await graphResult('visible'), rpc, controls }))
+  console.log(JSON.stringify({ oldTheme, stableTheme, spaceBar, hiddenLabel: await graphResult('hidden'), coveredLabel: await graphResult('covered'), faintLabel: await graphResult('faint'), transparentAncestorLabel: await graphResult('transparentAncestor'), visibleLabel: await graphResult('visible'), rpc, controls }))
 } finally {
   await browser.close()
   await rpcServer.close()

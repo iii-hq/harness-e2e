@@ -38,7 +38,7 @@ class VisualWorkerEvalRegressionsTest(unittest.TestCase):
         })
         self.assertFalse(result["hiddenLabel"]["rendered_graph"])
         self.assertFalse(result["coveredLabel"]["rendered_graph"])
-        self.assertFalse(result["sameColorLabel"]["rendered_graph"])
+        self.assertFalse(result["faintLabel"]["rendered_graph"])
         self.assertFalse(result["transparentAncestorLabel"]["rendered_graph"])
         self.assertTrue(result["visibleLabel"]["label_painted"])
         self.assertEqual(result["controls"], {"outboundFakeResults": 100, "inboundFakeRequests": 100})
