@@ -22,6 +22,8 @@ pub struct ObservedFunctionCall {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ObservedFunctionInvocation {
     pub call_id: Option<String>,
+    /// The turn the call was made in: a call id repeats from turn to turn.
+    pub turn: Option<String>,
     pub call: ObservedFunctionCall,
 }
 
@@ -34,8 +36,8 @@ pub struct ObservedFunctionOutcome {
     pub is_error: Option<bool>,
     pub error_code: Option<String>,
     pub details: Option<Value>,
-    /// The Harness's repeated-failure breaker answered this call itself, in
-    /// the call's own turn: the function never received it.
+    /// The Harness's repeated-failure breaker answered this call itself: the
+    /// function never received it.
     pub unsent: bool,
 }
 
@@ -79,30 +81,22 @@ pub fn function_calls(transcript: &Value) -> Vec<ObservedFunctionCall> {
 }
 
 pub fn function_invocations(transcript: &Value) -> Vec<ObservedFunctionInvocation> {
-    invocations(transcript)
-        .map(|(_, invocation)| invocation)
-        .collect()
-}
-
-/// Each call of the transcript, with the turn of its entry.
-fn invocations(
-    transcript: &Value,
-) -> impl Iterator<Item = (Option<&Value>, ObservedFunctionInvocation)> {
     let entries = transcript.get("messages").and_then(Value::as_array);
     entries
         .into_iter()
         .flatten()
         .filter(|entry| entry["message"]["role"] == "assistant")
         .flat_map(|entry| {
-            let turn = entry.pointer("/origin/turn_id");
+            let turn = entry.pointer("/origin/turn_id").and_then(Value::as_str);
             let blocks = entry["message"]["content"].as_array();
             blocks.into_iter().flatten().map(move |block| (turn, block))
         })
         .filter(|(_, block)| block["type"] == "function_call")
-        .filter_map(|(turn, block)| Some((turn, normalize_invocation(block)?)))
+        .filter_map(|(turn, block)| normalize_invocation(turn, block))
+        .collect()
 }
 
-fn normalize_invocation(block: &Value) -> Option<ObservedFunctionInvocation> {
+fn normalize_invocation(turn: Option<&str>, block: &Value) -> Option<ObservedFunctionInvocation> {
     let call_id = block.get("id").and_then(Value::as_str).map(str::to_owned);
     let function_id = block.get("function_id")?.as_str()?;
     let arguments = block.get("arguments").cloned().unwrap_or_else(|| json!({}));
@@ -124,6 +118,7 @@ fn normalize_invocation(block: &Value) -> Option<ObservedFunctionInvocation> {
     }
     Some(ObservedFunctionInvocation {
         call_id,
+        turn: turn.map(str::to_owned),
         call: ObservedFunctionCall {
             function_id,
             arguments,
@@ -131,55 +126,55 @@ fn normalize_invocation(block: &Value) -> Option<ObservedFunctionInvocation> {
     })
 }
 
-pub fn function_result<'a>(
+/// The first result of `invocation` that `keeps` holds for: one with its call
+/// id and function, in its own turn when both name one. A call id repeats
+/// from turn to turn, and the Harness logs one result for a call in a turn.
+fn result_of<'a>(
     transcript: &'a Value,
     invocation: &ObservedFunctionInvocation,
+    keeps: impl Fn(&Value) -> bool,
 ) -> Option<&'a Value> {
     let call_id = invocation.call_id.as_deref()?;
-    transcript
-        .get("messages")
-        .and_then(Value::as_array)
+    let entries = transcript.get("messages").and_then(Value::as_array);
+    entries
         .into_iter()
         .flatten()
+        .filter(|entry| {
+            let turn = entry.pointer("/origin/turn_id").and_then(Value::as_str);
+            turn.is_none() || invocation.turn.is_none() || turn == invocation.turn.as_deref()
+        })
         .filter_map(|entry| entry.get("message"))
         .find(|message| {
             message.get("role").and_then(Value::as_str) == Some("function_result")
                 && message.get("function_call_id").and_then(Value::as_str) == Some(call_id)
                 && message.get("function_id").and_then(Value::as_str)
                     == Some(invocation.call.function_id.as_str())
-                && message.get("is_error").and_then(Value::as_bool) == Some(false)
+                && keeps(message)
         })
 }
 
-/// Function calls paired with their result when one was durably captured.
+/// The result of `invocation` when it did not fail.
+pub fn function_result<'a>(
+    transcript: &'a Value,
+    invocation: &ObservedFunctionInvocation,
+) -> Option<&'a Value> {
+    result_of(transcript, invocation, |message| {
+        message.get("is_error").and_then(Value::as_bool) == Some(false)
+    })
+}
+
+/// Function calls paired with their result, the one of the call's own turn,
+/// when one was durably captured.
 /// Unlike `function_result`, this deliberately retains failed outcomes so
 /// scenario evaluators can distinguish a recovered contract error from an
 /// unobserved or silently retried call.
-// shortcut: the result is the first with the call's id and function, though
-// ids repeat from turn to turn (`unsent` alone is read from the call's own
-// turn); pair it as `answer` does when a run is graded on a provider that
-// starts its ids again each turn, with a revision for each grader that reads it.
 pub fn function_outcomes(transcript: &Value) -> Vec<ObservedFunctionOutcome> {
-    let answers = results(transcript);
-    invocations(transcript)
+    function_invocations(transcript)
+        .into_iter()
         .enumerate()
-        .map(|(ordinal, (turn, invocation))| {
-            let unsent = by_breaker(answer(&answers, invocation.call_id.as_deref(), turn));
-            let result = invocation.call_id.as_deref().and_then(|call_id| {
-                transcript
-                    .get("messages")
-                    .and_then(Value::as_array)
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|entry| entry.get("message"))
-                    .find(|message| {
-                        message.get("role").and_then(Value::as_str) == Some("function_result")
-                            && message.get("function_call_id").and_then(Value::as_str)
-                                == Some(call_id)
-                            && message.get("function_id").and_then(Value::as_str)
-                                == Some(invocation.call.function_id.as_str())
-                    })
-            });
+        .map(|(ordinal, invocation)| {
+            let result = result_of(transcript, &invocation, |_| true);
+            let details = result.and_then(|value| value.get("details"));
             ObservedFunctionOutcome {
                 ordinal,
                 call_id: invocation.call_id,
@@ -197,8 +192,8 @@ pub fn function_outcomes(transcript: &Value) -> Vec<ObservedFunctionOutcome> {
                     })
                     .and_then(Value::as_str)
                     .map(str::to_owned),
-                details: result.and_then(|value| value.get("details")).cloned(),
-                unsent,
+                unsent: details.is_some_and(|details| details["error"] == "repeated_failure"),
+                details: details.cloned(),
             }
         })
         .collect()
@@ -2026,9 +2021,10 @@ mod tests {
         assert_eq!(dispatched(&view), view);
     }
 
-    /// `unsent` is the breaker's answer alone, and the one of the call's own turn.
+    /// An outcome is the answer of the call's own turn, and `unsent` is the
+    /// breaker's answer alone.
     #[test]
-    fn only_the_breaker_s_answer_in_the_call_s_turn_says_it_was_not_sent() {
+    fn an_outcome_is_the_answer_of_the_call_s_own_turn() {
         let call = |turn: &str, id: &str| {
             json!({"origin": {"turn_id": turn}, "message": {"role": "assistant", "content": [
                 {"type": "function_call", "id": id, "function_id": "shell::exec", "arguments": {}},
@@ -2055,8 +2051,31 @@ mod tests {
         let outcomes = function_outcomes(&transcript);
         let unsent: Vec<bool> = outcomes.iter().map(|outcome| outcome.unsent).collect();
         assert_eq!(unsent, [false, true, false, false, false, true]);
-        // The other fields still come from the first result of the id.
-        assert_eq!(outcomes[4].details, outcomes[1].details);
+        let codes: Vec<_> = outcomes.iter().map(|o| o.error_code.as_deref()).collect();
+        assert_eq!(
+            codes,
+            [Some("failed"), None, None, None, Some("failed"), None]
+        );
+        assert_eq!(outcomes[3].is_error, None);
+        assert_eq!(outcomes[5].details, outcomes[1].details);
+
+        // A result that did not fail answers the call of its turn alone, and
+        // one that names no turn pairs by the id as before.
+        let mut transcript = transcript;
+        transcript["messages"][1]["message"]["is_error"] = json!(false);
+        let ran = |transcript: &Value| {
+            let invocations = function_invocations(transcript);
+            let ran =
+                |call: &ObservedFunctionInvocation| function_result(transcript, call).is_some();
+            invocations.iter().map(ran).collect::<Vec<_>>()
+        };
+        assert_eq!(ran(&transcript), [true, false, false, false, false, false]);
+        for entry in transcript["messages"].as_array_mut().unwrap() {
+            if entry["message"]["role"] == "function_result" {
+                entry.as_object_mut().unwrap().remove("origin");
+            }
+        }
+        assert_eq!(ran(&transcript), [true, false, false, false, false, true]);
     }
 
     #[test]
