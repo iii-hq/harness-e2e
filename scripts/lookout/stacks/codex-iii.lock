@@ -1,0 +1,441 @@
+version: 1
+containers:
+  context-manager:
+    worker: package://context-manager
+    requested: 1.4.1
+    resolved:
+      name: context-manager
+      version: 1.4.1
+      type: binary
+      artifacts:
+        aarch64-apple-darwin:
+          sha256: 14d60ba3cfdf8c41a346ffa0d546aa5663f855c2a397a838657aec33dfbc077f
+          url: https://api.workers.iii.dev/download/context-manager/1.4.1/aarch64-apple-darwin
+        aarch64-pc-windows-msvc:
+          sha256: 5496e49bd7da47629659647d101705ed1a68188296388ea8d8e10d2149c3bf3a
+          url: https://api.workers.iii.dev/download/context-manager/1.4.1/aarch64-pc-windows-msvc
+        aarch64-unknown-linux-gnu:
+          sha256: c35ee09f99636e398a3f65d916873f76bd548370ca398b86ebfe90fdd753011d
+          url: https://api.workers.iii.dev/download/context-manager/1.4.1/aarch64-unknown-linux-gnu
+        armv7-unknown-linux-gnueabihf:
+          sha256: 9d066a0fb207b6c63edaea44d012bb825dce39df0d06c895ab8c1e1994dca2ff
+          url: https://api.workers.iii.dev/download/context-manager/1.4.1/armv7-unknown-linux-gnueabihf
+        x86_64-apple-darwin:
+          sha256: 7661cf9892fe855551714a6f8822eb5dafd6aa25ad7128ad7dcce796ae16591e
+          url: https://api.workers.iii.dev/download/context-manager/1.4.1/x86_64-apple-darwin
+        x86_64-pc-windows-msvc:
+          sha256: 611aa97d43a3a2909b7d9cff1b19bfed8a73e82e1a7092d8d73d6c08b37a90df
+          url: https://api.workers.iii.dev/download/context-manager/1.4.1/x86_64-pc-windows-msvc
+        x86_64-unknown-linux-gnu:
+          sha256: 6ad66c2be2198c5f22c1e8b8033cc9882cd99257f4cd587fa07c899872baeb17
+          url: https://api.workers.iii.dev/download/context-manager/1.4.1/x86_64-unknown-linux-gnu
+        x86_64-unknown-linux-musl:
+          sha256: 11715ef088a46027dcf50c6d6298440f21a502eb48701303013fdaffe3150bbc
+          url: https://api.workers.iii.dev/download/context-manager/1.4.1/x86_64-unknown-linux-musl
+  cron:
+    worker: package://cron
+    requested: 0.23.1
+    resolved:
+      name: cron
+      version: 0.23.1
+      type: binary
+      artifacts:
+        aarch64-apple-darwin:
+          sha256: a483c2f9260a218e6e7b50cdc4bfd58748d3e364b0a8b9c2dcf7b9cee9185a57
+          url: https://api.workers.iii.dev/download/cron/0.23.1/aarch64-apple-darwin
+        aarch64-pc-windows-msvc:
+          sha256: 348aa88a49d1e031184446c2b791c0a0ac0c90cc6a10732f586eaaaf7a715b4e
+          url: https://api.workers.iii.dev/download/cron/0.23.1/aarch64-pc-windows-msvc
+        aarch64-unknown-linux-gnu:
+          sha256: 19add09ed4b462b57d84f89c0ec09954f533e1fc6d4e8fbdd2c96faaf218172e
+          url: https://api.workers.iii.dev/download/cron/0.23.1/aarch64-unknown-linux-gnu
+        armv7-unknown-linux-gnueabihf:
+          sha256: 468f3d29aa4aa32a834e853f95dfd5f2aecabad2afdb50896f917964a5838677
+          url: https://api.workers.iii.dev/download/cron/0.23.1/armv7-unknown-linux-gnueabihf
+        x86_64-apple-darwin:
+          sha256: 6c7911583568a90aa65e632303cf1544829a008f28db70fb7df94970a88a3c43
+          url: https://api.workers.iii.dev/download/cron/0.23.1/x86_64-apple-darwin
+        x86_64-pc-windows-msvc:
+          sha256: a7c21a72b7d6cb05cb9663c5f815ff6c7037bd446d48ca97302aeedc2d3fb647
+          url: https://api.workers.iii.dev/download/cron/0.23.1/x86_64-pc-windows-msvc
+        x86_64-unknown-linux-gnu:
+          sha256: 9f5dd919aa7c63171361b072753d53dad0e7a96ea897d9669fee277f7777d860
+          url: https://api.workers.iii.dev/download/cron/0.23.1/x86_64-unknown-linux-gnu
+        x86_64-unknown-linux-musl:
+          sha256: e738d07be400441a50756b4dd04b538c90cc5acd247f5f7b5058b7429d1077e1
+          url: https://api.workers.iii.dev/download/cron/0.23.1/x86_64-unknown-linux-musl
+  harness:
+    worker: package://harness
+    requested: 1.24.0
+    resolved:
+      name: harness
+      version: 1.24.0
+      type: binary
+      artifacts:
+        aarch64-apple-darwin:
+          sha256: 92d90fd16ed2c75423c3384468798f05d05daeaf9bcdd69e429d0acb065d4fa4
+          url: https://api.workers.iii.dev/download/harness/1.24.0/aarch64-apple-darwin
+        aarch64-pc-windows-msvc:
+          sha256: fa088a5eb52196dbf1d23488decad9b3f53d8d6de23dd51a3345b98b999c1591
+          url: https://api.workers.iii.dev/download/harness/1.24.0/aarch64-pc-windows-msvc
+        aarch64-unknown-linux-gnu:
+          sha256: 61b3991b0c1e2730869e88f9eda8476450f1723ee4a659f588fd9665d6a3b5ff
+          url: https://api.workers.iii.dev/download/harness/1.24.0/aarch64-unknown-linux-gnu
+        armv7-unknown-linux-gnueabihf:
+          sha256: 920e2fb5a832ad1dc36b240603f4700d16dade93a1ad0493f865f6287cefb248
+          url: https://api.workers.iii.dev/download/harness/1.24.0/armv7-unknown-linux-gnueabihf
+        x86_64-apple-darwin:
+          sha256: 6f58c927b92e95d15bb52192b571eea773beac7cd3239793ca48c2045690c14c
+          url: https://api.workers.iii.dev/download/harness/1.24.0/x86_64-apple-darwin
+        x86_64-pc-windows-msvc:
+          sha256: 12a95d6549b6b13a58d9edb6658eaa5a9a7e86273399c56e4951c4821fe6db1b
+          url: https://api.workers.iii.dev/download/harness/1.24.0/x86_64-pc-windows-msvc
+        x86_64-unknown-linux-gnu:
+          sha256: 1a2cd1fc9810f0e05830cee7d2cb5efa39502dfd178e07df0c14eae050b908a3
+          url: https://api.workers.iii.dev/download/harness/1.24.0/x86_64-unknown-linux-gnu
+        x86_64-unknown-linux-musl:
+          sha256: 05a0048ffc5aabd1f9b2ed2fe44f50671930cfa09e3d000ab76b5c83b861ead0
+          url: https://api.workers.iii.dev/download/harness/1.24.0/x86_64-unknown-linux-musl
+  ide:
+    worker: package://ide
+    requested: 0.13.17
+    resolved:
+      name: ide
+      version: 0.13.17
+      type: binary
+      artifacts:
+        aarch64-apple-darwin:
+          sha256: 07a21d670379b3edcaef27140ed2d25a22cac6ba407a26572970845617762839
+          url: https://api.workers.iii.dev/download/ide/0.13.17/aarch64-apple-darwin
+        aarch64-pc-windows-msvc:
+          sha256: 12b1e11b9dc72a5090eec9aa512dc98995814276b8860fb21467e4aee7c9f1a4
+          url: https://api.workers.iii.dev/download/ide/0.13.17/aarch64-pc-windows-msvc
+        aarch64-unknown-linux-gnu:
+          sha256: e77d73a58aaba17524106dd425861e1e6d1eda78fa8fbc8748eb41bfb1a84767
+          url: https://api.workers.iii.dev/download/ide/0.13.17/aarch64-unknown-linux-gnu
+        armv7-unknown-linux-gnueabihf:
+          sha256: f2ea97b51673f6ec1247444eee909482c6307534361b3d1e0cd7ba3467c4cc06
+          url: https://api.workers.iii.dev/download/ide/0.13.17/armv7-unknown-linux-gnueabihf
+        x86_64-apple-darwin:
+          sha256: 77825b030f04f78a72e0aa5deebc5c621731749b0572f68caed986204924427f
+          url: https://api.workers.iii.dev/download/ide/0.13.17/x86_64-apple-darwin
+        x86_64-pc-windows-msvc:
+          sha256: 5a2b2427f95072f0fc878dea1ea49548475e7730fd4c1ddfff8891a86e9666ef
+          url: https://api.workers.iii.dev/download/ide/0.13.17/x86_64-pc-windows-msvc
+        x86_64-unknown-linux-gnu:
+          sha256: a911d5e4556a7c920eae14415a692d77c892c20d0882ac2125946a2e2feaa218
+          url: https://api.workers.iii.dev/download/ide/0.13.17/x86_64-unknown-linux-gnu
+        x86_64-unknown-linux-musl:
+          sha256: 24fbfdc362317a065b413bdbd6ef058bea8a5e05b8b00dbf44dc326c411b2948
+          url: https://api.workers.iii.dev/download/ide/0.13.17/x86_64-unknown-linux-musl
+      default_config:
+        code:
+          default_exclude_globs:
+          - '**/.git/**'
+          - '**/node_modules/**'
+          - '**/target/**'
+          - '**/dist/**'
+          - '**/.venv/**'
+          - '**/__pycache__/**'
+          non_accessible_globs:
+          - '**/.env'
+          - '**/.env.*'
+          - '**/*.pem'
+          - '**/*.key'
+          - '**/secrets/**'
+          templates:
+            cache_dir: data/shell/templates
+            dir: null
+            ref: main
+            refresh_secs: 600
+            url: https://github.com/iii-hq/templates.git
+        commit_messages:
+          instructions: ''
+          model: null
+          thinking: low
+        default_timeout_ms: 30000
+        denylist_patterns:
+        - rm\s+-rf\s+/
+        - :\(\)\s*\{\s*:\|
+        - (?i)^(?:(?:\S*/)?env(?:\s+\S+=\S*)*\s+|(?:\S*/)?(?:sudo|doas|nohup)\s+|(?:\S*/)?timeout(?:\s+\S+)?\s+)*(\S*/)?mkfs
+        - (?i)^(?:(?:\S*/)?env(?:\s+\S+=\S*)*\s+|(?:\S*/)?(?:sudo|doas|nohup)\s+|(?:\S*/)?timeout(?:\s+\S+)?\s+)*(\S*/)?dd\s+if=
+        - (?i)^(?:(?:\S*/)?env(?:\s+\S+=\S*)*\s+|(?:\S*/)?(?:sudo|doas|nohup)\s+|(?:\S*/)?timeout(?:\s+\S+)?\s+)*(\S*/)?shutdown\b
+        - (?i)^(?:(?:\S*/)?env(?:\s+\S+=\S*)*\s+|(?:\S*/)?(?:sudo|doas|nohup)\s+|(?:\S*/)?timeout(?:\s+\S+)?\s+)*(\S*/)?reboot\b
+        - /etc/shadow
+        env:
+          allow:
+          - PATH
+          - HOME
+          - LANG
+          - LC_ALL
+          - TERM
+          inherit: true
+        fs:
+          allow_unjailed: true
+          denylist_paths:
+          - /etc/passwd
+          - /etc/shadow
+          exec_confinement: off
+          exec_writable:
+          - /tmp
+          - /dev
+          - ~/.cache
+          - ~/.cargo
+          - ~/.local/share/pnpm
+          - ~/.gnupg
+          host_roots: []
+          max_read_bytes: 16777216
+          max_write_bytes: 16777216
+        job_retention_secs: 3600
+        max_bg_timeout_ms: 0
+        max_concurrent_jobs: 16
+        max_output_bytes: 1048576
+        max_timeout_ms: 120000
+        sandbox:
+          enabled: true
+        turns:
+          data_dir: data/shell/turns
+          max_blob_bytes: 268435456
+          snapshot_max_file_bytes: 16777216
+        working_dir: null
+  iii-directory:
+    worker: package://iii-directory
+    requested: 1.5.0
+    resolved:
+      name: iii-directory
+      version: 1.5.0
+      type: binary
+      artifacts:
+        aarch64-apple-darwin:
+          sha256: 0818b17ca231e619b6a2fa924d70fb25906e58554b528c836ab0c5d3b1170809
+          url: https://api.workers.iii.dev/download/iii-directory/1.5.0/aarch64-apple-darwin
+        aarch64-pc-windows-msvc:
+          sha256: fb755407a61193b7c20dac3b3a342d6525576901939b3dd6b3e02f17e3719cf4
+          url: https://api.workers.iii.dev/download/iii-directory/1.5.0/aarch64-pc-windows-msvc
+        aarch64-unknown-linux-gnu:
+          sha256: 009dbcbd6a45d4ba61ba86996a67cb2973c9285d3a46fb0bc6f7c6412eac0199
+          url: https://api.workers.iii.dev/download/iii-directory/1.5.0/aarch64-unknown-linux-gnu
+        armv7-unknown-linux-gnueabihf:
+          sha256: 69dcd554b911aac791dc547403b4b41189bda54de1ec9c3fc860ff343fc73258
+          url: https://api.workers.iii.dev/download/iii-directory/1.5.0/armv7-unknown-linux-gnueabihf
+        x86_64-apple-darwin:
+          sha256: b6366c13e2cd294335c78c37b88d992363670c0f8c1f0d3aa1bedb34993d7f01
+          url: https://api.workers.iii.dev/download/iii-directory/1.5.0/x86_64-apple-darwin
+        x86_64-pc-windows-msvc:
+          sha256: b4b0c2a3ed767157b668ec3fab53b0a056ee29749990c84ee57cc447e97c8151
+          url: https://api.workers.iii.dev/download/iii-directory/1.5.0/x86_64-pc-windows-msvc
+        x86_64-unknown-linux-gnu:
+          sha256: 2e52d412c218cff2db917d9811e97342f05ac2c9aea8475d4596567be7b8eeef
+          url: https://api.workers.iii.dev/download/iii-directory/1.5.0/x86_64-unknown-linux-gnu
+        x86_64-unknown-linux-musl:
+          sha256: 4e4d519ef94db8434c638d59acd5eb108413db1c84763c6292ff9458bc00e60c
+          url: https://api.workers.iii.dev/download/iii-directory/1.5.0/x86_64-unknown-linux-musl
+  llm-router:
+    worker: package://llm-router
+    requested: 1.7.3
+    resolved:
+      name: llm-router
+      version: 1.7.3
+      type: binary
+      artifacts:
+        aarch64-apple-darwin:
+          sha256: 769db771e2c4a8bd487ff4cd988cc97c3ceebfde8426e47057994a1864f7c8c1
+          url: https://api.workers.iii.dev/download/llm-router/1.7.3/aarch64-apple-darwin
+        aarch64-pc-windows-msvc:
+          sha256: 8b3c98ad9caf412ee8bf9d8f9976438a1dd5a1ddc4a6a3a00bdf297043a254e4
+          url: https://api.workers.iii.dev/download/llm-router/1.7.3/aarch64-pc-windows-msvc
+        aarch64-unknown-linux-gnu:
+          sha256: 29ae47c2da4e515daa17ab71df515f9661c4804e3b48fc45ca454e5035a7c532
+          url: https://api.workers.iii.dev/download/llm-router/1.7.3/aarch64-unknown-linux-gnu
+        armv7-unknown-linux-gnueabihf:
+          sha256: cf2700872c16ed5766ca754892aacc0aad1ebf849b19a23d2416448ea9c53cef
+          url: https://api.workers.iii.dev/download/llm-router/1.7.3/armv7-unknown-linux-gnueabihf
+        x86_64-apple-darwin:
+          sha256: 8a1d1e9e092abce23d00758ddb017769e62b0487c4538a8afc06913ed9360755
+          url: https://api.workers.iii.dev/download/llm-router/1.7.3/x86_64-apple-darwin
+        x86_64-pc-windows-msvc:
+          sha256: be49ef37b42e18290d98043ba11252f8c6f8268962be5a3451f5742ff73b8460
+          url: https://api.workers.iii.dev/download/llm-router/1.7.3/x86_64-pc-windows-msvc
+        x86_64-unknown-linux-gnu:
+          sha256: a935c2f70f3d6dac18b0b69106bba8e23783d430578cca55963d419e595c8f83
+          url: https://api.workers.iii.dev/download/llm-router/1.7.3/x86_64-unknown-linux-gnu
+        x86_64-unknown-linux-musl:
+          sha256: 075da4b66d3916c7ce2a43f484dbbe8b8bdfdc350dd58a56617051a52c6c2a18
+          url: https://api.workers.iii.dev/download/llm-router/1.7.3/x86_64-unknown-linux-musl
+  provider-openai-codex:
+    worker: package://provider-openai-codex
+    requested: 0.6.0
+    resolved:
+      name: provider-openai-codex
+      version: 0.6.0
+      type: binary
+      artifacts:
+        aarch64-apple-darwin:
+          sha256: ee6119ef243a925b0795487b528d9e497bc83620faaae9f6859df963b37e7424
+          url: https://api.workers.iii.dev/download/provider-openai-codex/0.6.0/aarch64-apple-darwin
+        aarch64-pc-windows-msvc:
+          sha256: 6589ff7a387f88e0574eeb6c9e9ff7a96d074bf4c1b78ed1fded1ea9c8c1a2fa
+          url: https://api.workers.iii.dev/download/provider-openai-codex/0.6.0/aarch64-pc-windows-msvc
+        aarch64-unknown-linux-gnu:
+          sha256: 7c32ae52483fd8b2cbdb4d9617b45cc4f9d71de2490f1638b6eaa6a71966ab1e
+          url: https://api.workers.iii.dev/download/provider-openai-codex/0.6.0/aarch64-unknown-linux-gnu
+        armv7-unknown-linux-gnueabihf:
+          sha256: 57643ee334ead55ead54ecd301dd6b8a7ab86094f3e27723d5772a3100822c51
+          url: https://api.workers.iii.dev/download/provider-openai-codex/0.6.0/armv7-unknown-linux-gnueabihf
+        x86_64-apple-darwin:
+          sha256: 3f859df9b8317d41dfaafb4db3620cd29d019e4caae0b6f7d0e4e9b6681abfc8
+          url: https://api.workers.iii.dev/download/provider-openai-codex/0.6.0/x86_64-apple-darwin
+        x86_64-pc-windows-msvc:
+          sha256: 9454abdf750db151fe6bfbe2d976b33d395bf89ac4edc2bc8d84baa4f1103917
+          url: https://api.workers.iii.dev/download/provider-openai-codex/0.6.0/x86_64-pc-windows-msvc
+        x86_64-unknown-linux-gnu:
+          sha256: ef1712cd5723384ad5fbbc613cf9ce2172d553c847299dcaaba21d40ea4aa5ae
+          url: https://api.workers.iii.dev/download/provider-openai-codex/0.6.0/x86_64-unknown-linux-gnu
+        x86_64-unknown-linux-musl:
+          sha256: 3f625ce05c293ed63b39b334aa03b548a06a3e4c932e0a58393c85e9893bc71e
+          url: https://api.workers.iii.dev/download/provider-openai-codex/0.6.0/x86_64-unknown-linux-musl
+  queue:
+    worker: package://queue
+    requested: 0.22.7
+    resolved:
+      name: queue
+      version: 0.22.7
+      type: binary
+      artifacts:
+        aarch64-apple-darwin:
+          sha256: d451a4274abbf636cc4d799f8ddee1e2cc3b404dd9f773f56a9af53b6739320a
+          url: https://api.workers.iii.dev/download/queue/0.22.7/aarch64-apple-darwin
+        aarch64-pc-windows-msvc:
+          sha256: 714ca829d8a91cd54f06b289e420750f64b3690af011e633bff58f688ef65dd4
+          url: https://api.workers.iii.dev/download/queue/0.22.7/aarch64-pc-windows-msvc
+        aarch64-unknown-linux-gnu:
+          sha256: 464064fe25cdce4c560c3b4d55e7b7ee28848f1650a21a7896d519e4e67b9e69
+          url: https://api.workers.iii.dev/download/queue/0.22.7/aarch64-unknown-linux-gnu
+        armv7-unknown-linux-gnueabihf:
+          sha256: 8a05d983e5237b8916a96c57d5290af1c45282817d286fe3b347e8f589a6fbac
+          url: https://api.workers.iii.dev/download/queue/0.22.7/armv7-unknown-linux-gnueabihf
+        x86_64-apple-darwin:
+          sha256: 287b279e9685dfc8a151b025084e793fc322533dfca7fe6801603fb881bbd0a1
+          url: https://api.workers.iii.dev/download/queue/0.22.7/x86_64-apple-darwin
+        x86_64-pc-windows-msvc:
+          sha256: eb17480d324e419cd71f776801e6717ffbd95fb176bbe7a4b447d0bf4928daa4
+          url: https://api.workers.iii.dev/download/queue/0.22.7/x86_64-pc-windows-msvc
+        x86_64-unknown-linux-gnu:
+          sha256: 9ec7582013fe308bb6d87577d684926698c53cd8ca44daf223aef14cfeada4ec
+          url: https://api.workers.iii.dev/download/queue/0.22.7/x86_64-unknown-linux-gnu
+        x86_64-unknown-linux-musl:
+          sha256: 6b1c0e91d95a6b6b0b1deb1032712175e47cadc9eb7e3f6d77718af40c45385e
+          url: https://api.workers.iii.dev/download/queue/0.22.7/x86_64-unknown-linux-musl
+      default_config:
+        adapter:
+          config:
+            file_path: data/queue
+            save_interval_ms: 5000
+            store_method: file_based
+          name: builtin
+        subscriber_retention_ms: 30000
+  secrets:
+    worker: package://secrets
+    requested: 0.2.6
+    resolved:
+      name: secrets
+      version: 0.2.6
+      type: binary
+      artifacts:
+        aarch64-apple-darwin:
+          sha256: 4f9c30098851e63758457489c372d3dff2a1c8ab6a04c8f114306798e75bf7e1
+          url: https://api.workers.iii.dev/download/secrets/0.2.6/aarch64-apple-darwin
+        aarch64-pc-windows-msvc:
+          sha256: 1b2b0e995a1b9335c4613de23a35ea78307574b1095fd63dc1832b06285e9559
+          url: https://api.workers.iii.dev/download/secrets/0.2.6/aarch64-pc-windows-msvc
+        aarch64-unknown-linux-gnu:
+          sha256: 9070aa744de045fe4303bb67ca442afb483c475a20c5dfdbaba0fda4b95bd6da
+          url: https://api.workers.iii.dev/download/secrets/0.2.6/aarch64-unknown-linux-gnu
+        armv7-unknown-linux-gnueabihf:
+          sha256: ea1c29f681fe94959a9a877c1160904299276d56ef0c3ec99937b4f9433741dd
+          url: https://api.workers.iii.dev/download/secrets/0.2.6/armv7-unknown-linux-gnueabihf
+        x86_64-apple-darwin:
+          sha256: 00722e318c98ff900dfc62c8bd8350db5205f1faaa4eee76a10066314e1175ae
+          url: https://api.workers.iii.dev/download/secrets/0.2.6/x86_64-apple-darwin
+        x86_64-pc-windows-msvc:
+          sha256: b2379d354dd959442e7b8839c8cbf6d654d23f26b3465d8391f5a3b43b332198
+          url: https://api.workers.iii.dev/download/secrets/0.2.6/x86_64-pc-windows-msvc
+        x86_64-unknown-linux-gnu:
+          sha256: 8858e3f104a447d776a44f762cdd9f3998bbcaba30e7087b49d2dc1737925b21
+          url: https://api.workers.iii.dev/download/secrets/0.2.6/x86_64-unknown-linux-gnu
+        x86_64-unknown-linux-musl:
+          sha256: 6b314dadba25d526384898c3484dde10492fed8276a752cd9bfdd0336bbbf778
+          url: https://api.workers.iii.dev/download/secrets/0.2.6/x86_64-unknown-linux-musl
+      default_config:
+        data_dir: data/secrets
+        env_file: .env
+        key_file: null
+  session-manager:
+    worker: package://session-manager
+    requested: 1.7.3
+    resolved:
+      name: session-manager
+      version: 1.7.3
+      type: binary
+      artifacts:
+        aarch64-apple-darwin:
+          sha256: d74a60c01cb8d146b6510894eda4d47b2ae42702e2c124bfd97959e2fc325bcd
+          url: https://api.workers.iii.dev/download/session-manager/1.7.3/aarch64-apple-darwin
+        aarch64-pc-windows-msvc:
+          sha256: f6a5298010ecf57438d01caa17aaaebee2374e3f47b03e5ef4672f3ef11393ab
+          url: https://api.workers.iii.dev/download/session-manager/1.7.3/aarch64-pc-windows-msvc
+        aarch64-unknown-linux-gnu:
+          sha256: dfe42feb3aca2105e4cfbf1cb41c138b37394225cf2a0b006b4d1709d7eb4c39
+          url: https://api.workers.iii.dev/download/session-manager/1.7.3/aarch64-unknown-linux-gnu
+        armv7-unknown-linux-gnueabihf:
+          sha256: a4f99844ca023998326931e3ce9fa1bd0fb106d6d2d353358b49ad9428378d9a
+          url: https://api.workers.iii.dev/download/session-manager/1.7.3/armv7-unknown-linux-gnueabihf
+        x86_64-apple-darwin:
+          sha256: bc131b83c50ef58d23a0323891c86cda3cd38d6f19fd0ef44fbd63892d5a36ee
+          url: https://api.workers.iii.dev/download/session-manager/1.7.3/x86_64-apple-darwin
+        x86_64-pc-windows-msvc:
+          sha256: 7639068d732c115335e7afd04998d3dcd332a027baa24997c88e926a72c0a82f
+          url: https://api.workers.iii.dev/download/session-manager/1.7.3/x86_64-pc-windows-msvc
+        x86_64-unknown-linux-gnu:
+          sha256: 82e1e28f7d186fb74cdff213b638544f3cf5de0566cd0604255f25ab904e867a
+          url: https://api.workers.iii.dev/download/session-manager/1.7.3/x86_64-unknown-linux-gnu
+        x86_64-unknown-linux-musl:
+          sha256: e53a78a55ad69dbf6dbdfe455ff316a16dc3977946c3fd4612d10f78872d053f
+          url: https://api.workers.iii.dev/download/session-manager/1.7.3/x86_64-unknown-linux-musl
+  state:
+    worker: package://state
+    requested: 0.24.1
+    resolved:
+      name: state
+      version: 0.24.1
+      type: binary
+      artifacts:
+        aarch64-apple-darwin:
+          sha256: 327fddbb0bd75248c4d15ef382806b0b2ac0061bca67a66c74659579d95963f8
+          url: https://api.workers.iii.dev/download/state/0.24.1/aarch64-apple-darwin
+        aarch64-pc-windows-msvc:
+          sha256: 5f065c4f067c5e7d3cabc5e06493ff3a5392c03162ffdf83d7faaba81b418825
+          url: https://api.workers.iii.dev/download/state/0.24.1/aarch64-pc-windows-msvc
+        aarch64-unknown-linux-gnu:
+          sha256: b522bf93fa3b842c8bf390d61f6f71585fdac047e5a9e59701f6906fce7b3b62
+          url: https://api.workers.iii.dev/download/state/0.24.1/aarch64-unknown-linux-gnu
+        armv7-unknown-linux-gnueabihf:
+          sha256: 605f237d2987bfd951172da8390b50bd58ff1ffb8e1407339baf120ad80495aa
+          url: https://api.workers.iii.dev/download/state/0.24.1/armv7-unknown-linux-gnueabihf
+        x86_64-apple-darwin:
+          sha256: 5eea187febbfbcde76610d003b2f6a99f5029b544a542cbd32db93900d8908e1
+          url: https://api.workers.iii.dev/download/state/0.24.1/x86_64-apple-darwin
+        x86_64-pc-windows-msvc:
+          sha256: a40901b4d6e9adbf5ea65624cc4e6f2275dd30429d8cc1f5f72256ded5e20973
+          url: https://api.workers.iii.dev/download/state/0.24.1/x86_64-pc-windows-msvc
+        x86_64-unknown-linux-gnu:
+          sha256: fd13ee82a9e4ec6f92c75267b0081426480f9f3c3e55a180d8a52d757f6a45c9
+          url: https://api.workers.iii.dev/download/state/0.24.1/x86_64-unknown-linux-gnu
+        x86_64-unknown-linux-musl:
+          sha256: 62c989fd22e6796a967ba7d44be6906d00b32500f4aac87cf5447269626155bc
+          url: https://api.workers.iii.dev/download/state/0.24.1/x86_64-unknown-linux-musl
+      default_config:
+        adapter:
+          config:
+            store_method: file_based
+          name: kv

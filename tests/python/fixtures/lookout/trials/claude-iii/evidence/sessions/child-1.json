@@ -1,0 +1,60 @@
+{
+  "messages": [
+    {
+      "entry_id": "e1",
+      "message": {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Build a part."
+          }
+        ]
+      }
+    },
+    {
+      "entry_id": "e2",
+      "message": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "function_call",
+            "id": "c1",
+            "function_id": "agent_call",
+            "arguments": {
+              "function": "directory::skills::get",
+              "payload": {
+                "id": "iii-backend"
+              }
+            }
+          }
+        ],
+        "stop_reason": "end",
+        "model": "claude-sample-9",
+        "provider": "claude-code"
+      }
+    },
+    {
+      "entry_id": "e3",
+      "message": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "function_call",
+            "id": "c1",
+            "function_id": "agent_call",
+            "arguments": {
+              "function": "directory::skills::get",
+              "payload": {
+                "id": "iii-backend"
+              }
+            }
+          }
+        ],
+        "stop_reason": "end",
+        "model": "claude-sample-9",
+        "provider": "claude-code"
+      }
+    }
+  ]
+}

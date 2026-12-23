@@ -1,0 +1,16 @@
+[
+  {
+    "payload": {
+      "space": "ex",
+      "stream": "pay",
+      "program": "if starts_with(string!(.message), \"DEBUG\") { abort }\n. |= parse_grok!(.message, \"%{LOGLEVEL:level} %{GREEDYDATA:text}\")\n.text = redact(string!(.text), filters: [r'\\d{6}'])"
+    }
+  },
+  {
+    "payload": {
+      "space": "ex",
+      "stream": "sys",
+      "program": ". |= parse_syslog!(.message)"
+    }
+  }
+]

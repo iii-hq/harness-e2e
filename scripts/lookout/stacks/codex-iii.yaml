@@ -1,0 +1,31 @@
+# iii's own harness on the ChatGPT subscription.
+# lk_arms.stack() writes the trial's compose file from this one: it sets the engine's port and the trial's paths.
+engine: {url: ws://127.0.0.1:47100}
+# A bare `compose --up` does not resolve the harness's own workers, so they are listed.
+containers:
+  queue: {worker: package://queue, version: 0.22.7}
+  state: {worker: package://state, version: 0.24.1}
+  session-manager: {worker: package://session-manager, version: 1.7.3}
+  secrets: {worker: package://secrets, version: 0.2.6}
+  llm-router: {worker: package://llm-router, version: 1.7.3, start_after: [state, secrets]}
+  context-manager: {worker: package://context-manager, version: 1.4.1, start_after: [llm-router]}
+  iii-directory:
+    worker: package://iii-directory
+    version: 1.5.0
+    # No copy of a kit's skill in a coding agent's own folder.
+    config_override: {claude_skills_folder: null, kit_agents_skills_folder: null}
+  cron: {worker: package://cron, version: 0.23.1}
+  ide:
+    worker: package://ide
+    version: 0.13.17
+    # A command gets the engine's address only when the key is listed; a vendor arm's shell has it.
+    config_override: {env: {inherit: true, allow: [PATH, HOME, LANG, LC_ALL, TERM, III_URL]}}
+  harness:
+    worker: package://harness
+    version: 1.24.0
+    start_after: [state, queue, session-manager, llm-router, context-manager, iii-directory, cron, ide]
+    config_override: {filesystem_boundary: workspace, default_max_turns: 100000}
+  provider-openai-codex:
+    worker: package://provider-openai-codex
+    version: 0.6.0
+    start_after: [llm-router, state, secrets]

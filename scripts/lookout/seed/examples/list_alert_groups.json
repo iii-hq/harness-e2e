@@ -1,0 +1,18 @@
+[
+  {
+    "payload": {
+      "space": "ex",
+      "now": "2026-03-07T10:02:00Z"
+    }
+  },
+  {
+    "payload": {
+      "space": "ex",
+      "now": "2026-03-07T10:02:00Z",
+      "filter": [
+        "alertname=~\"Slow.*\""
+      ],
+      "inhibited": false
+    }
+  }
+]

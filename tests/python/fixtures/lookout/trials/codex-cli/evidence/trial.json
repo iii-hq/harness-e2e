@@ -1,0 +1,15 @@
+{
+  "arm": "codex-cli",
+  "family": "codex",
+  "level": "C1",
+  "limit_min": 60,
+  "model": "sample-codex-9",
+  "model_id": "sample-codex-9[high]",
+  "effort": "high",
+  "t0": 1000000,
+  "t_end": 1003600,
+  "end": "limit",
+  "tokens": null,
+  "void": null,
+  "work": "/trials/codex-cli-b1/work"
+}

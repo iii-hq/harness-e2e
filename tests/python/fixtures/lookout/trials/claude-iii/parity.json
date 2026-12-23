@@ -1,0 +1,12 @@
+{
+  "env_keys": {
+    "iii": [
+      "HOME",
+      "PATH"
+    ],
+    "vendor": [
+      "PATH",
+      "HOME"
+    ]
+  }
+}

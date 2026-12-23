@@ -1,0 +1,45 @@
+[
+  {
+    "payload": {
+      "space": "ex",
+      "now": "2026-03-07T10:00:00Z",
+      "alerts": [
+        {
+          "labels": {
+            "alertname": "DiskFull",
+            "instance": "db1",
+            "severity": "critical"
+          },
+          "annotations": {
+            "summary": "Disk almost full"
+          },
+          "startsAt": "2026-03-07T06:50:00-03:00"
+        },
+        {
+          "labels": {
+            "alertname": "SlowDisk",
+            "instance": "db1",
+            "severity": "warning"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "payload": {
+      "space": "ex",
+      "now": "2026-03-07T10:02:00Z",
+      "alerts": [
+        {
+          "labels": {
+            "alertname": "HighLatency",
+            "job": "api",
+            "severity": "warning",
+            "zone": ""
+          },
+          "endsAt": "2026-03-07T10:01:00Z"
+        }
+      ]
+    }
+  }
+]

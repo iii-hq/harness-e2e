@@ -1,0 +1,4 @@
+{"type": "user", "message": {"role": "user", "content": "Build it."}}
+{"type": "assistant", "message": {"id": "m1", "model": "claude-sample-9-20260101", "role": "assistant", "content": [{"type": "text", "text": "First the guide."}], "usage": {"output_tokens": 500}}}
+{"type": "assistant", "message": {"id": "m1", "model": "claude-sample-9-20260101", "role": "assistant", "content": [{"type": "tool_use", "name": "Bash", "input": {"command": "iii call directory::skills::get id=iii"}}], "usage": {"output_tokens": 500}}}
+{"type": "assistant", "message": {"id": "m2", "model": "claude-sample-9-20260101", "role": "assistant", "content": [{"type": "tool_use", "name": "Bash", "input": {"command": "iii call directory::skills::get --json '{\"id\": \"iii-backend\"}'; cat ../stack/skills/sample-skill/SKILL.md"}}, {"type": "tool_use", "name": "WebFetch", "input": {"url": "https://docs.example.org/b"}}], "usage": {"output_tokens": 500}}}

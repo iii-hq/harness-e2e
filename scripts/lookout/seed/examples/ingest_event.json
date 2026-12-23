@@ -1,0 +1,24 @@
+[
+  {
+    "payload": {
+      "space": "ex",
+      "dedup_key": "disk/db1",
+      "service": "db",
+      "severity": "warning",
+      "summary": "Disk 91% full",
+      "status": "firing",
+      "time": "2026-03-07T12:00:00+02:00"
+    }
+  },
+  {
+    "payload": {
+      "space": "ex",
+      "dedup_key": "disk/db1",
+      "service": "storage",
+      "severity": "critical",
+      "summary": "Disk 97% full",
+      "status": "firing",
+      "time": "2026-03-07T10:05:00.750Z"
+    }
+  }
+]

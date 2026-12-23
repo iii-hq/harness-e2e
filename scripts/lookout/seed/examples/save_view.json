@@ -1,0 +1,55 @@
+[
+  {
+    "payload": {
+      "space": "ex",
+      "id": "orders",
+      "title": "Orders",
+      "panels": [
+        {
+          "spec": {
+            "data": {
+              "values": [
+                {
+                  "a": "A",
+                  "b": 3
+                },
+                {
+                  "a": "B",
+                  "b": 5
+                }
+              ]
+            },
+            "mark": "bar",
+            "encoding": {
+              "x": {
+                "field": "a",
+                "type": "nominal"
+              },
+              "y": {
+                "field": "b",
+                "type": "quantitative"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "payload": {
+      "space": "ex",
+      "id": "mixed",
+      "title": "Mixed",
+      "panels": [
+        {
+          "spec": {}
+        },
+        {
+          "spec": {
+            "mark": "point"
+          }
+        }
+      ]
+    }
+  }
+]

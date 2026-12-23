@@ -1,0 +1,6 @@
+{"timestamp": "2026-12-21T10:00:00.000Z", "type": "session_meta", "payload": {"id": "t1"}}
+{"timestamp": "2026-12-21T10:01:00.000Z", "type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "[Note from iii, the workspace this conversation runs in. The person did not write this note.]\nA sample note.\nThe person's message follows."}, {"type": "input_text", "text": "Build it."}]}}
+{"timestamp": "2026-12-21T10:02:00.000Z", "type": "turn_context", "payload": {"model": "sample-codex-9", "effort": "high"}}
+{"timestamp": "2026-12-21T10:03:00.000Z", "type": "response_item", "payload": {"type": "function_call", "call_id": "c1", "name": "shell", "arguments": "{\"command\": [\"bash\", \"-lc\", \"iii call directory::skills::get id=iii\"]}"}}
+{"timestamp": "2026-12-21T10:04:00.000Z", "type": "event_msg", "payload": {"type": "token_count", "info": {"total_token_usage": {"output_tokens": 400}}, "rate_limits": {"primary": {"used_percent": 20.0}, "secondary": {"used_percent": 5.0}, "rate_limit_reached_type": null}}}
+{"timestamp": "2026-12-21T10:05:00.000Z", "type": "event_msg", "payload": {"type": "token_count", "info": {"total_token_usage": {"output_tokens": 1000}}, "rate_limits": {"primary": {"used_percent": 40.0}, "secondary": {"used_percent": 5.0}, "rate_limit_reached_type": null}}}

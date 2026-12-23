@@ -1,0 +1,24 @@
+(version 1)
+(allow default)
+; The temporary folders are shared: other programs' files, and what an earlier trial left.
+(deny file-read-data (subpath "/Volumes") (subpath "@HOME@") (subpath "/private/tmp") (subpath "/private/var/tmp") (subpath "/private/var/folders") (subpath "/Users/Shared"))
+; A trial writes in its own folder and on devices, nowhere else.
+(deny file-write*)
+(allow file-write* (subpath "/dev"))
+; The allow-back names the operation: "file-read*" does not give file-read-data back.
+(allow file-read-data file-write* (subpath "@TRIAL@"))
+(allow file-read-data (subpath "@T@"))
+; The runner's own files: a link an agent planted there would be followed by the runner or the grader.
+(deny file-write* (subpath "@TRIAL@/evidence") (subpath "@TRIAL@/snapshot") (subpath "@TRIAL@/grade") (literal "@TRIAL@/parity.json") (literal "@TRIAL@/break.json") (literal "@TRIAL@/signin-turn.json") (literal "@TRIAL@/wall.sb"))
+; The file rules do not cover a socket connect. mDNSResponder is name lookup.
+(deny network-outbound (remote unix-socket))
+(allow network-outbound (remote unix-socket (subpath "@TRIAL@")))
+(allow network-outbound (remote unix-socket (path-literal "/private/var/run/mDNSResponder")))
+; Ways out that are neither a file nor a socket: keys typed into a terminal the trial inherited (TIOCSTI),
+; a program started by LaunchServices or by an Apple event, and the clipboard.
+(deny file-ioctl (ioctl-command #x80017472))
+(deny lsopen)
+(deny appleevent-send)
+(deny mach-lookup (global-name "com.apple.pasteboard.1"))
+(deny signal)
+(allow signal (target same-sandbox))

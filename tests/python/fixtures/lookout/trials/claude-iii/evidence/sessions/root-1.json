@@ -1,0 +1,64 @@
+{
+  "messages": [
+    {
+      "entry_id": "e1",
+      "message": {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Build it."
+          }
+        ]
+      }
+    },
+    {
+      "entry_id": "e2",
+      "message": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "function_call",
+            "id": "c1",
+            "function_id": "agent_call",
+            "arguments": {
+              "function": "harness::spawn",
+              "payload": {
+                "task": "Build a part."
+              }
+            }
+          }
+        ],
+        "stop_reason": "end",
+        "model": "claude-sample-9",
+        "provider": "claude-code"
+      }
+    },
+    {
+      "entry_id": "e3",
+      "message": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "function_call",
+            "id": "c1",
+            "function_id": "agent_call",
+            "arguments": {
+              "function": "shell::exec",
+              "payload": {
+                "command": "curl",
+                "args": [
+                  "-s",
+                  "https://docs.example.org/a"
+                ]
+              }
+            }
+          }
+        ],
+        "stop_reason": "end",
+        "model": "claude-sample-9",
+        "provider": "claude-code"
+      }
+    }
+  ]
+}

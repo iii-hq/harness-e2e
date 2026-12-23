@@ -1,0 +1,17 @@
+[
+  {
+    "payload": {
+      "space": "ex",
+      "label": "code"
+    }
+  },
+  {
+    "payload": {
+      "space": "ex",
+      "label": "__name__",
+      "match": [
+        "{job=\"web\"}"
+      ]
+    }
+  }
+]
