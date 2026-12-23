@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 
 use super::{ask, customs, denied, invoke_as, messages, text, Attempt, Broken, Run};
 use crate::context::E2eContext;
-use crate::scenarios::common::{function_outcomes, state_value};
+use crate::scenarios::common::{function_invocations, function_outcomes, state_value};
 use crate::wire::E2E_SESSION_KIND;
 
 pub const ID: &str = crate::scenarios::contention_ledger::ID;
@@ -31,29 +31,18 @@ const PROBE_WAKE_MS: u64 = 2 * 60 * 60 * 1_000;
 
 /// The successful `harness::spawn` calls: `(turn_id, call_id, details)`.
 fn spawns(transcript: &Value) -> Vec<(String, String, Value)> {
-    let turn_of = |call_id: &str| {
-        messages(transcript)
-            .iter()
-            .find(|entry| {
-                entry
-                    .pointer("/message/content")
-                    .and_then(Value::as_array)
-                    .is_some_and(|blocks| blocks.iter().any(|block| block["id"] == call_id))
-            })
-            .and_then(|entry| text(entry, "/origin/turn_id"))
-            .unwrap_or_default()
-            .to_string()
-    };
+    // An outcome's ordinal is its call's place among the invocations.
+    let invocations = function_invocations(transcript);
     function_outcomes(transcript)
         .into_iter()
         .filter(|outcome| {
             outcome.function_id == "harness::spawn" && outcome.is_error == Some(false)
         })
         .map(|outcome| {
-            let call_id = outcome.call_id.unwrap_or_default();
+            let turn = invocations[outcome.ordinal].turn.clone();
             (
-                turn_of(&call_id),
-                call_id,
+                turn.unwrap_or_default(),
+                outcome.call_id.unwrap_or_default(),
                 outcome.details.unwrap_or_default(),
             )
         })
@@ -534,6 +523,28 @@ mod tests {
             gates_of(&transcript(), &probes(child()), 2),
             Vec::<String>::new()
         );
+    }
+
+    /// A call id repeats from turn to turn: each child is linked to the turn
+    /// of its own spawn.
+    #[test]
+    fn a_child_is_linked_to_the_turn_of_its_own_spawn() {
+        let mut transcript = transcript();
+        let entries = transcript["messages"].as_array_mut().unwrap();
+        entries[1]["origin"] = json!({"turn_id": "t1"});
+        let mut again = [entries[0].clone(), entries[1].clone()];
+        for entry in &mut again {
+            entry["origin"] = json!({"turn_id": "t2"});
+        }
+        again[1]["message"]["details"]["child_session_id"] = json!("w1");
+        entries.splice(2..2, again);
+        let mut second = child();
+        second["session_id"] = json!("w1");
+        second["meta"]["metadata"]["parent_turn_id"] = json!("t2");
+        let mut probes = probes(child());
+        probes.insert("children".into(), json!([child(), second]));
+
+        assert_eq!(gates_of(&transcript, &probes, 3), Vec::<String>::new());
     }
 
     #[test]
