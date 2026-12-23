@@ -8,6 +8,7 @@ import argparse
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 import time
@@ -103,7 +104,11 @@ def give_back(trial):
         raise RuntimeError(f"{home}/auth.json exists: not replaced")
     if (home / "moved-to").read_text().strip() != trial:
         raise RuntimeError(f"the Codex login was not moved to {trial}")
-    os.rename(f"{trial}/cred/openai-codex/auth.json", home / "auth.json")
+    login = f"{trial}/cred/openai-codex/auth.json"
+    # The agent could write there: a link in the store would lead the next sign-in to another login.
+    if not stat.S_ISREG(os.lstat(login).st_mode):
+        raise RuntimeError(f"{login} is not a regular file: not given back")
+    os.rename(login, home / "auth.json")
 
 
 def checked(trial, check):

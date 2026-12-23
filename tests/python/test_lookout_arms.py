@@ -183,6 +183,10 @@ class LookoutArms(unittest.TestCase):
         self.assertEqual(set(by_arm["claude-cli"]), set(by_arm["claude-iii"]))
         cli, iii = (self.stack(arm) for arm in ("claude-cli", "claude-iii"))
         self.assertEqual(set(cli[1][provider]), {"harness"})
+        # Claude Code's daemon keeps its sockets there, and in the shared /tmp without it.
+        self.assertEqual(cli[0][provider]["environment"].pop("XDG_RUNTIME_DIR"), f"{self.trial('claude-cli')}/tmp")
+        self.assertNotIn("XDG_RUNTIME_DIR", "".join(v for arm in FOUR for k, v in by_arm[arm].items()
+                                                    if (arm, k) != ("claude-cli", provider)))
         self.assertEqual(json.dumps(cli[0][provider]).replace("claude-cli", "claude-iii"), json.dumps(iii[0][provider]))
         differ = dict(set(by_arm["claude-iii"].items()) ^ set(by_arm["codex-iii"].items()))
         self.assertEqual(set(differ), {provider, "provider-openai-codex"})

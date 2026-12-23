@@ -40,6 +40,8 @@ def stack(arm, port, trial):
                                      state_dir=f"{folder}/claude-code-state",
                                      proxy_port=lk_stack.free_port(exclude=[port]),
                                      claude_args=["--append-system-prompt", NOTE.read_bytes().decode()])
+            # Claude Code's daemon keeps its sockets in the shared /tmp otherwise, which the wall refuses.
+            worker["environment"]["XDG_RUNTIME_DIR"] = f"{trial}/tmp"
         # Its own folder: in the stack's, where it would run, `ide` takes a config.yaml for its own.
         worker["working_dir"] = f"{folder}/provider-claude-code"
         os.makedirs(worker["working_dir"], exist_ok=True)

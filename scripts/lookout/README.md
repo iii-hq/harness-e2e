@@ -348,8 +348,9 @@ vendor's own harness (`-cli`, the vendor arm) or with iii's own harness and the 
 
 `<M>` is a key of `models.json`. `lk_run.py` runs one trial of one arm. It refuses to send unless all of this holds:
 
-- a `claude-cli` trial has a passed sign-in turn in its execution, whose name is short enough for the path of a
-  Unix socket in the trial;
+- a `claude-cli` trial has a passed sign-in turn in its execution, whose name is short enough for the paths of
+  the Unix sockets in the trial (for those of Claude Code's own daemon by a bound, `DAEMON_SOCKET`, that no live
+  daemon has confirmed);
 - the credential outlives the limit by 30 minutes, and the wall probe prints `WALL OK`;
 - the arm's harness is ready and offers the model and the effort;
 - `iii-directory` installed the base kit whose version and digests `<id>/base-kit.json` holds (the
@@ -360,7 +361,9 @@ vendor's own harness (`-cli`, the vendor arm) or with iii's own harness and the 
 It then sends one message, polls once a minute, and ends at the limit, after five quiet minutes, or on what
 `end` and `void` in `trial.json` name. A send without an accepted answer may still have started the turn: that
 trial is void (`send`) and gets the whole cut. At the cut the runner takes the snapshot, stops the turn,
-collects the evidence, stops the stack by its port and the leftovers by PID. Every file it writes about the
+collects the evidence, stops the stack by its port and the leftovers by PID. It reads a vendor's own session
+files behind the wall, at each poll and at the cut, and at most the last 128 MiB of each: a file that cannot be
+read counts as none, and one that is left out or cut short at the cut is in `errors`. Every file it writes about the
 trial has the credential replaced by `<redacted>`; `evidence/credential.json` lists where it was seen. The
 snapshot's `work.tar` and `refs.bundle` are not changed, so a token an agent saved is still in them.
 
@@ -470,7 +473,8 @@ $PY -I scripts/lookout/lk_block.py --execution pilot-1 --level L4 --block 1 --or
   --max-trials 4 --max-trial-hours 16 <models>
 ```
 
-For one family, name the execution `<id>-<family>`, add `--family <family>` and halve both caps. Grading comes
+For one family, give the execution a short name of its own (`pilot-1c`: the runner refuses a name too long
+for the socket paths of a `claude-cli` trial), add `--family <family>` and halve both caps. Grading comes
 on top of the trial-hours: up to 45 minutes of waiting for each of a trial's two refs. A void trial is not run
 again inside the same caps. The sizes of ladder-1 and the pilot are stated again from what the smoke draws.
 

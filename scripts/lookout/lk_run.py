@@ -33,6 +33,9 @@ import lk_stack  # noqa: E402
 POLL_S, IDLE_S, SIGNIN_S = 60, 3600, 300
 DEAD_POLLS = 5  # polls in a row without an answer: the harness is gone, not slow
 SOCKET_BYTES = 103  # the longest path macOS gives a Unix socket
+# A bound for the name of a socket of Claude Code's daemon, not confirmed live: `<8 characters>.claim.sock` fits.
+DAEMON_SOCKET = 20
+READ_MIB = 128  # of one of the vendor's files; a longer one is read from its end
 SIGNIN_MESSAGE = "Reply with the word OK."
 DONE = ("completed", "failed", "cancelled")  # of a turn
 LEFT_OUT = ("target", "node_modules", ".venv", "venv", "__pycache__", ".iii", ".worktrees")  # as PRODUCT.md says
@@ -99,7 +102,10 @@ class Trial:
 
     def files(self, folder, pattern="*"):
         """The regular files under a folder of the trial. The agent may have linked one out of it."""
-        return [path for path in sorted(Path(self.dir, folder).rglob(pattern))
+        base = Path(self.dir, folder)
+        if not os.path.realpath(base).startswith(f"{self.dir}/"):  # rglob would walk what it leads to
+            return []
+        return [path for path in sorted(base.rglob(pattern))
                 if path.is_file() and os.path.realpath(path).startswith(f"{self.dir}/")]
 
 
@@ -108,7 +114,9 @@ class Trial:
 def refuse(t):
     """What refuses a trial before it has a folder."""
     lk_stack.first_port()
-    sock = f"{t.dir}/stack/claude-code-state/hook.sock"  # provider-claude-code binds it
+    # provider-claude-code binds the first, and Claude Code's daemon the second, in a folder named by a hash.
+    sock = max(f"{t.dir}/stack/claude-code-state/hook.sock",
+               f"{t.dir}/tmp/cc-daemon-{os.getuid()}/{'?' * 8}/{'?' * DAEMON_SOCKET}", key=len)
     if t.arm == "claude-cli" and len(sock.encode()) > SOCKET_BYTES:
         raise RuntimeError(f"the execution's name is {len(sock.encode()) - SOCKET_BYTES} bytes too long for {sock}")
     if t.arm == "claude-cli" and not (t.args.signin or t.args.no_send):
@@ -154,7 +162,7 @@ def sign_in(t):
 def read_tokens(t):
     path, block = {"claude": ("claude-code/.credentials.json", "claudeAiOauth"),
                    "codex": ("openai-codex/auth.json", "tokens")}[t.family]
-    login = json.loads(Path(t.dir, "cred", path).read_text())[block]
+    login = json.loads(read(t, Path(t.dir, "cred", path)))[block]
     t.secrets += [value for key, value in login.items() if "token" in key.lower() and value
                   and isinstance(value, str) and value not in t.secrets]
 
@@ -341,16 +349,42 @@ def part(row, *keys):
     return row
 
 
+def read(t, path):
+    """The text of a file the agent can make a link at any time, by a program behind the wall.
+
+    One over the bound starts at a whole line: half a token would not be found and redacted.
+    """
+    skip = max(0, -(-path.stat().st_size // 2 ** 20) - READ_MIB)
+    text = walled(t, "/bin/dd", f"if={path}", "bs=1048576", f"skip={skip}", f"count={READ_MIB}",
+                  timeout=60).decode(errors="replace")
+    return text.partition("\n")[2] if skip else text
+
+
+def rows_of(t, path):
+    """The rows of a vendor's file, none when it cannot be read. An unfinished line is no row."""
+    try:
+        text = read(t, path)
+    except ERRORS:
+        return []
+    return [row for row in map(lk_break._parsed, text.split("\n")) if isinstance(row, dict)]
+
+
 def vendor_files(t):
     """What the vendor's own files say so far, never compared with an iii arm's tokens."""
     if t.arm == "claude-cli":
-        rows = [row for path in t.files(TRANSCRIPTS[t.arm][0], "*.jsonl") for row in lk_break.Trial.lines(path)]
-        # Each block of a message is a line of its own, with the usage of the whole message.
-        usage = {part(row, "message", "id"): part(row, "message", "usage", "output_tokens") or 0 for row in rows
-                 if row.get("type") == "assistant"}
-        return {"lines": len(rows), "output_tokens": sum(usage.values())}
+        lines, usage = 0, {}
+        for path in t.files(TRANSCRIPTS[t.arm][0], "*.jsonl"):
+            rows = rows_of(t, path)
+            lines += len(rows)
+            for row in rows:
+                # Each block of a message is a line of its own, with the usage of the whole message.
+                key, count = part(row, "message", "id"), part(row, "message", "usage", "output_tokens")
+                # The agent can write these rows: a key or a count of another type would end the poll.
+                if row.get("type") == "assistant" and isinstance(key, str) and isinstance(count, int):
+                    usage[key] = count
+        return {"lines": lines, "output_tokens": sum(usage.values())}
     rollouts = t.files(TRANSCRIPTS[t.arm][0], "rollout-*.jsonl")
-    newest = lk_break.Trial.lines(max(rollouts, key=lambda path: path.name)) if rollouts else []
+    newest = rows_of(t, max(rollouts, key=lambda path: path.name)) if rollouts else []
     counts = [row["payload"] for row in newest if part(row, "payload", "type") == "token_count"]
     last = counts[-1] if counts else {}
     return {"output_tokens": part(last, "info", "total_token_usage", "output_tokens"),
@@ -436,14 +470,14 @@ def give_back(t):
         lk_signin.give_back(t.dir)
 
 
-def walled(t, *argv, into=None, **env):
+def walled(t, *argv, into=None, timeout=600, **env):
     """A program over the agent's own files, which can hold a link or a git setting that leads out of the trial.
 
     The runner opens the file it fills (`into`), since the wall denies the program the runner's folders.
     """
     with open(t.own(into), "xb") if into else contextlib.nullcontext(subprocess.PIPE) as out:
         p = subprocess.run([*lk_stack.wall(t.dir), *argv], stdin=subprocess.DEVNULL, stdout=out,
-                           stderr=subprocess.PIPE, env={**lk_stack.env_map(t.dir), **env}, cwd=t.dir, timeout=600)
+                           stderr=subprocess.PIPE, env={**lk_stack.env_map(t.dir), **env}, cwd=t.dir, timeout=timeout)
     if p.returncode:
         raise RuntimeError(f"{' '.join(argv[:4])} failed: {p.stderr.decode(errors='replace').strip()[-500:]}")
     return p.stdout
@@ -480,8 +514,14 @@ def evidence(t):
     write_polls(t)
     if t.vendor:
         source, target = TRANSCRIPTS[t.arm]
+        with t.noting("evidence"):
+            t.own(source)
         for path in t.files(source):
-            t.write(f"evidence/{target}/{path.relative_to(Path(t.dir, source))}", path.read_text(errors="replace"))
+            name = f"evidence/{target}/{path.relative_to(Path(t.dir, source))}"
+            with t.noting(name):
+                t.write(name, read(t, path))
+                if path.stat().st_size > READ_MIB * 2 ** 20:
+                    raise RuntimeError(f"only its end is kept, {READ_MIB} MiB")
         t.record["vendor_files"] = vendor_files(t)
     else:
         t.usage.clear()

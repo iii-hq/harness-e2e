@@ -127,6 +127,15 @@ class LookoutSignin(unittest.TestCase):
             SIGNIN.give_back(str(self.trial))
         self.assertEqual((self.cred / "codex-home/auth.json").read_text(), "signed in again")
 
+    def test_a_login_the_agent_made_a_link_is_not_given_back(self):
+        SIGNIN.credential("codex", str(self.trial), move_codex_login=True)
+        login = self.trial / "cred/openai-codex/auth.json"
+        login.unlink()
+        login.symlink_to(Path(self.tmp, "elsewhere"))
+        with self.assertRaisesRegex(RuntimeError, "not a regular file"):
+            SIGNIN.give_back(str(self.trial))
+        self.assertFalse(os.path.lexists(self.cred / "codex-home/auth.json"))
+
     def test_a_token_that_ends_before_the_limit_plus_30_minutes_is_refused(self):
         now = time.time()
         for claims in ({"exp": now - 1}, {"exp": now + 269 * 60}, {}):
