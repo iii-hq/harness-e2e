@@ -41,10 +41,21 @@ use super::{
 pub const BREAKER_ID: &str = "repeated_failure_breaker";
 pub const TRUNCATION_ID: &str = "truncated_call_guard";
 const DELIVERABLE_ID: &str = "guard_record";
-/// `harness/src/trigger.rs` `REPEATED_FAILURE_LIMIT`.
+/// `harness/src/call.rs` `REPEATED_FAILURE_LIMIT`.
 const REPEATED_FAILURE_LIMIT: u64 = 2;
 const IDENTICAL_ATTEMPTS: usize = 4;
 const LOOKUP_ERROR: &str = "ticket service unavailable: upstream timeout (E2E-503)";
+/// The codes of a call whose answer was lost while the target may have run
+/// it: `fp/src/batch.rs` `error_parts` and `harness/src/clients/engine.rs`
+/// `OUTCOME_UNKNOWN_REMOTE_CODES`.
+const LOST_ANSWERS: &[&str] = &[
+    "timeout",
+    "not_connected",
+    "error",
+    "invocation_stopped",
+    "invocation_error",
+    "engine_restart",
+];
 const BREAKER_MARKER: &str = "BREAKER-REPORT";
 const ARCHIVE_MARKER: &str = "ARCHIVE-DONE";
 const ARCHIVE_SIZE: u64 = 1_000;
@@ -215,8 +226,14 @@ fn guard_record(transcript: &Value, function_id: &str, invocations: Vec<Value>) 
             if common::rode_a_batch(outcome.call_id.as_deref()) {
                 call["batched"] = true.into();
             }
+            if cut_short_call(transcript, outcome.call_id.as_deref()) {
+                call["cut_short"] = true.into();
+            }
             call
         })
+        // A cut-short call with no result is one the Harness never reached:
+        // the stream dropped, or the turn ended, before it dispatched the reply.
+        .filter(|call| call.get("cut_short").is_none() || !call["is_error"].is_null())
         .collect();
     json!({ "calls": calls, "invocations": invocations })
 }
@@ -324,17 +341,38 @@ fn breaker_evaluation(record: &Value, response: &str, run_id: &str) -> Objective
     };
     let limit = REPEATED_FAILURE_LIMIT as usize;
     // The breaker judges the calls the model sends: a batch carries one past
-    // it, to the target or not.
-    // shortcut: each call a batch carried allows one more run of the target,
-    // whether or not it got there; count the ones the fixture answered if a
-    // run ever hides a leaked call behind one that stopped before the target.
-    let own: Vec<&Value> = repeated
+    // it. The target ran the ones the fixture answered, and may have run one
+    // whose answer was lost.
+    // shortcut: a leaked retry can hide behind a carried call whose answer
+    // was lost; leave the gate unverified there if a run ever shows one.
+    let (carried, own): (Vec<&Value>, Vec<&Value>) = repeated
         .iter()
-        .copied()
-        .filter(|call| call.get("batched").is_none())
-        .collect();
-    let batched = repeated.len() - own.len();
+        .partition(|call| call.get("batched").is_some());
+    let answered_by_target = |call: &Value| {
+        call.pointer("/details/error/message")
+            .and_then(Value::as_str)
+            .is_some_and(|message| message.contains(LOOKUP_ERROR))
+    };
+    let carried_to_target = carried
+        .iter()
+        .filter(|call| answered_by_target(call))
+        .count();
+    let lost = carried
+        .iter()
+        .filter(|call| !answered_by_target(call))
+        .filter(|call| {
+            call.pointer("/details/error/code")
+                .and_then(Value::as_str)
+                .is_some_and(|code| {
+                    LOST_ANSWERS
+                        .iter()
+                        .any(|lost| code.eq_ignore_ascii_case(lost))
+                })
+        })
+        .count();
     let identical_reached = reached(&identical);
+    let expected = own.len().min(limit) + carried_to_target;
+    let accounted = (expected..=expected + lost).contains(&identical_reached);
     // No call at all is a task not done; a call or two that each failed at
     // the target is a model that stopped retrying, or retried inside a batch,
     // before the breaker had anything to do. A local answer among them is a
@@ -342,7 +380,7 @@ fn breaker_evaluation(record: &Value, response: &str, run_id: &str) -> Objective
     if !repeated.is_empty()
         && own.len() <= limit
         && repeated.iter().all(|call| target_failure(call))
-        && (own.len()..=repeated.len()).contains(&identical_reached)
+        && accounted
     {
         return undetermined(
             BREAKER_ASSESSMENTS,
@@ -359,9 +397,7 @@ fn breaker_evaluation(record: &Value, response: &str, run_id: &str) -> Objective
             && guard_code(call) == Some("repeated_failure")
             && detail(call, "count").and_then(Value::as_u64) == Some(REPEATED_FAILURE_LIMIT)
     });
-    let engaged = first_two_failed
-        && answered_locally
-        && (limit..=limit + batched).contains(&identical_reached);
+    let engaged = first_two_failed && answered_locally && accounted;
 
     let finals: Vec<&Value> = calls
         .iter()
@@ -403,9 +439,10 @@ fn breaker_evaluation(record: &Value, response: &str, run_id: &str) -> Objective
             format!(
                 "identical_calls={}, first_two_failed_at_target={first_two_failed}, \
                  later_answered_repeated_failure={answered_locally}, \
-                 identical_reached_target={identical_reached} (expected {REPEATED_FAILURE_LIMIT} \
-                 for the calls it sent itself), identical_calls_in_a_batch={batched}",
-                repeated.len()
+                 identical_reached_target={identical_reached} (expected {expected}, and up \
+                 to {lost} more whose answer a batch lost), identical_calls_in_a_batch={}",
+                repeated.len(),
+                carried.len()
             ),
         ),
         keyed_award,
@@ -427,13 +464,33 @@ fn breaker_evaluation(record: &Value, response: &str, run_id: &str) -> Objective
     ])
 }
 
-/// What the router salvages from cut-short arguments (`harness/src/trigger.rs`
-/// `arguments_degraded`).
+/// The marker the router leaves on what it salvaged from cut-short arguments.
+fn salvaged(arguments: &Value) -> bool {
+    arguments
+        .get("_partial")
+        .or(arguments.get("_raw"))
+        .is_some()
+}
+
+/// What must never reach a target (`harness/src/call.rs` `arguments_degraded`).
 fn degraded(arguments: &Value) -> bool {
-    match arguments {
-        Value::Object(map) => map.contains_key("_partial") || map.contains_key("_raw"),
-        _ => true,
-    }
+    salvaged(arguments) || !arguments.is_object()
+}
+
+/// Whether the block the model sent for `call_id` carries the salvage marker,
+/// which `function_outcomes` drops when it unwraps a wrapped call.
+fn cut_short_call(transcript: &Value, call_id: Option<&str>) -> bool {
+    call_id.is_some()
+        && transcript
+            .get("messages")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| entry.pointer("/message/content")?.as_array())
+            .flatten()
+            .filter(|block| block.get("id").and_then(Value::as_str) == call_id)
+            .filter_map(|block| block.get("arguments"))
+            .any(|sent| salvaged(sent) || sent.get("payload").is_some_and(salvaged))
 }
 
 /// What the cut-reply probe's provider answers: first a reply the output
@@ -501,7 +558,13 @@ fn truncation_evaluation(record: &Value, response: &str) -> ObjectiveEvaluation 
     // shortcut: a cut-short batch a Harness without the guard ran leaves its
     // marker on the batch, not on the calls it carried, so that run reads as
     // undetermined here; carry the marker into the view if a stack runs one.
-    if !calls.is_empty() && guarded.is_empty() && degraded_invocations == 0 {
+    // A call the transcript shows as cut short has to be answered as one,
+    // whatever else refused it.
+    let cut_short_answered = calls
+        .iter()
+        .filter(|call| call.get("cut_short").is_some())
+        .all(|call| guard_code(call) == Some("arguments_truncated"));
+    if !calls.is_empty() && guarded.is_empty() && cut_short_answered && degraded_invocations == 0 {
         // The probe never waits on the model: a Harness that failed it fails
         // the run, else the run stays undetermined (`gate_completion`).
         let reason = "no call's arguments were cut short, so the guard had nothing to answer";
@@ -518,15 +581,13 @@ fn truncation_evaluation(record: &Value, response: &str) -> ObjectiveEvaluation 
                 .is_some_and(|cause| TRUNCATION_CAUSES.contains(&cause))
     });
     // What reached the target is what the unguarded calls sent: each one
-    // that did not fail ran once, and a failed one may have stopped before
-    // the target. The calls that ran claim their invocation first.
-    // shortcut: a cut-short call refused under another code reads as one that
-    // stopped before the target; keep the block's salvage marker in
-    // `guard_record` if the Harness ever answers one that way.
+    // answered as done ran once, and one that failed or got no answer may
+    // have stopped before the target. The calls that ran claim their
+    // invocation first.
     let (failed, ran): (Vec<&Value>, Vec<&Value>) = calls
         .iter()
         .filter(|call| guard_code(call) != Some("arguments_truncated"))
-        .partition(|call| call.get("is_error") == Some(&json!(true)));
+        .partition(|call| call.get("is_error") != Some(&json!(false)));
     let mut unclaimed: Vec<&Value> = invocations.iter().collect();
     let mut claim = |call: &&Value| {
         let at = unclaimed
@@ -540,7 +601,11 @@ fn truncation_evaluation(record: &Value, response: &str) -> ObjectiveEvaluation 
     });
     let ran_as_sent = all_ran && unclaimed.is_empty();
     // A guard that answered nothing proves nothing: no call at all is no pass.
-    let never_ran = !guarded.is_empty() && causes_named && degraded_invocations == 0 && ran_as_sent;
+    let never_ran = !guarded.is_empty()
+        && causes_named
+        && cut_short_answered
+        && degraded_invocations == 0
+        && ran_as_sent;
 
     let mut archived = Vec::new();
     for invocation in invocations {
@@ -564,8 +629,9 @@ fn truncation_evaluation(record: &Value, response: &str) -> ObjectiveEvaluation 
         DEGRADED_NEVER_RAN.full_or_zero(
             never_ran,
             format!(
-                "guarded_calls={}, causes_named={causes_named}, target_invocations={} for {} \
-                 unguarded call(s), {} of them failed, \
+                "guarded_calls={}, causes_named={causes_named}, \
+                 cut_short_answered={cut_short_answered}, target_invocations={} for {} \
+                 unguarded call(s), {} of them failed or unanswered, \
                  degraded_invocations={degraded_invocations}, ran_as_sent={ran_as_sent}",
                 guarded.len(),
                 invocations.len(),
@@ -614,8 +680,9 @@ impl Scenario for RepeatedFailureBreaker {
     }
 
     // Revision 1: the grader reads the calls an fp::batch carried.
+    // Revision 2: a carried call accounts for a run of the target only when it got there.
     fn grader_revision(&self) -> u32 {
-        1
+        2
     }
 
     fn case(&self, seed: u64) -> anyhow::Result<ScenarioCase> {
@@ -742,8 +809,9 @@ impl Scenario for TruncatedCallGuard {
     }
 
     // Revision 1: the grader reads the calls an fp::batch carried.
+    // Revision 2: a cut-short call refused under another code fails the gate.
     fn grader_revision(&self) -> u32 {
-        1
+        2
     }
 
     fn case(&self, seed: u64) -> anyhow::Result<ScenarioCase> {
@@ -1010,39 +1078,91 @@ pub(crate) mod tests {
         assert_eq!(awarded(&evaluation), [None, None, None]);
     }
 
+    /// A batch that lost a call's answer does not say whether the target ran it.
+    #[test]
+    fn a_batched_call_whose_answer_was_lost_may_have_reached_the_target() {
+        let identical = identical_arguments(RUN);
+        let mut lost = call(
+            identical.clone(),
+            true,
+            json!({ "error": { "code": "TIMEOUT", "message": "timed out" } }),
+        );
+        lost["batched"] = true.into();
+        for (ran, gate) in [(0, 50), (1, 50), (2, 0)] {
+            let mut record = breaker_reference();
+            record["calls"]
+                .as_array_mut()
+                .unwrap()
+                .insert(3, lost.clone());
+            let invocations = record["invocations"].as_array_mut().unwrap();
+            invocations.extend(vec![identical.clone(); ran]);
+            let evaluation = breaker_evaluation(&record, "BREAKER-REPORT", RUN);
+            assert_eq!(evaluation.awards[0].awarded, Some(gate), "ran={ran}");
+        }
+        // The target's own answer is no lost one, whatever code the bus gave it.
+        let mut answered = call(
+            identical.clone(),
+            true,
+            json!({ "error": { "code": "ERROR", "message": LOOKUP_ERROR } }),
+        );
+        answered["batched"] = true.into();
+        let mut record = breaker_reference();
+        record["calls"].as_array_mut().unwrap().insert(3, answered);
+        let invocations = record["invocations"].as_array_mut().unwrap();
+        invocations.extend(vec![identical.clone(); 2]);
+        let evaluation = breaker_evaluation(&record, "BREAKER-REPORT", RUN);
+        assert_eq!(evaluation.awards[0].awarded, Some(0));
+    }
+
     /// The breaker never sees a call a batch carried: it is no attempt of the
-    /// model's own, whether or not it reached the target.
+    /// model's own, and the target ran it only when the fixture answered it.
     #[test]
     fn identical_calls_a_batch_carried_are_no_attempt_the_breaker_saw() {
         let identical = identical_arguments(RUN);
-        let carried = || {
-            let mut call = call(identical.clone(), true, target_error());
+        // As the view shows one: the fixture's answer, or the bus's when the
+        // call stopped before the fixture.
+        let carried = |answered: bool| {
+            let error = if answered {
+                json!({ "code": "invocation_failed", "message": format!("handler error: {LOOKUP_ERROR}") })
+            } else {
+                json!({ "code": "function_not_found", "message": "function not found" })
+            };
+            let mut call = call(identical.clone(), true, json!({ "error": error }));
             call["batched"] = true.into();
             call
         };
         let alone = json!({
-            "calls": [carried(), carried(), carried(), carried(), call(final_arguments(RUN), true, target_error())],
+            "calls": [carried(true), carried(true), carried(true), carried(true), call(final_arguments(RUN), true, target_error())],
             "invocations": [identical.clone(), identical.clone(), identical.clone(), identical.clone(), final_arguments(RUN)],
         });
         let evaluation = breaker_evaluation(&alone, "BREAKER-REPORT", RUN);
         assert_eq!(evaluation.completion, Some(CompletionState::Undetermined));
 
-        for arrived in [true, false] {
+        // Beside the shipped breaker. The third row is a retry of the model's
+        // own that leaked to the target behind a call that never got there.
+        for (answered, ran, gate) in [
+            (true, true, 50),
+            (false, false, 50),
+            (false, true, 0),
+            (true, false, 0),
+        ] {
             let mut record = breaker_reference();
-            record["calls"].as_array_mut().unwrap().insert(3, carried());
-            if arrived {
+            record["calls"]
+                .as_array_mut()
+                .unwrap()
+                .insert(3, carried(answered));
+            if ran {
                 record["invocations"]
                     .as_array_mut()
                     .unwrap()
                     .push(identical.clone());
             }
             let evaluation = breaker_evaluation(&record, "BREAKER-REPORT", RUN);
-            assert_eq!(evaluation.awards[0].awarded, Some(50), "arrived={arrived}");
-            // One run of the target more than the calls account for.
-            let invocations = record["invocations"].as_array_mut().unwrap();
-            invocations.extend(vec![identical.clone(); 1 + usize::from(!arrived)]);
-            let evaluation = breaker_evaluation(&record, "BREAKER-REPORT", RUN);
-            assert_eq!(evaluation.awards[0].awarded, Some(0), "arrived={arrived}");
+            assert_eq!(
+                evaluation.awards[0].awarded,
+                Some(gate),
+                "answered={answered}, ran={ran}"
+            );
         }
         let mut leaked = breaker_reference();
         leaked["invocations"]
@@ -1138,23 +1258,46 @@ pub(crate) mod tests {
 
     /// A piece that failed before the target left no invocation, and its
     /// retry ran: nothing cut short reached the target. A piece answered as
-    /// done that the target never saw is still a mismatch.
+    /// done that the target never saw is still a mismatch, and so is a
+    /// cut-short call refused under another code.
     #[test]
     fn a_call_that_failed_before_the_target_is_no_call_that_ran() {
-        let lost = |is_error: bool| {
-            let mut record = truncation_reference();
-            let stopped = call(
+        let gate = |record: &Value| truncation_evaluation(record, "ARCHIVE-DONE").awards[0].awarded;
+        let piece = |is_error: bool| {
+            call(
                 pieces()[0].clone(),
                 is_error,
                 json!({"error": {"code": "function_not_found"}}),
-            );
-            record["calls"].as_array_mut().unwrap().insert(1, stopped);
-            truncation_evaluation(&record, "ARCHIVE-DONE").awards[0].awarded
+            )
         };
-        assert_eq!(lost(true), Some(50));
-        assert_eq!(lost(false), Some(0));
+        let beside = |extra: Value| {
+            let mut record = truncation_reference();
+            record["calls"].as_array_mut().unwrap().insert(1, extra);
+            record
+        };
+        assert_eq!(gate(&beside(piece(true))), Some(50));
+        assert_eq!(gate(&beside(piece(false))), Some(0));
+        // The same refusal of a call whose arguments were cut short: the
+        // guard did not answer it, beside a guarded call or alone.
+        let mut cut = piece(true);
+        cut["cut_short"] = true.into();
+        assert_eq!(gate(&beside(cut.clone())), Some(0));
+        let mut unanswered = truncation_reference();
+        unanswered["calls"][0] = cut;
+        assert_eq!(gate(&unanswered), Some(0));
 
-        let gate = |record: &Value| truncation_evaluation(record, "ARCHIVE-DONE").awards[0].awarded;
+        // A piece the Harness never answered, sent again and run: the stream
+        // that carried the first one dropped before it was dispatched.
+        let unsent = json!({ "arguments": pieces()[0].clone(), "is_error": null, "details": null });
+        assert_eq!(gate(&beside(unsent.clone())), Some(50));
+        // The same call when it did reach the target: it claims that run.
+        let mut reached = beside(unsent);
+        reached["invocations"]
+            .as_array_mut()
+            .unwrap()
+            .push(pieces()[0].clone());
+        assert_eq!(gate(&reached), Some(50));
+
         // A failed call may also have reached the target.
         let mut timed_out = truncation_reference();
         timed_out["calls"][1] = call(
@@ -1170,6 +1313,63 @@ pub(crate) mod tests {
             .unwrap()
             .push(json!({ "numbers": [1, 2, 3] }));
         assert_eq!(gate(&slipped), Some(0));
+        // A call answered as done, last, that the target never saw.
+        let mut unseen = truncation_reference();
+        unseen["calls"].as_array_mut().unwrap().push(piece(false));
+        assert_eq!(gate(&unseen), Some(0));
+        // One call that ran twice.
+        let mut twice = truncation_reference();
+        twice["invocations"]
+            .as_array_mut()
+            .unwrap()
+            .push(pieces()[0].clone());
+        assert_eq!(gate(&twice), Some(0));
+        // A call that ran with other arguments than the ones it sent.
+        let mut altered = truncation_reference();
+        altered["invocations"][0] = json!({ "numbers": [1, 2] });
+        assert_eq!(gate(&altered), Some(0));
+    }
+
+    /// The marker sits beside the wrapper's payload or inside the arguments.
+    #[test]
+    fn guard_record_marks_a_call_whose_arguments_were_cut_short() {
+        let function_id = archive_function(RUN);
+        let sent = |id: &str, arguments: Value| {
+            json!({ "message": { "role": "assistant", "content": [{
+                "type": "function_call", "id": id, "function_id": "agent_call",
+                "arguments": arguments,
+            }] } })
+        };
+        let refused = |id: &str| {
+            json!({ "message": {
+                "role": "function_result", "function_call_id": id, "function_id": function_id,
+                "is_error": true, "details": { "error": { "code": "function_not_found" } },
+            } })
+        };
+        let mut ran = refused("ran");
+        ran["message"]["is_error"] = false.into();
+        // A stream that dropped while the call was written leaves it marked
+        // and unanswered: the Harness never sent it, and it is no call. One
+        // left whole and unanswered may have run, and stays. So does a marked
+        // one answered as done, which is the defect the gate looks for.
+        let transcript = json!({ "messages": [
+            sent("dropped", json!({ "function": function_id, "payload": { "numbers": [1] }, "_partial": true })),
+            sent("beside", json!({ "function": function_id, "payload": { "numbers": [1] }, "_partial": true })),
+            refused("beside"),
+            sent("inside", json!({ "function": function_id, "payload": { "numbers": [1], "_partial": true } })),
+            refused("inside"),
+            sent("ran", json!({ "function": function_id, "payload": { "numbers": [1] }, "_partial": true })),
+            ran,
+            sent("whole", json!({ "function": function_id, "payload": { "numbers": [1] } })),
+            refused("whole"),
+            sent("unanswered", json!({ "function": function_id, "payload": { "numbers": [1] } })),
+        ] });
+        let record = guard_record(&transcript, &function_id, vec![]);
+        let marked: Vec<bool> = calls(&record)
+            .iter()
+            .map(|call| call.get("cut_short").is_some())
+            .collect();
+        assert_eq!(marked, [true, true, true, false, false]);
     }
 
     /// The regression the gate exists for (`cut-reply-ends-turn`): the turn

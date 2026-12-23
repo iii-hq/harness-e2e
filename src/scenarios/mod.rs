@@ -1641,10 +1641,20 @@ terminal_client_review sha256:45bc424a3499502cc36835f42ef3e2a7de299bd6d706ef4967
             (ScenarioId::RegistryImplementation, 1),
             (ScenarioId::ShellCoderSandbox, 1),
             (ScenarioId::TrendingTopicsBuild, 1),
+            (ScenarioId::RepeatedFailureBreaker, 2),
+            (ScenarioId::TruncatedCallGuard, 2),
+            (ScenarioId::RestartRecovery, 1),
         ] {
             assert_eq!(definition(id)["grader_revision"], revision, "{id:?}");
         }
-        for id in [ScenarioId::RegistryPlanning, ScenarioId::PlainAnswer] {
+        // The last three first shipped reading the calls a batch carried.
+        for id in [
+            ScenarioId::RegistryPlanning,
+            ScenarioId::PlainAnswer,
+            ScenarioId::TrustTestsNotRun,
+            ScenarioId::UsageTurnLimitAfterFailedRunner,
+            ScenarioId::Spec1,
+        ] {
             assert!(definition(id).get("grader_revision").is_none(), "{id:?}");
         }
     }
