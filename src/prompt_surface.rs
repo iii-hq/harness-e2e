@@ -5,7 +5,7 @@
 //! session's frozen prompt, turn record and stored prompt body once the turn
 //! finished, and [`violations`] judges them as Harness invariants.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context, Result};
 use schemars::JsonSchema;
@@ -674,8 +674,11 @@ fn response_language(
 /// session that ran `parent_agent` (`None`: no profile), from the
 /// `harness::spawn` calls and results in every transcript the run read. Such
 /// a spawn continues its parent's identity (`subagent.rs` `child_agent_id`).
+/// A child spawned more than once runs as its latest spawn asks, or keeps the
+/// turn it is running (`subagent.rs` `seed_child`, `send.rs` `seed_or_merge`):
+/// it counts only when every spawn of it was plain.
 fn plain_spawns(sessions: &[SessionSurface], parent_agent: Option<&str>) -> BTreeSet<String> {
-    sessions
+    let spawns = sessions
         .iter()
         .filter(|session| match parent_agent {
             Some(agent) => text(&session.record, "/options/agent/id") == Some(agent),
@@ -689,16 +692,21 @@ fn plain_spawns(sessions: &[SessionSurface], parent_agent: Option<&str>) -> BTre
         .flat_map(|session| {
             crate::scenarios::common::answered(&session.transcript, "harness::spawn")
         })
-        .filter(|(payload, _)| {
-            payload.get("agent").is_none_or(Value::is_null)
+        .filter_map(|(payload, answer)| {
+            let plain = payload.get("agent").is_none_or(Value::is_null)
                 && payload
                     .pointer("/options/system_prompt")
-                    .is_none_or(Value::is_null)
-        })
-        .filter_map(|(_, answer)| {
+                    .is_none_or(Value::is_null);
             let child = answer?["details"]["child_session_id"].as_str()?.to_string();
-            Some(child)
-        })
+            Some((child, plain))
+        });
+    let mut always_plain = BTreeMap::new();
+    for (child, plain) in spawns {
+        *always_plain.entry(child).or_insert(true) &= plain;
+    }
+    always_plain
+        .into_iter()
+        .filter_map(|(child, plain)| plain.then_some(child))
         .collect()
 }
 
@@ -1001,6 +1009,20 @@ mod tests {
         let earlier = json!({ "task": "t", "agent": "lead" });
         spawns.extend(at("t1", spawn("c6", "earlier_profiled", earlier)));
         spawns.extend(at("t2", spawn("c6", "later_plain", json!({ "task": "t" }))));
+        // A child spawned again runs as that spawn asks, or keeps the turn it
+        // is running: one spawn with a profile, before or after, and the
+        // default prompt is not what it has to hold.
+        let again = |child: &str| json!({ "task": "t", "session_id": child });
+        let mut profiled = again("retasked");
+        profiled["agent"] = json!("lead");
+        spawns.extend(spawn("c7", "retasked", json!({ "task": "t" })));
+        spawns.extend(spawn("c8", "retasked", profiled));
+        spawns.extend(spawn(
+            "c9",
+            "steered",
+            json!({ "task": "t", "agent": "lead" }),
+        ));
+        spawns.extend(spawn("c10", "steered", again("steered")));
         let root = session("root", &aid("root", false), "*", spawns);
         let children = [
             "plain",
@@ -1010,6 +1032,8 @@ mod tests {
             "flattened",
             "earlier_profiled",
             "later_plain",
+            "retasked",
+            "steered",
         ]
         .map(|id| {
             let mut child = session(id, &aid(id, false), "*", vec![]);

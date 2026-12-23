@@ -2,7 +2,7 @@
 //! descendant transcripts `metrics.by_session` names, and the metrics
 //! themselves. `harness_invariants::violations` checks them on a passed run.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use anyhow::Result;
 use serde_json::Value;
@@ -274,10 +274,25 @@ fn spawns<'a>(
         // What a spawn asked for is what the Harness dispatched, not what the
         // model wrote, and its child is the one its own answer names.
         let spawned = crate::scenarios::common::answered(transcript, "harness::spawn");
+        // A child a later spawn reuses runs that task as the later spawn asks
+        // (`subagent.rs` `seed_child`), so its first spawn no longer says
+        // where it ran.
+        // shortcut: such a child is not judged, nor what it spawns; judge each
+        // of its turns by the spawn that started it if subjects come to reuse
+        // children.
+        let reused: BTreeSet<String> = spawned
+            .iter()
+            .filter_map(|(_, answer)| {
+                let details = &answer.as_ref()?["details"];
+                let child = details["child_session_id"].as_str()?;
+                (details["reused"] == true).then(|| child.to_string())
+            })
+            .collect();
         for (arguments, answer) in spawned {
             let Some(child) = answer
                 .as_ref()
                 .and_then(fresh_child)
+                .filter(|child| !reused.contains(*child))
                 .and_then(|child| sessions.get(child).copied())
             else {
                 continue;
@@ -943,6 +958,28 @@ mod tests {
             )
             .check(&subject());
         assert_eq!(reused_id, []);
+    }
+
+    /// A child that a later spawn reuses runs that task as the later spawn
+    /// asks: its first spawn no longer says where it ran.
+    #[test]
+    fn a_child_a_later_spawn_reuses_is_not_judged_by_its_first_spawn() {
+        let mut again = spawned("c2", "child");
+        again["message"]["details"]["reused"] = json!(true);
+        let retask = json!({ "session_id": "child", "model": "n" });
+        let run = Run::new()
+            .set(
+                "root",
+                "/messages",
+                json!([
+                    assistant("e1", 0.01, spawn("c1", json!({ "task": "count" }))),
+                    spawned("c1", "child"),
+                    assistant("e2", 0.02, spawn("c2", retask)),
+                    again,
+                ]),
+            )
+            .set("metrics", "/by_session/1/by_model/0/model", json!("n"));
+        assert_eq!(run.check(&subject()), []);
     }
 
     #[test]
