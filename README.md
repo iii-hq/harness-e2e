@@ -1141,12 +1141,13 @@ cargo run --locked --bin harness-e2e -- run \
   with model limits of 0.
 - The checks of iii's own loop are skipped: the prompt surface and the harness
   invariants.
-- Scenarios whose turns or gates are iii's own are refused: composite and
-  adaptive flows, scenarios with mechanism gates, the memory cases, the
-  Harness contract and mechanism tests, the judge tests, and the usage replay
-  of a spent turn limit. A scenario graded on iii function ids
-  (`minimal_path`, `git_regression_forensics`) runs, without the points those
-  calls earn.
+- Only the scenarios in `RUNS_IN_ANOTHER_HARNESS` (`src/suite.rs`) run there:
+  those graded on what the session delivered. Every other one is refused
+  before the session starts, such as `minimal_path` and
+  `git_regression_forensics`, which grade calls to iii functions.
+- The lookup gate of `terminal_client_review` reads the other harness's shell
+  commands (`agent::execute` and `claude-code::Bash`), as it reads iii's. An
+  ACP agent that sends no command is read by the title of its call.
 - `--runs-dir` is refused: the runs history is keyed by model and provider,
   not by harness.
 - The stuck timeout sees progress only in the function calls of the
