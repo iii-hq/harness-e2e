@@ -293,8 +293,9 @@ build the page. What the start dropped of the delivery is printed before the add
 
 The page lists the workers with their runtime and functions, then the functions that are missing. It has a tab
 per worker and a form per function, filled from the public cases. `Load sample data` sends the calls of the
-public cases without their restarts, and `Run public tests` runs the benchmark's own copy of them. The delivery's workers may still
-be building when the address appears. Each view leaves its folder in `$LOOKOUT_ROOT/view/`.
+public cases without their restarts, and `Run public tests` runs the benchmark's own copy of them. The
+delivery's workers may still be building when the address appears: a test run made before the Workers tab
+lists their functions counts their cases as failed. Each view leaves its folder in `$LOOKOUT_ROOT/view/`.
 
 Its limits:
 
