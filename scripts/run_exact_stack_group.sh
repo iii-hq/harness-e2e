@@ -907,13 +907,27 @@ grants=$(python3 "$contract_tool" vault-grants --contract "$contract_path" --com
   || fail "${grants#error: }"
 if [[ -n "$grants" ]]; then
   vault_deadline=$((SECONDS + vault_wait_seconds))
-  until project_trigger secrets::status '{}' "$probe_ms" >/dev/null 2>&1; do
+  until vault_status=$(project_trigger secrets::status '{}' "$probe_ms" 2>/dev/null); do
     ((SECONDS < vault_deadline)) || fail "the secrets worker did not register within ${vault_wait_seconds}s"
     sleep 0.5
   done
+  # An import takes the worker's manager token, a file of this user that
+  # secrets::status names (a worker older than the token names none). iii
+  # reads it from III_CALL_DEFAULTS: like the keys, it is on no command line.
+  import_defaults=
+  manager_token_file=$(jq -r '.manager.token_file // empty' <<<"$vault_status")
+  if [[ -n "$manager_token_file" ]]; then
+    [[ "$trigger_help" == *III_CALL_DEFAULTS* ]] \
+      || fail "iii $cli_version is older than 0.27.0: it cannot give secrets::import the manager token off the command line (III_CALL_DEFAULTS)"
+    import_defaults=$(jq -cn --arg namespace "$namespace" --rawfile token "$manager_token_file" \
+      '{($namespace): {"secrets::import": {manager_token: $token}}}') \
+      || fail "could not read the secrets worker's manager token at $manager_token_file"
+  fi
   while IFS= read -r grant; do
-    project_trigger secrets::import "$grant" 30000 | jq -c '{name, ref, consumers}' >>"$artifact_dir/stack/vault.jsonl"
+    III_CALL_DEFAULTS=$import_defaults project_trigger secrets::import "$grant" 30000 \
+      | jq -c '{name, ref, consumers}' >>"$artifact_dir/stack/vault.jsonl"
   done <<<"$grants"
+  unset import_defaults
 fi
 rm -f -- "$env_file"
 if [[ -n "$grants" ]]; then

@@ -3656,7 +3656,10 @@ vault: the launcher asks `secrets::import` for each by name, the worker
 re-reads the value from a staging file under the run's `secrets/` folder (no
 value is ever on a command line), only a worker connected under the name of
 the container that references the key may resolve it (a name the caller
-declares itself; see below), and the staging file is deleted. llm-router gets a
+declares itself; see below), and the staging file is deleted. An import takes
+the worker's manager token: the launcher reads it from the file
+`secrets::status` names and gives it to iii in `III_CALL_DEFAULTS` (iii 0.27.0
+or later), so it is on no command line either. llm-router gets a
 `secret://` reference for each provider the stack runs, and each provider
 takes its key from the router; judge-typesafe gets one for
 `TYPESAFE_API_KEY`. The group waits until each of them resolved its own
@@ -3678,7 +3681,8 @@ key fails there: the subject could read that shell's environment too.
 
 That keeps an honest subject from reading a key by accident; it does not stop
 one that tries on purpose. Any process of its user can still call
-`secrets::access` to add a consumer and then `secrets::resolve` under that
+`secrets::access` to add a consumer (with the manager token, a file of that
+user) and then `secrets::resolve` under that
 self-declared worker name (`III_WORKER_NAME`, `III_NAMESPACE`), read a
 provider's `registration_token` from `state` and call
 `router::provider::resolve` with it, point a provider's `api_url` at a

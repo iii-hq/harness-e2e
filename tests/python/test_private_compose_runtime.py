@@ -37,7 +37,8 @@ def manifest_path():
     return pathlib.Path(json.loads(option('--json'))['file'])
 streaming = bool(os.environ.get('FAKE_COMPOSE_STREAMS'))
 if args == ['trigger', '--help']:
-    print('Usage: iii trigger [OPTIONS] <FUNCTION>' + ('\n  --no-follow' if streaming else ''))
+    print('Usage: iii trigger [OPTIONS] <FUNCTION>' + ('\n  --no-follow' if streaming else '')
+          + ('' if os.environ.get('FAKE_NO_CALL_DEFAULTS') else '\n  III_CALL_DEFAULTS holds a JSON object'))
     sys.exit(0)
 if '--no-follow' in args and not streaming:
     sys.exit('unknown option: --no-follow')
@@ -206,11 +207,21 @@ elif function in ('e2e::archive', 'e2e::archive-head'):
         error('ARCHIVE_UNAVAILABLE', 'longitudinal storage is not configured')
     answer({'status':'ok'})
 elif function == 'secrets::status':
-    answer({'count': 0})
+    # A worker older than the manager token names none.
+    token = os.environ.get('FAKE_MANAGER_TOKEN')
+    answer({'count': 0, **({'manager': {'token_source': 'file', 'token_file': token}} if token else {})})
 elif function == 'secrets::import':
     # The vault re-reads the value from its staging file: a request names it only.
     request = json.loads(option('--json'))
-    record('secrets::import', request=request)
+    defaults = os.environ.get('III_CALL_DEFAULTS', '')
+    if os.environ.get('FAKE_MANAGER_TOKEN'):
+        # As iii and the worker do: the entry of this function in this namespace
+        # joins the request, and an import without the token is refused.
+        entry = json.loads(defaults or '{}').get(option('--namespace'), {}).get('secrets::import', {})
+        if {**entry, **request}.get('manager_token', '').strip() != pathlib.Path(
+                os.environ['FAKE_MANAGER_TOKEN']).read_text().strip():
+            error('SECRET_FORBIDDEN', 'this caller may not import a secret without the manager token')
+    record('secrets::import', request=request, args=args, defaults=defaults)
     answer({**request, 'ref': 'secret://' + request['name'], 'store': 'vault', 'hint': 'synthe...load'})
 elif function == 'secrets::list':
     imported = [json.loads(line)['request'] for line in open(os.environ['FAKE_CALLS'])
@@ -295,6 +306,12 @@ class PrivateComposeRuntimeTests(unittest.TestCase):
             # Its own per test: the readable-copies check reads every process on the machine.
             'DEEPSEEK_API_KEY':'synthetic-secret-never-upload-' + self.root.name,
         })
+        # Where the secrets worker keeps its manager token: a file of the stack's user.
+        self.manager_token = 'iiism_synthetic-manager-token-' + self.root.name
+        token_file = self.root / 'home/.config/iii/secrets/manager.token'
+        token_file.parent.mkdir(parents=True)
+        token_file.write_text(self.manager_token)
+        self.env['FAKE_MANAGER_TOKEN'] = str(token_file)
 
     def launch(self):
         Path(self.env['HARNESS_E2E_CONTRACT']).write_text(json.dumps(self.contract))
@@ -617,6 +634,49 @@ class PrivateComposeRuntimeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'inside its source directory'):
             MODULE.stage_relative_workers(manifest, source.parent, project)
         self.assertFalse((project / 'local').exists())
+
+    def test_an_import_takes_the_manager_token_and_no_command_line_or_evidence_holds_it(self):
+        """The secrets worker refuses an import without its manager token
+        (MOT-6294). The launcher reads it from the file `secrets::status`
+        names and gives it through III_CALL_DEFAULTS, for that function in
+        the stack's namespace only."""
+        result = self.launch()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rows = self.observed()
+        [imported] = [row for row in rows if row['kind'] == 'secrets::import']
+        namespace = imported['args'][imported['args'].index('--namespace') + 1]
+        self.assertEqual(json.loads(imported['defaults']),
+                         {namespace: {'secrets::import': {'manager_token': self.manager_token}}})
+        # Only the import got it: no other call, command line, output or artifact.
+        self.assertNotIn(self.manager_token, json.dumps([{**row, 'defaults': None} for row in rows]))
+        self.assertNotIn(self.manager_token, result.stdout + result.stderr)
+        for path in self.artifacts.rglob('*'):
+            if path.is_file():
+                self.assertNotIn(self.manager_token.encode(), path.read_bytes(), path)
+
+    def test_a_secrets_worker_older_than_the_manager_token_is_given_none(self):
+        del self.env['FAKE_MANAGER_TOKEN']
+        result = self.launch()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual([row['defaults'] for row in self.observed() if row['kind'] == 'secrets::import'], [''])
+
+    def test_a_manager_token_the_launcher_cannot_give_fails_the_group_in_credentials(self):
+        cases = {
+            'an iii older than III_CALL_DEFAULTS': ({'FAKE_NO_CALL_DEFAULTS': '1'}, 'III_CALL_DEFAULTS'),
+            'a token file it cannot read': ({'FAKE_MANAGER_TOKEN': str(self.root / 'absent/manager.token')},
+                                            'could not read the secrets worker\'s manager token'),
+        }
+        given = dict(self.env)
+        for name, (env, said) in cases.items():
+            with self.subTest(name):
+                self.calls.write_text('')
+                self.env = {**given, **env}
+                result = self.launch()
+                self.assertNotEqual(result.returncode, 0)
+                failure = json.loads((self.artifacts / 'failure.json').read_text())
+                self.assertEqual(failure['phase'], 'credentials')
+                self.assertIn(said, failure['error'])
+                self.assertFalse([row for row in self.observed() if row['kind'] in ('secrets::import', 'e2e::run')])
 
     def test_a_received_key_left_readable_stops_the_group_before_the_run(self):
         """A plaintext copy under the run's roots, where the subject's user
