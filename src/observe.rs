@@ -461,7 +461,8 @@ pub(crate) async fn wait_until_complete<O: TreeObserver>(
                             let _ = totals_changed(&mut previous_metrics, &metrics);
                             let ended =
                                 foreign && event.status == expected_outcome && open_asks == 0;
-                            if metrics.complete || ended {
+                            // Complete metrics do not tell a turn that ended on a question.
+                            if ended || (metrics.complete && !foreign) {
                                 // An expected cancellation may be the operator's stop.
                                 if event.status == TurnStatus::Cancelled {
                                     ensure_not_cancelled(cancellation.as_ref())?;
@@ -1150,6 +1151,27 @@ mod tests {
         let settled = result.unwrap();
         assert!(settled.complete);
         assert_eq!(settled.totals.function_calls, 7);
+    }
+
+    /// A harness that reports the settled session complete reports it for a
+    /// turn that ended on a question too: that turn is still not the end.
+    #[tokio::test]
+    async fn a_foreign_turn_that_asked_is_not_the_end_when_its_metrics_read_complete() {
+        let (status, ended) = asked("turn-1", 1);
+        let observer = Injected::new(metrics(true, 1, 0), status.clone());
+        observer.push(ended.clone());
+        let error = wait_foreign(&observer).await.unwrap_err().to_string();
+        assert!(error.contains(ASKED_PERSON), "{error}");
+
+        let observer = Injected::new(metrics(true, 1, 0), status);
+        let drive = async {
+            observer.push(ended);
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            observer.set_metrics(metrics(true, 1, 7));
+            observer.push(asked("turn-2", 0).1);
+        };
+        let (result, _) = tokio::join!(wait_foreign(&observer), drive);
+        assert_eq!(result.unwrap().totals.function_calls, 7);
     }
 
     #[tokio::test]

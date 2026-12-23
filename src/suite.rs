@@ -3699,8 +3699,10 @@ fn failed_subject_observation(
     let transcript = report.transcript.as_ref()?;
     if cancelled
         || !case.deliverable_contract.capture_before_cleanup
-        // Another harness's metrics never read complete: its ended turn,
-        // tested below, stands for the settled tree.
+        // shortcut: a harness older than the MOT-6289 fix never reports another
+        // harness's session complete, so its ended turn, tested below, stands
+        // for the settled tree; drop `foreign` once no supported harness is
+        // that old.
         // shortcut: that end does not prove its agent stopped (no job is
         // killed, and a stop past its deadline ends the turn unconfirmed), so
         // the files may still change while they are graded; goes when
