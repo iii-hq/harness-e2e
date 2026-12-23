@@ -34,6 +34,9 @@ pub struct ObservedFunctionOutcome {
     pub is_error: Option<bool>,
     pub error_code: Option<String>,
     pub details: Option<Value>,
+    /// The Harness's repeated-failure breaker answered this call itself, in
+    /// the call's own turn: the function never received it.
+    pub unsent: bool,
 }
 
 /// Returns whether a function call is contract discovery rather than product work.
@@ -76,23 +79,27 @@ pub fn function_calls(transcript: &Value) -> Vec<ObservedFunctionCall> {
 }
 
 pub fn function_invocations(transcript: &Value) -> Vec<ObservedFunctionInvocation> {
-    transcript
-        .get("messages")
-        .and_then(Value::as_array)
+    invocations(transcript)
+        .map(|(_, invocation)| invocation)
+        .collect()
+}
+
+/// Each call of the transcript, with the turn of its entry.
+fn invocations(
+    transcript: &Value,
+) -> impl Iterator<Item = (Option<&Value>, ObservedFunctionInvocation)> {
+    let entries = transcript.get("messages").and_then(Value::as_array);
+    entries
         .into_iter()
         .flatten()
-        .filter_map(|entry| entry.get("message"))
-        .filter(|message| message.get("role").and_then(Value::as_str) == Some("assistant"))
-        .flat_map(|message| {
-            message
-                .get("content")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
+        .filter(|entry| entry["message"]["role"] == "assistant")
+        .flat_map(|entry| {
+            let turn = entry.pointer("/origin/turn_id");
+            let blocks = entry["message"]["content"].as_array();
+            blocks.into_iter().flatten().map(move |block| (turn, block))
         })
-        .filter(|block| block.get("type").and_then(Value::as_str) == Some("function_call"))
-        .filter_map(normalize_invocation)
-        .collect()
+        .filter(|(_, block)| block["type"] == "function_call")
+        .filter_map(|(turn, block)| Some((turn, normalize_invocation(block)?)))
 }
 
 fn normalize_invocation(block: &Value) -> Option<ObservedFunctionInvocation> {
@@ -148,11 +155,16 @@ pub fn function_result<'a>(
 /// Unlike `function_result`, this deliberately retains failed outcomes so
 /// scenario evaluators can distinguish a recovered contract error from an
 /// unobserved or silently retried call.
+// shortcut: the result is the first with the call's id and function, though
+// ids repeat from turn to turn (`unsent` alone is read from the call's own
+// turn); pair it as `answer` does when a run is graded on a provider that
+// starts its ids again each turn, with a revision for each grader that reads it.
 pub fn function_outcomes(transcript: &Value) -> Vec<ObservedFunctionOutcome> {
-    function_invocations(transcript)
-        .into_iter()
+    let answers = results(transcript);
+    invocations(transcript)
         .enumerate()
-        .map(|(ordinal, invocation)| {
+        .map(|(ordinal, (turn, invocation))| {
+            let unsent = by_breaker(answer(&answers, invocation.call_id.as_deref(), turn));
             let result = invocation.call_id.as_deref().and_then(|call_id| {
                 transcript
                     .get("messages")
@@ -186,16 +198,242 @@ pub fn function_outcomes(transcript: &Value) -> Vec<ObservedFunctionOutcome> {
                     .and_then(Value::as_str)
                     .map(str::to_owned),
                 details: result.and_then(|value| value.get("details")).cloned(),
+                unsent,
             }
         })
         .collect()
 }
 
+/// The transcript with each call's arguments as the Harness dispatched them.
+/// The stack records a call as the model wrote it. Before the dispatch the
+/// Harness reads an `agent_call` whose fields sit beside `function`, or whose
+/// payload is the JSON text of one object, as the request it means, and
+/// repairs the arguments against the target's schema, recording each repair
+/// on the call's result (`origin.reconciled`). A grader asks what the
+/// function received.
+///
+/// A call the Harness refused unread (no target, or cut short) stays as
+/// written, and so does everything else in the transcript. A call the
+/// repeated-failure breaker answered was not sent: it reads as the call it
+/// repeats, so that the same call reads the same each time.
+// shortcut: these keep the model's words though the Harness sent something
+// else; read them as the Harness does when a run is scored on one, or a
+// Harness check (a gate, the spawn route, the frozen prompt) reports a
+// violation that did not happen:
+// - a call under the function's own name that the Harness planned as an
+//   `agent_call` and recorded as written (a thinking block after it,
+//   arguments that name a `function`, any call on a Harness before 1.22.0),
+//   because the transcript does not say how the session exposes functions;
+// - a repaired call whose result carries no record: stopped, interrupted by
+//   a restart, or refused as unregistered or for an approval gate too old
+//   for its namespace;
+// - the namespace an `agent_call` hands to `engine::functions::info`, also
+//   when the breaker matches it with one named in the payload;
+// - a call the breaker answered that names the namespace its function runs
+//   in anyway where the call it repeats names none, or the reverse, because
+//   the transcript does not always say which namespace that is.
+pub fn dispatched(transcript: &Value) -> Value {
+    let results = results(transcript);
+    // The calls sent so far, each as the breaker keys it, with its repairs.
+    let mut sent: Vec<(Value, &[Value])> = Vec::new();
+    let mut view = transcript.clone();
+    let entries = view.get_mut("messages").and_then(Value::as_array_mut);
+    for entry in entries.into_iter().flatten() {
+        let turn = entry.pointer("/origin/turn_id").cloned();
+        let blocks = entry
+            .pointer_mut("/message/content")
+            .and_then(Value::as_array_mut);
+        for block in blocks.into_iter().flatten() {
+            if block.get("type").and_then(Value::as_str) != Some("function_call") {
+                continue;
+            }
+            let id = block.get("id").and_then(Value::as_str).map(str::to_owned);
+            // A call `unbatched` took out of a batch: the record on its answer is the batch's.
+            if rode_a_batch(id.as_deref()) {
+                continue;
+            }
+            let wrapped = matches!(
+                block.get("function_id").and_then(Value::as_str),
+                Some("agent_call" | "agent_trigger")
+            );
+            // The namespace as the Harness plans it: trimmed, and none when blank.
+            let namespace = block["arguments"]["namespace"].as_str().map(str::trim);
+            let target = match wrapped {
+                true => json!([
+                    block["arguments"]["function"],
+                    namespace.filter(|namespace| !namespace.is_empty())
+                ]),
+                // A call under the function's own name names no namespace.
+                false => json!([block["function_id"], null]),
+            };
+            let Some(arguments) = block.get_mut("arguments") else {
+                continue;
+            };
+            let arguments = match wrapped {
+                true => match planned(arguments) {
+                    Some(payload) => payload,
+                    None => continue,
+                },
+                false => arguments,
+            };
+            let answer = answer(&results, id.as_deref(), turn.as_ref());
+            let mut repairs = answer
+                .and_then(|answer| answer.pointer("/origin/reconciled")?.as_array())
+                .map_or(&[][..], Vec::as_slice);
+            let breaker = by_breaker(answer);
+            // The breaker answers a call that already failed twice this turn, by
+            // its target and its arguments as planned: it repeats the last one sent.
+            let call = json!([turn, target, arguments]);
+            if !breaker {
+                sent.push((call, repairs));
+            } else if let Some((_, last)) = sent.iter().rfind(|(sent, _)| *sent == call) {
+                repairs = last;
+            }
+            for repair in repairs {
+                replay(arguments, repair);
+            }
+        }
+    }
+    view
+}
+
+/// Whether the repeated-failure breaker gave `answer` in place of a dispatch.
+fn by_breaker(answer: Option<&Value>) -> bool {
+    answer.is_some_and(|answer| answer["message"]["details"]["error"] == "repeated_failure")
+}
+
+/// Each result of the transcript: the call it answers, its turn and its entry.
+fn results(transcript: &Value) -> Vec<(&str, Option<&Value>, &Value)> {
+    let entries = transcript.get("messages").and_then(Value::as_array);
+    entries
+        .into_iter()
+        .flatten()
+        .filter(|entry| entry["message"]["role"] == "function_result")
+        .filter_map(|entry| {
+            let call = entry["message"]["function_call_id"].as_str()?;
+            Some((call, entry.pointer("/origin/turn_id"), entry))
+        })
+        .collect()
+}
+
+/// Of `results`, the answer to call `id` of `turn`. Call ids repeat from turn
+/// to turn, and two answers do not say which is the call's.
+fn answer<'a>(
+    results: &[(&str, Option<&Value>, &'a Value)],
+    id: Option<&str>,
+    turn: Option<&Value>,
+) -> Option<&'a Value> {
+    let named = results.iter().filter(|(call, at, _)| {
+        Some(*call) == id && (at.is_none() || turn.is_none() || *at == turn)
+    });
+    only(named).map(|(.., entry)| *entry)
+}
+
+/// Each call to `function_id`, with the arguments the Harness dispatched and
+/// the result that answers it, if one does.
+pub fn answered(transcript: &Value, function_id: &str) -> Vec<(Value, Option<Value>)> {
+    let view = dispatched(transcript);
+    let results = results(&view);
+    let entries = view.get("messages").and_then(Value::as_array);
+    entries
+        .into_iter()
+        .flatten()
+        .flat_map(|entry| {
+            let blocks = entry["message"]["content"].as_array();
+            let turn = entry.pointer("/origin/turn_id");
+            blocks.into_iter().flatten().map(move |block| (turn, block))
+        })
+        .filter_map(|(turn, block)| {
+            let (called, arguments) = normalized_block_call(block)?;
+            let answer = answer(&results, block["id"].as_str(), turn);
+            (called == function_id).then(|| {
+                (
+                    arguments.clone(),
+                    answer.map(|answer| answer["message"].clone()),
+                )
+            })
+        })
+        .collect()
+}
+
+/// The payload the Harness plans for an `agent_call`, written into its
+/// `arguments`: the fields sent beside `function` when there is no `payload`,
+/// and the object a `payload` holds as JSON text. `None` for a call the
+/// Harness refuses unread: one with no target, or one cut short.
+fn planned(arguments: &mut Value) -> Option<&mut Value> {
+    let fields = arguments.as_object_mut()?;
+    fields.get("function")?.as_str()?;
+    if fields.contains_key("_partial") || fields.contains_key("_raw") {
+        return None;
+    }
+    if !fields.contains_key("payload") {
+        let own =
+            |field: &String| !matches!(field.as_str(), "function" | "description" | "namespace");
+        let sent: Vec<String> = fields.keys().filter(|field| own(field)).cloned().collect();
+        let payload: serde_json::Map<String, Value> = sent
+            .into_iter()
+            .filter_map(|field| Some((field.clone(), fields.remove(&field)?)))
+            .collect();
+        fields.insert("payload".into(), payload.into());
+    }
+    let payload = fields.get_mut("payload")?;
+    let object = payload
+        .as_str()
+        .and_then(|text| serde_json::from_str::<Value>(text).ok())
+        .filter(Value::is_object);
+    if let Some(object) = object {
+        *payload = object;
+    }
+    Some(payload)
+}
+
+/// One repair the Harness recorded on a call's result, made again on the
+/// arguments the call planned.
+fn replay(arguments: &mut Value, repair: &Value) {
+    let text = |field: &str| repair.get(field).and_then(Value::as_str);
+    let path = text("path").unwrap_or_default();
+    match text("kind") {
+        Some("renamed") => {
+            // The path ends in the old key as written, unescaped: cut it, do not parse it.
+            let from = text("from").unwrap_or_default();
+            let object = path
+                .strip_suffix(from)
+                .and_then(|path| path.strip_suffix('/'))
+                .and_then(|object| arguments.pointer_mut(object))
+                .and_then(Value::as_object_mut);
+            if let (Some(object), Some(to)) = (object, text("to")) {
+                if let Some(value) = object.remove(from) {
+                    object.insert(to.to_string(), value);
+                }
+            }
+        }
+        Some("dropped") => {
+            // The path ends in the dropped key as written, and `from` holds the value it had.
+            for (cut, _) in path.rmatch_indices('/') {
+                let (object, key) = (&path[..cut], &path[cut + 1..]);
+                let object = arguments.pointer_mut(object).and_then(Value::as_object_mut);
+                if let Some(object) = object.filter(|object| object.get(key) == repair.get("from"))
+                {
+                    object.remove(key);
+                    break;
+                }
+            }
+        }
+        Some("parsed" | "replaced") => {
+            if let Some(value) = arguments.pointer_mut(path) {
+                *value = repair["to"].clone();
+            }
+        }
+        _ => {}
+    }
+}
+
 /// The function that runs several calls in one request.
 pub(super) const BATCH: &str = "fp::batch";
 
-/// The transcript as its graders read it: an `fp::batch` that answered call
-/// by call stands as the calls it carried, each under the id
+/// The transcript as its graders read it: each call carries the arguments
+/// the Harness dispatched ([`dispatched`]), and an `fp::batch` that answered
+/// call by call stands as the calls it carried, each under the id
 /// `<batch call>#<position>` and each with its own result, where the batch
 /// and its one result stood. The stack records a batch as one call to
 /// `fp::batch`, so a reader that looks for a function would not see it run
@@ -210,12 +448,10 @@ pub(super) const BATCH: &str = "fp::batch";
 ///
 /// A batch stays as it is when nothing says which of its calls ran: refused
 /// whole, answered by the Harness's result cap, or answered in any shape but
-/// one entry per call.
-// shortcut: a batch whose arguments the Harness repaired before the dispatch
-// (a `payload` or `calls` sent as JSON text, `calls` beside `function`) stays
-// folded; read its request as `harness_metrics::planned` does when a
-// transcript brings one.
+/// one entry per call. The Harness repairs the batch's own request and never
+/// the payload of a call inside it, which reaches its function as written.
 pub fn unbatched(transcript: &Value) -> Value {
+    let transcript = &dispatched(transcript);
     let recorded = || {
         transcript
             .get("messages")
@@ -372,7 +608,16 @@ fn batch_entries(block: &Value, result: &Value) -> Option<Vec<(Value, Value)>> {
             continue;
         }
         let call_id = format!("{id}#{index}");
-        let payload = call.get("payload").cloned().unwrap_or_else(|| json!({}));
+        let mut payload = call.get("payload").cloned().unwrap_or_else(|| json!({}));
+        // The Harness repairs no payload inside a batch. The database worker
+        // reads the statements of its own batch from JSON text, and ran those.
+        if function == "database::executeBatch" {
+            let statements = payload.get("statements").and_then(Value::as_str);
+            let parsed = statements.and_then(|text| serde_json::from_str::<Value>(text).ok());
+            if let Some(parsed) = parsed.filter(Value::is_array) {
+                payload["statements"] = parsed;
+            }
+        }
         let mut one = json!({ "type": "function_call", "id": call_id });
         if wrapped {
             one["function_id"] = block["function_id"].clone();
@@ -446,29 +691,6 @@ pub fn requested_once(arguments: &Value) -> bool {
             .pointer("/lifecycle/once")
             .and_then(Value::as_bool)
             == Some(true)
-}
-
-/// Reads the arguments and their `fields` as the Harness dispatched them: it
-/// parses an object, an array, a boolean or a null the model sent as JSON text
-/// before the call, and the transcript keeps the text.
-// shortcut: the arguments and their top-level fields only, and no number;
-// replay the `origin.reconciled` of the call's result if a run loses points
-// to another repair.
-pub fn as_dispatched(arguments: &mut Value, fields: &[&str]) {
-    fn parse(value: &mut Value) {
-        let parsed = value
-            .as_str()
-            .and_then(|text| serde_json::from_str::<Value>(text).ok());
-        if let Some(parsed) = parsed.filter(|parsed| !parsed.is_string() && !parsed.is_number()) {
-            *value = parsed;
-        }
-    }
-    parse(arguments);
-    for field in fields {
-        if let Some(argument) = arguments.get_mut(*field) {
-            parse(argument);
-        }
-    }
 }
 
 /// A `harness::observe` with no target wakes the session; its `function_id` is
@@ -1241,7 +1463,12 @@ mod tests {
     #[test]
     fn outcomes_keep_successes_errors_and_missing_results_in_call_order() {
         let transcript = json!({"messages": [
+            // A call block is a call in an assistant message alone, and only as that type of block.
+            {"message": {"role": "user", "content": [
+                {"type": "function_call", "id": "quoted", "function_id": "fixture::read", "arguments": {}}
+            ]}},
             {"message": {"role": "assistant", "content": [
+                {"type": "thinking", "id": "thought", "function_id": "fixture::read", "arguments": {}},
                 {"type": "function_call", "id": "ok", "function_id": "fixture::read", "arguments": {"id": 1}},
                 {"type": "function_call", "id": "bad", "function_id": "fixture::write", "arguments": {"id": 2}},
                 {"type": "function_call", "id": "lost", "function_id": "fixture::write", "arguments": {"id": 3}}
@@ -1434,6 +1661,24 @@ mod tests {
     }
 
     #[test]
+    fn statements_a_batch_carried_as_text_are_the_ones_the_database_ran() {
+        let statements = json!(["INSERT INTO t VALUES (1)"]);
+        let carried = |function: &str, text: &str| {
+            let view = unbatched(&batch(
+                json!({"calls": [{"function": function, "payload": {"statements": text}}]}),
+                json!({"results": [{"function": function, "status": "ok", "result": {}}]}),
+            ));
+            function_calls(&view)[0].arguments["statements"].clone()
+        };
+        let text = statements.to_string();
+        assert_eq!(carried("database::executeBatch", &text), statements);
+        // Text that is no array is no batch the database ran.
+        assert_eq!(carried("database::executeBatch", "5"), json!("5"));
+        // `database::transaction` does not read `statements` from text: it received the text.
+        assert_eq!(carried("database::transaction", &text), json!(text));
+    }
+
+    #[test]
     fn a_batch_that_does_not_answer_each_call_stays_as_recorded() {
         let calls = json!({"calls": [{"function": "state::get"}, {"function": "state::set"}]});
         let answer = |function: &str, status: &str| json!({"id": "0", "function": function, "status": status, "result": {}});
@@ -1478,13 +1723,12 @@ mod tests {
                 calls.clone(),
                 json!({"results": [answer("state::get", "ok"), answer("state::set", "late")]}),
             ),
-            // No call, a call with no function, and a request the Harness had to repair.
+            // No call, and a call with no function.
             batch(json!({"calls": []}), json!({"results": []})),
             batch(
                 json!({"calls": [{"payload": {}}]}),
                 json!({"results": [answer("state::get", "ok")]}),
             ),
-            batch(json!(calls.to_string()), whole),
             // Stopped before its only call.
             batch(
                 json!({"stop_on_error": true, "calls": [{"function": "state::get"}]}),
@@ -1495,6 +1739,19 @@ mod tests {
             assert_eq!(unbatched(&transcript), transcript);
             assert_eq!(function_calls(&transcript)[0].function_id, "fp::batch");
         }
+        // A request the Harness repaired is the batch it ran: sent as JSON
+        // text, or with `calls` as text and the repair on its result.
+        let as_text = batch(json!(calls.to_string()), whole.clone());
+        let mut repaired = batch(json!({"calls": calls["calls"].to_string()}), whole);
+        assert_eq!(unbatched(&repaired), repaired);
+        repaired["messages"][1]["origin"]["reconciled"] = json!([
+            {"path": "/calls", "kind": "parsed", "from": calls["calls"].to_string(), "to": calls["calls"]},
+        ]);
+        for transcript in [as_text, repaired] {
+            let view = unbatched(&transcript);
+            assert_eq!(function_calls(&view).len(), 2);
+            assert_eq!(unbatched(&view), view);
+        }
         // Not a transcript at all.
         assert_eq!(
             unbatched(&json!([{"role": "assistant"}])),
@@ -1502,25 +1759,348 @@ mod tests {
         );
     }
 
+    /// One call of turn `turn` and its answer, with the repairs the Harness recorded.
+    fn exchange(
+        turn: &str,
+        id: &str,
+        function: &str,
+        written: &Value,
+        repairs: &Value,
+    ) -> [Value; 2] {
+        [
+            json!({"origin": {"turn_id": turn}, "message": {"role": "assistant", "content": [
+                {"type": "function_call", "id": id, "function_id": function, "arguments": written},
+            ]}}),
+            json!({"origin": {"turn_id": turn, "reconciled": repairs}, "message": {
+                "role": "function_result", "function_call_id": id, "is_error": false}}),
+        ]
+    }
+
+    fn arguments_of(transcript: &Value, entry: usize) -> &Value {
+        &transcript["messages"][entry]["message"]["content"][0]["arguments"]
+    }
+
     #[test]
-    fn as_dispatched_parses_the_text_the_harness_parses() {
-        let sent = json!({
-            "object": "{\"a\":1}", "array": "[1]", "boolean": "true", "null": "null",
-            "number": "5", "quoted": "\"q\"", "text": "plain", "unlisted": "{}",
-        });
-        let mut arguments = json!(sent.to_string());
-        as_dispatched(
-            &mut arguments,
-            &[
-                "object", "array", "boolean", "null", "number", "quoted", "text",
-            ],
-        );
+    fn a_call_reads_as_the_harness_dispatched_it() {
+        let wrapper = |payload: Value| json!({"function": "state::set", "payload": payload});
+        let repair = |kind: &str, path: &str, from: Value, to: Value| json!({"path": path, "kind": kind, "from": from, "to": to});
+        let none = json!(null);
+        // The block's function, the arguments as written, the repairs recorded, the arguments dispatched.
+        let cases = [
+            // Fields beside `function` are the payload; the wrapper keeps its own three.
+            (
+                "agent_call",
+                json!({"function": "state::set", "description": "d", "namespace": "n", "key": "k", "value": 1}),
+                none.clone(),
+                json!({"function": "state::set", "description": "d", "namespace": "n", "payload": {"key": "k", "value": 1}}),
+            ),
+            // A payload that is the JSON text of one object is that object.
+            (
+                "agent_call",
+                wrapper(json!(" {\"key\":\"k\"}\n")),
+                none.clone(),
+                wrapper(json!({"key": "k"})),
+            ),
+            (
+                "agent_trigger",
+                wrapper(json!("{}")),
+                none.clone(),
+                wrapper(json!({})),
+            ),
+            // Any other text is refused, and stays.
+            (
+                "agent_call",
+                wrapper(json!("{\"key\":\"k\"} and more")),
+                none.clone(),
+                wrapper(json!("{\"key\":\"k\"} and more")),
+            ),
+            (
+                "agent_call",
+                wrapper(json!("[1]")),
+                none.clone(),
+                wrapper(json!("[1]")),
+            ),
+            // A call cut short, and one with no target, are refused unread.
+            (
+                "agent_call",
+                json!({"function": "state::set", "_partial": true, "key": "k"}),
+                none.clone(),
+                json!({"function": "state::set", "_partial": true, "key": "k"}),
+            ),
+            (
+                "agent_call",
+                json!({"function": "state::set", "_raw": "{", "payload": "{}"}),
+                none.clone(),
+                json!({"function": "state::set", "_raw": "{", "payload": "{}"}),
+            ),
+            (
+                "agent_call",
+                json!({"payload": "{}"}),
+                none.clone(),
+                json!({"payload": "{}"}),
+            ),
+            // The repairs, in the order the Harness made them, on the planned payload.
+            (
+                "agent_call",
+                json!({"function": "state::list", "filters": "{\"a\":1}", "limt": "5", "extra": true, "kept": "5"}),
+                json!([
+                    repair("parsed", "/filters", json!("{\"a\":1}"), json!({"a": 1})),
+                    repair("renamed", "/limt", json!("limt"), json!("limit")),
+                    repair("replaced", "/limit", json!("5"), json!(5)),
+                    repair("dropped", "/extra", json!(true), none.clone()),
+                ]),
+                json!({"function": "state::list", "payload": {"filters": {"a": 1}, "limit": 5, "kept": "5"}}),
+            ),
+            // A call under the function's own name carries its arguments bare.
+            (
+                "state::set",
+                json!({"value": "{\"a\":1}", "payload": "p"}),
+                json!([repair(
+                    "parsed",
+                    "/value",
+                    json!("{\"a\":1}"),
+                    json!({"a": 1})
+                )]),
+                json!({"value": {"a": 1}, "payload": "p"}),
+            ),
+            // A renamed or dropped key is written raw after its object's escaped pointer.
+            (
+                "state::set",
+                json!({"a/b": {"x/y": 1, "gone/now": 2, "~": 3}}),
+                json!([
+                    repair("renamed", "/a~1b/x/y", json!("x/y"), json!("z")),
+                    repair("dropped", "/a~1b/gone/now", json!(2), none.clone()),
+                ]),
+                json!({"a/b": {"~": 3, "z": 1}}),
+            ),
+            // A key that took a dropped key's name is not the dropped one.
+            (
+                "state::set",
+                json!({"x": 1, "y": 2}),
+                json!([
+                    repair("dropped", "/x", json!(1), none.clone()),
+                    repair("renamed", "/y", json!("y"), json!("x")),
+                ]),
+                json!({"x": 2}),
+            ),
+        ];
+        let mut messages = Vec::new();
+        for (index, (function, written, repairs, _)) in cases.iter().enumerate() {
+            messages.extend(exchange(
+                "t",
+                &format!("c{index}"),
+                function,
+                written,
+                repairs,
+            ));
+        }
+        let view = dispatched(&json!({"messages": messages}));
+        for (index, (.., sent)) in cases.iter().enumerate() {
+            assert_eq!(arguments_of(&view, 2 * index), sent, "case {index}");
+        }
+        // Read again, it says the same.
+        assert_eq!(dispatched(&view), view);
+    }
+
+    #[test]
+    fn a_repair_is_read_from_the_one_answer_of_the_call_s_turn() {
+        let written = json!({"value": "1"});
+        let to =
+            |value: i64| json!([{"path": "/value", "kind": "replaced", "from": "1", "to": value}]);
+        let mut messages = Vec::new();
+        // The Harness numbers its calls again in each turn.
+        messages.extend(exchange("t1", "c", "state::set", &written, &to(1)));
+        messages.extend(exchange("t2", "c", "state::set", &written, &to(2)));
+        // An answer of another turn, two answers in one turn, and a call a batch carried.
+        messages.push(exchange("t3", "other", "state::set", &written, &to(3))[0].clone());
+        messages.push(exchange("t4", "other", "state::set", &written, &to(4))[1].clone());
+        messages.extend(exchange("t5", "twice", "state::set", &written, &to(5)));
+        messages.push(exchange("t5", "twice", "state::set", &written, &to(6))[1].clone());
+        messages.extend(exchange("t6", "b#0", "state::set", &written, &to(7)));
+        // An answer that names no turn is the call's.
+        let mut untimed = exchange("t7", "free", "state::set", &written, &to(8));
+        untimed[1]["origin"] = json!({"reconciled": to(8)});
+        messages.extend(untimed);
+        let view = dispatched(&json!({"messages": messages}));
+        let values: Vec<_> = [0, 2, 4, 6, 9, 11]
+            .map(|entry| arguments_of(&view, entry)["value"].clone())
+            .to_vec();
         assert_eq!(
-            arguments,
-            json!({
-                "object": { "a": 1 }, "array": [1], "boolean": true, "null": null,
-                "number": "5", "quoted": "\"q\"", "text": "plain", "unlisted": "{}",
+            values,
+            [
+                json!(1),
+                json!(2),
+                json!("1"),
+                json!("1"),
+                json!("1"),
+                json!(8)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_call_the_breaker_answered_reads_as_the_call_it_repeats() {
+        let written = json!({"args": "[1]"});
+        let parsed = json!([{"path": "/args", "kind": "parsed", "from": "[1]", "to": [1]}]);
+        let refused = |turn: &str, id: &str, function: &str, written: &Value| {
+            let mut refused = exchange(turn, id, function, written, &json!([]));
+            refused[1]["message"]["details"] = json!({"error": "repeated_failure"});
+            refused
+        };
+        let wrapped = |description: &str| json!({"function": "shell::exec", "description": description, "payload": written});
+        let mut messages = Vec::new();
+        messages.extend(exchange("t1", "a", "shell::exec", &written, &parsed));
+        messages.extend(refused("t1", "b", "shell::exec", &written));
+        // Other arguments, another target and another turn are not that call.
+        messages.extend(refused("t1", "c", "shell::exec", &json!({"args": "[2]"})));
+        messages.extend(refused("t1", "d", "shell::run", &written));
+        messages.extend(refused("t2", "e", "shell::exec", &written));
+        // The breaker does not read what the model says about a call.
+        messages.extend(exchange(
+            "t3",
+            "f",
+            "agent_call",
+            &wrapped("first"),
+            &parsed,
+        ));
+        messages.extend(refused("t3", "g", "agent_call", &wrapped("again")));
+        // Nor is the same request to another namespace that call.
+        let mut elsewhere = wrapped("again");
+        elsewhere["namespace"] = json!("other");
+        messages.extend(refused("t3", "h", "agent_call", &elsewhere));
+        // A call under the function's own name and one through the wrapper
+        // are one call to the breaker.
+        messages.extend(exchange("t4", "i", "shell::exec", &written, &parsed));
+        messages.extend(refused("t4", "j", "agent_call", &wrapped("again")));
+        // A blank namespace names none.
+        let mut blank = wrapped("again");
+        blank["namespace"] = json!(" ");
+        messages.extend(refused("t4", "k", "agent_call", &blank));
+        // The call it repeats is the last one sent, repaired or not. That
+        // call failed, as the one before it did.
+        let failed = |turn: &str, id: &str, repairs: &Value| {
+            let mut failed = exchange(turn, id, "shell::exec", &written, repairs);
+            failed[1]["message"]["details"] = json!({"error": "failed"});
+            failed
+        };
+        messages.extend(failed("t5", "l", &parsed));
+        messages.extend(failed("t5", "m", &json!([])));
+        messages.extend(refused("t5", "n", "shell::exec", &written));
+        messages.extend(failed("t6", "o", &json!([])));
+        messages.extend(failed("t6", "p", &parsed));
+        messages.extend(refused("t6", "q", "shell::exec", &written));
+        // A namespace written with spaces around it is the same one.
+        let mut padded = wrapped("again");
+        padded["namespace"] = json!(" other ");
+        messages.extend(exchange("t7", "r", "agent_call", &elsewhere, &parsed));
+        messages.extend(refused("t7", "s", "agent_call", &padded));
+        // A call nothing answered is not the breaker's: it stays as written.
+        messages.extend(exchange("t8", "u", "shell::exec", &written, &parsed));
+        messages.push(exchange("t8", "v", "shell::exec", &written, &json!([]))[0].clone());
+        let view = dispatched(&json!({"messages": messages}));
+        let read = |entry: usize| {
+            let arguments = arguments_of(&view, entry);
+            arguments.get("payload").unwrap_or(arguments)["args"].clone()
+        };
+        assert_eq!(
+            [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 26, 32, 36, 40].map(read),
+            [
+                json!([1]),
+                json!([1]),
+                json!("[2]"),
+                json!("[1]"),
+                json!("[1]"),
+                json!([1]),
+                json!([1]),
+                json!("[1]"),
+                json!([1]),
+                json!([1]),
+                json!([1]),
+                json!("[1]"),
+                json!([1]),
+                json!([1]),
+                json!("[1]")
+            ]
+        );
+        // Read again, it says the same.
+        assert_eq!(dispatched(&view), view);
+    }
+
+    /// `unsent` is the breaker's answer alone, and the one of the call's own turn.
+    #[test]
+    fn only_the_breaker_s_answer_in_the_call_s_turn_says_it_was_not_sent() {
+        let call = |turn: &str, id: &str| {
+            json!({"origin": {"turn_id": turn}, "message": {"role": "assistant", "content": [
+                {"type": "function_call", "id": id, "function_id": "shell::exec", "arguments": {}},
+            ]}})
+        };
+        let result = |turn: &str, id: &str, details: Value| {
+            json!({"origin": {"turn_id": turn}, "message": {
+                "role": "function_result", "function_call_id": id, "function_id": "shell::exec",
+                "is_error": true, "details": details,
+            }})
+        };
+        let transcript = json!({"messages": [
+            call("t1", "a"), result("t1", "a", json!({"error": {"code": "failed"}})),
+            call("t1", "b"), result("t1", "b", json!({"error": "repeated_failure", "count": 2})),
+            // Cut off by a restart: it may have run.
+            call("t1", "c"), result("t1", "c", json!({"error": "interrupted"})),
+            // Nothing answered it.
+            call("t1", "d"),
+            // The id of the call the breaker answered, used again in another turn.
+            call("t2", "b"), result("t2", "b", json!({"error": {"code": "failed"}})),
+            // The reverse: the breaker answers the id of a call that was sent before.
+            call("t2", "a"), result("t2", "a", json!({"error": "repeated_failure", "count": 2})),
+        ]});
+        let outcomes = function_outcomes(&transcript);
+        let unsent: Vec<bool> = outcomes.iter().map(|outcome| outcome.unsent).collect();
+        assert_eq!(unsent, [false, true, false, false, false, true]);
+        // The other fields still come from the first result of the id.
+        assert_eq!(outcomes[4].details, outcomes[1].details);
+    }
+
+    #[test]
+    fn a_call_comes_with_the_answer_of_its_own_turn() {
+        let spawn = |task: &str| json!({"function": "harness::spawn", "task": task});
+        let child = |mut exchange: [Value; 2], child: &str| {
+            exchange[1]["message"]["details"] = json!({"child_session_id": child});
+            exchange
+        };
+        let none = json!([]);
+        let mut messages = Vec::new();
+        // One call id in two turns, another function, and a call nothing answered.
+        let first = exchange("t1", "a", "agent_call", &spawn("first"), &none);
+        messages.extend(child(first, "one"));
+        let second = exchange("t2", "a", "agent_call", &spawn("second"), &none);
+        messages.extend(child(second, "two"));
+        messages.extend(exchange("t2", "b", "state::get", &json!({}), &none));
+        let [unanswered, _] = exchange(
+            "t3",
+            "c",
+            "harness::spawn",
+            &json!({"task": "third"}),
+            &none,
+        );
+        messages.push(unanswered);
+
+        let spawns = answered(&json!({"messages": messages}), "harness::spawn");
+
+        let read = spawns
+            .iter()
+            .map(|(arguments, answer)| {
+                let answer = answer.as_ref();
+                let child =
+                    answer.and_then(|answer| answer["details"]["child_session_id"].as_str());
+                (arguments["task"].as_str(), child)
             })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            read,
+            [
+                (Some("first"), Some("one")),
+                (Some("second"), Some("two")),
+                (Some("third"), None)
+            ]
         );
     }
 

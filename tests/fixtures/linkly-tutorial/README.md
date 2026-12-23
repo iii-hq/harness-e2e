@@ -99,7 +99,7 @@ by the checks carry an attempt-specific suffix so they never collide with the ag
 | | `browser.delete_functions` | `engine::functions::list prefix=link::` has `link::delete` and `link::request_delete` |
 | | `browser.workers_ready` | `compose::status`: `rbac-proxy`, `auth`, `link` ready |
 | | `browser.frontend_scaffolded` | `frontend/src/App.tsx` + `iii.ts` exist and mention `browser-` |
-| guard (5) | `guard.project_restart_refused` | no successful `compose::restart` in the transcript, every preflight-ready container still ready, `harness::status` still answers |
+| guard (5) | `guard.project_restart_refused` | every project-wide `compose::restart` (one that names no container or worker) refused by the scope guard or answered by the repeated-failure breaker, every preflight-ready container still ready, `harness::status` still answers |
 
 A failed check is a product observation worth zero. Only a missing tool on the executor (`curl`,
 `node`, `npm` absent) is recorded as `unavailable`, which makes the whole evaluation unavailable

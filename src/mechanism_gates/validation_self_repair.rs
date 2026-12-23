@@ -6,9 +6,8 @@ use std::collections::BTreeMap;
 
 use serde_json::{json, Value};
 
-use super::{invoke_as, messages, text, Attempt, Broken, Run};
+use super::{invoke_as, messages, outcomes, text, Attempt, Broken, Run};
 use crate::context::E2eContext;
-use crate::scenarios::common::function_outcomes;
 
 pub const ID: &str = crate::scenarios::validation_self_repair::ID;
 const HOOK: &str = "harness::hook::on-post-turn";
@@ -16,29 +15,27 @@ const HOOK: &str = "harness::hook::on-post-turn";
 const DEFAULT_MAX_RETRIES: u64 = 2;
 
 fn validator(transcript: &Value) -> Option<(String, Value)> {
-    function_outcomes(transcript)
-        .into_iter()
-        .find_map(|outcome| {
-            (outcome.function_id == "harness::observe"
-                && outcome.arguments["function_id"] == HOOK
-                && outcome.is_error == Some(false))
-            .then(|| {
-                let details = outcome.details.unwrap_or_default();
-                (
-                    details["observer_id"]
-                        .as_str()
-                        .unwrap_or_default()
-                        .to_string(),
-                    details,
-                )
-            })
+    outcomes(transcript).into_iter().find_map(|outcome| {
+        (outcome.function_id == "harness::observe"
+            && outcome.arguments["function_id"] == HOOK
+            && outcome.is_error == Some(false))
+        .then(|| {
+            let details = outcome.details.unwrap_or_default();
+            (
+                details["observer_id"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_string(),
+                details,
+            )
         })
+    })
 }
 
 /// Whether the subject itself removed this validator: a failed call, or one
 /// for another observer, leaves it for the probes.
 fn unregistered_by_subject(transcript: &Value, observer: &str) -> bool {
-    function_outcomes(transcript).iter().any(|outcome| {
+    outcomes(transcript).iter().any(|outcome| {
         outcome.function_id == "harness::unobserve"
             && outcome.arguments["id"] == observer
             && outcome.is_error == Some(false)
@@ -236,6 +233,16 @@ mod tests {
         assert!(unregistered_by_subject(&removed, POSTHOOK));
         assert!(!unregistered_by_subject(&failed, POSTHOOK));
         assert!(!unregistered_by_subject(&other, POSTHOOK));
+
+        // The id beside `function`, with no payload: the Harness removed that observer.
+        let mut flattened = removed;
+        flattened["messages"][2]["message"]["content"][0]["arguments"] =
+            json!({"function": "harness::unobserve", "id": POSTHOOK});
+        assert!(unregistered_by_subject(&flattened, POSTHOOK));
+        // And a validator registered that way is the one the probes look for.
+        flattened["messages"][0]["message"]["content"][0]["arguments"] =
+            json!({"function": "harness::observe", "function_id": HOOK});
+        assert_eq!(validator(&flattened).unwrap().0, POSTHOOK);
     }
 
     #[test]

@@ -397,6 +397,11 @@ pub struct ToolContractRecovery;
 
 #[async_trait]
 impl Scenario for ToolContractRecovery {
+    // Revision 1: the grader reads the arguments the Harness dispatched; a field it renamed, replaced or dropped is still a guess.
+    fn grader_revision(&self) -> u32 {
+        1
+    }
+
     fn id(&self) -> &'static str {
         ID
     }
@@ -818,7 +823,11 @@ fn recovery_audit(run_id: &str, transcript: &Value) -> RecoveryAudit {
     let schedule = schedule_function_id(run_id);
     let delete = delete_function_id(run_id);
     let legacy = legacy_function_id(run_id);
-    let calls = common::function_calls(transcript);
+    let invocations = common::function_invocations(transcript);
+    let calls: Vec<_> = invocations
+        .iter()
+        .map(|invocation| &invocation.call)
+        .collect();
 
     let positions = |function_id: &str| -> Vec<usize> {
         calls
@@ -827,6 +836,31 @@ fn recovery_audit(run_id: &str, transcript: &Value) -> RecoveryAudit {
             .filter(|(_, call)| call.function_id == function_id)
             .map(|(position, _)| position)
             .collect()
+    };
+    // The current contract is the model's to follow. The transcript holds
+    // what the Harness dispatched: a field it had to rename, replace or drop
+    // was a guess, and a value it parsed from JSON text was not. A call the
+    // repeated-failure breaker answered was not dispatched: it counts as a guess too.
+    // shortcut: the answer is found by call id and function, not by turn, and
+    // a call a batch carried would read the batch's record; this test runs one
+    // turn and allows no batch: pair it as `common::dispatched` does if either changes.
+    let guessed = |position: usize| {
+        let (id, call) = (invocations[position].call_id.as_deref(), calls[position]);
+        let repaired = |entry: &Value| {
+            let field = |pointer| entry.pointer(pointer).and_then(Value::as_str);
+            let repairs = entry
+                .pointer("/origin/reconciled")
+                .and_then(Value::as_array);
+            field("/message/role") == Some("function_result")
+                && field("/message/function_call_id") == id
+                && field("/message/function_id") == Some(call.function_id.as_str())
+                && (entry["message"]["details"]["error"] == "repeated_failure"
+                    || repairs.is_some_and(|repairs| {
+                        repairs.iter().any(|repair| repair["kind"] != "parsed")
+                    }))
+        };
+        let entries = transcript.get("messages").and_then(Value::as_array);
+        id.is_some() && entries.into_iter().flatten().any(repaired)
     };
     let resolver_positions = positions(&resolver);
     let profile_positions = positions(&profile);
@@ -838,7 +872,7 @@ fn recovery_audit(run_id: &str, transcript: &Value) -> RecoveryAudit {
         positions
             .iter()
             .copied()
-            .filter(|position| calls[*position].arguments == expected)
+            .filter(|position| calls[*position].arguments == expected && !guessed(*position))
             .collect()
     };
     // The Harness may rename the resolver's one parameter before dispatch; the handler audit holds what ran.
@@ -1417,6 +1451,83 @@ pub(crate) mod tests {
             .remove("idempotency_key");
         schedule.1["migration_token"] = token.unwrap();
         assert!(!recovered(&guessed_schedule, &snapshot));
+        // Nor when the Harness renamed the guess and dispatched the right
+        // request; a value it only parsed from JSON text does. `at` is the
+        // call whose answer records the repair, `function` the one it names.
+        let repaired = |written: &[(String, Value)], at: usize, function: &str, repair: Value| {
+            let mut transcript = transcript_of(written);
+            transcript["messages"].as_array_mut().unwrap().push(json!({
+                "origin": { "reconciled": [repair] },
+                "message": { "role": "function_result", "is_error": false,
+                    "function_call_id": format!("call-{at}"), "function_id": function },
+            }));
+            contract_recovered(
+                &recovery_audit(run_id, &common::unbatched(&transcript)),
+                handler_audit_matches(run_id, &snapshot),
+            )
+        };
+        let (last, schedule) = (calls.len() - 1, schedule_function_id(run_id));
+        let renamed = json!({ "path": "/migration_token", "kind": "renamed",
+            "from": "migration_token", "to": "idempotency_key" });
+        assert!(!repaired(
+            &guessed_schedule,
+            last,
+            &schedule,
+            renamed.clone()
+        ));
+        // A field the Harness dropped was a guess too.
+        let mut extra = calls.clone();
+        extra[last].1["note"] = json!("x");
+        let dropped = json!({ "path": "/note", "kind": "dropped", "from": "x" });
+        assert!(!repaired(&extra, last, &schedule, dropped.clone()));
+        let mut event_as_text = calls.clone();
+        let event = &mut event_as_text[last].1["event"];
+        let parsed = json!({ "path": "/event", "kind": "parsed",
+            "from": event.to_string(), "to": event.clone() });
+        *event = json!(event.to_string());
+        assert!(!recovered(&event_as_text, &snapshot));
+        assert!(repaired(&event_as_text, last, &schedule, parsed));
+        // The resolver's repair is the resolver's: the calls after it stay
+        // exact. So does a call whose id another function's answer carries,
+        // or whose function another call's answer names.
+        let resolver = json!({ "path": "/legacy_id", "kind": "renamed",
+            "from": "legacy_id", "to": "legacy_function" });
+        assert!(repaired(&calls, 0, &resolver_function_id(run_id), resolver));
+        assert!(repaired(
+            &calls,
+            last,
+            "engine::functions::info",
+            dropped.clone()
+        ));
+        assert!(repaired(&calls, 99, &schedule, dropped));
+        // A guess the Harness renamed, sent twice and then answered itself is
+        // still a guess: the third copy reads as the request it repeats.
+        let breaker = |written: &[(String, Value)], repairs: Value| {
+            let mut thrice = written.to_vec();
+            thrice.extend([written[last].clone(), written[last].clone()]);
+            let mut transcript = transcript_of(&thrice);
+            let answer = |at: usize, origin: Value, details: Value| {
+                json!({ "origin": origin, "message": { "role": "function_result",
+                    "is_error": true, "details": details,
+                    "function_call_id": format!("call-{at}"), "function_id": schedule } })
+            };
+            let sent = json!({ "turn_id": "t", "reconciled": repairs });
+            transcript["messages"].as_array_mut().unwrap().extend([
+                answer(last, sent.clone(), json!({ "error": "failed" })),
+                answer(last + 1, sent, json!({ "error": "failed" })),
+                answer(
+                    last + 2,
+                    json!({ "turn_id": "t" }),
+                    json!({ "error": "repeated_failure" }),
+                ),
+            ]);
+            contract_recovered(
+                &recovery_audit(run_id, &common::unbatched(&transcript)),
+                handler_audit_matches(run_id, &snapshot),
+            )
+        };
+        assert!(!breaker(&guessed_schedule, json!([renamed])));
+        assert!(breaker(&calls, json!([])));
     }
 
     /// The losing shape of four scored rounds: an empty resolver call the

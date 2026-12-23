@@ -89,6 +89,8 @@ impl From<&str> for Reply {
 
 impl Reply {
     fn read(transcript: &Value) -> Self {
+        // The card as the Harness opened it, however the model wrote the call.
+        let transcript = &common::dispatched(transcript);
         let messages = transcript["messages"]
             .as_array()
             .cloned()
@@ -768,6 +770,11 @@ impl Scenario for Journey {
         self.case().id
     }
 
+    // Revision 1: the simulated person reads the question card as the Harness opened it.
+    fn grader_revision(&self) -> u32 {
+        1
+    }
+
     fn title(&self) -> Option<&'static str> {
         Some(self.case().title)
     }
@@ -1146,6 +1153,14 @@ pub(crate) mod tests {
         );
         assert_eq!(said.last().unwrap(), "Palette: forest");
         assert!(run.corrections.is_empty());
+
+        // The questions beside `function`, with no payload: the Harness opens
+        // that card, and the person reads the one it opened.
+        let flattened = json!({ "messages": [{ "message": { "role": "assistant", "content": [{
+            "type": "function_call", "id": "c1", "function_id": "agent_call",
+            "arguments": { "function": "harness::ask", "questions": [
+                { "header": "Palette", "options": [{ "label": "ocean" }] }] } }] } }] });
+        assert_eq!(Reply::read(&flattened).card.unwrap().options, ["ocean"]);
     }
 
     #[test]

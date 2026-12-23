@@ -120,6 +120,11 @@ pub struct ValidationSelfRepair;
 
 #[async_trait]
 impl Scenario for ValidationSelfRepair {
+    // Revision 1: the grader reads the arguments the Harness dispatched.
+    fn grader_revision(&self) -> u32 {
+        1
+    }
+
     fn id(&self) -> &'static str {
         ID
     }

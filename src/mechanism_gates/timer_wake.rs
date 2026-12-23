@@ -3,8 +3,7 @@
 
 use serde_json::Value;
 
-use super::{customs, message_text, messages, text, Broken, Run};
-use crate::scenarios::common::function_outcomes;
+use super::{customs, message_text, messages, outcomes, text, Broken, Run};
 
 pub const ID: &str = crate::scenarios::timer_wake::ID;
 /// How late a timer may fire.
@@ -35,7 +34,7 @@ fn called_at(transcript: &Value, call_id: &str) -> Option<i64> {
 
 /// Whether the run asked for a timer, whatever the registration's outcome.
 pub(super) fn reached(transcript: &Value) -> bool {
-    function_outcomes(transcript).iter().any(|outcome| {
+    outcomes(transcript).iter().any(|outcome| {
         outcome.function_id == "harness::observe"
             && outcome.arguments["function_id"] == "harness::on-timer"
     })
@@ -43,14 +42,11 @@ pub(super) fn reached(transcript: &Value) -> bool {
 
 pub(super) fn gates(run: &Run<'_>) -> Vec<Broken> {
     let mut broken = Vec::new();
-    let Some(timer) = function_outcomes(run.transcript)
-        .into_iter()
-        .find(|outcome| {
-            outcome.function_id == "harness::observe"
-                && outcome.arguments["function_id"] == "harness::on-timer"
-                && outcome.is_error == Some(false)
-        })
-    else {
+    let Some(timer) = outcomes(run.transcript).into_iter().find(|outcome| {
+        outcome.function_id == "harness::observe"
+            && outcome.arguments["function_id"] == "harness::on-timer"
+            && outcome.is_error == Some(false)
+    }) else {
         // No timer was armed: the scenario's own criteria judge that.
         return broken;
     };
@@ -258,6 +254,12 @@ mod tests {
         let malformed = gates_of(woken("sub_1", 7_001, "deepseek-flash"));
 
         assert_eq!(late, ["timer_on_time: fired 5500 ms after its deadline"]);
+        // A registration sent as JSON text is the timer the Harness armed.
+        let mut as_text = woken(SUB, 12_500, "deepseek-flash");
+        let payload = &mut as_text[1]["message"]["content"][0]["arguments"]["payload"];
+        *payload = json!(payload.to_string());
+        assert!(reached(&json!({ "messages": as_text.clone() })));
+        assert_eq!(gates_of(as_text), late);
         assert_eq!(
             early,
             ["timer_on_time: fired 4000 ms after it was armed, asked for 6000"]

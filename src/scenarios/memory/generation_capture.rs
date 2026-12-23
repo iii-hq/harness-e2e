@@ -898,7 +898,17 @@ impl Captured {
             }
             let (_, update) = latest?;
             let generation = update_generation(update)?;
-            if update["session_id"] != session || &update["content"] != content {
+            // The transcript the graders read tells a call as the Harness
+            // dispatched it and a batch as the calls it carried: what the
+            // entry says must be the captured update's, its calls aside.
+            let said = |content: &Value| -> Vec<Value> {
+                let blocks = content.as_array().into_iter().flatten();
+                blocks
+                    .filter(|block| block["type"] != "function_call")
+                    .cloned()
+                    .collect()
+            };
+            if update["session_id"] != session || said(&update["content"]) != said(content) {
                 return None;
             }
             if self.rejected_entries.contains(target)
@@ -1706,6 +1716,16 @@ mod tests {
         let mut captured = data(&request);
         captured.hooks[0]["source_observers"] = json!(["memory-observer"]);
         assert_eq!(captured.delivery(&transcript()), Some(true));
+        // A call told as the graders read it leaves what the entry says; another text does not.
+        let mut viewed = transcript();
+        let said = "/messages/1/message/content";
+        let call =
+            json!({"type":"function_call","id":"c","function_id":"agent_call","arguments":{}});
+        let blocks = viewed.pointer_mut(said).unwrap().as_array_mut().unwrap();
+        blocks.push(call);
+        assert_eq!(captured.delivery(&viewed), Some(true));
+        viewed.pointer_mut(said).unwrap()[0]["text"] = json!("ember.");
+        assert_eq!(captured.delivery(&viewed), None);
         let mut unknown = captured.clone();
         unknown.hooks.clear();
         assert_eq!(unknown.delivery(&transcript()), None);

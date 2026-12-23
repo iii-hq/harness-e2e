@@ -680,7 +680,7 @@ impl Scenario for RepeatedFailureBreaker {
     }
 
     // Revision 1: the grader reads the calls an fp::batch carried.
-    // Revision 2: a carried call accounts for a run of the target only when it got there.
+    // Revision 2: a carried call accounts for a run of the target only when it got there, and the grader reads the arguments the Harness dispatched.
     fn grader_revision(&self) -> u32 {
         2
     }
@@ -809,7 +809,7 @@ impl Scenario for TruncatedCallGuard {
     }
 
     // Revision 1: the grader reads the calls an fp::batch carried.
-    // Revision 2: a cut-short call refused under another code fails the gate.
+    // Revision 2: a cut-short call refused under another code fails the gate, and the grader reads the arguments the Harness dispatched.
     fn grader_revision(&self) -> u32 {
         2
     }

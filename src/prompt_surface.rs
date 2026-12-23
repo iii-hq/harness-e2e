@@ -675,10 +675,6 @@ fn response_language(
 /// `harness::spawn` calls and results in every transcript the run read. Such
 /// a spawn continues its parent's identity (`subagent.rs` `child_agent_id`).
 fn plain_spawns(sessions: &[SessionSurface], parent_agent: Option<&str>) -> BTreeSet<String> {
-    let results = sessions
-        .iter()
-        .flat_map(|session| messages(&session.transcript))
-        .collect::<Vec<_>>();
     sessions
         .iter()
         .filter(|session| match parent_agent {
@@ -688,43 +684,21 @@ fn plain_spawns(sessions: &[SessionSurface], parent_agent: Option<&str>) -> BTre
                 .pointer("/options/agent")
                 .is_none_or(Value::is_null),
         })
-        .flat_map(|session| messages(&session.transcript))
-        .filter(|entry| text(entry, "/message/role") == Some("assistant"))
-        .flat_map(|entry| {
-            entry
-                .pointer("/message/content")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
+        // A spawn as the Harness dispatched it, however the model wrote the
+        // call, with the child its own answer names.
+        .flat_map(|session| {
+            crate::scenarios::common::answered(&session.transcript, "harness::spawn")
         })
-        .filter(|block| block.get("type").and_then(Value::as_str) == Some("function_call"))
-        .filter_map(|call| {
-            let arguments = call.get("arguments")?;
-            // The agent_trigger meta-function wraps the target and its payload.
-            let payload = match text(call, "/function_id")? {
-                "harness::spawn" => arguments,
-                "agent_call" | "agent_trigger"
-                    if text(arguments, "/function") == Some("harness::spawn") =>
-                {
-                    arguments.get("payload")?
-                }
-                _ => return None,
-            };
-            let plain = payload.get("agent").is_none_or(Value::is_null)
+        .filter(|(payload, _)| {
+            payload.get("agent").is_none_or(Value::is_null)
                 && payload
                     .pointer("/options/system_prompt")
-                    .is_none_or(Value::is_null);
-            let id = text(call, "/id")?;
-            plain.then_some(id)
+                    .is_none_or(Value::is_null)
         })
-        .filter_map(|call_id| {
-            results.iter().find_map(|entry| {
-                (text(entry, "/message/role") == Some("function_result")
-                    && text(entry, "/message/function_call_id") == Some(call_id))
-                .then(|| text(entry, "/message/details/child_session_id"))?
-            })
+        .filter_map(|(_, answer)| {
+            let child = answer?["details"]["child_session_id"].as_str()?.to_string();
+            Some(child)
         })
-        .map(str::to_string)
         .collect()
 }
 
@@ -1008,8 +982,36 @@ mod tests {
             "profiled",
             json!({ "task": "t", "agent": "lead" }),
         ));
+        // As the Harness dispatched them: a payload sent as JSON text names
+        // its profile, and fields beside `function` are a spawn all the same.
+        let as_text = json!({ "task": "t", "agent": "lead" }).to_string();
+        spawns.extend(spawn("c4", "profiled_text", json!(as_text)));
+        let mut flattened = spawn("c5", "flattened", json!(null));
+        flattened[0]["message"]["content"][0]["arguments"] =
+            json!({ "function": "harness::spawn", "task": "t" });
+        spawns.extend(flattened);
+        // Call ids repeat from turn to turn: a spawn's child is the one the
+        // answer of its own turn names.
+        let at = |turn: &str, mut entries: Vec<Value>| {
+            for entry in &mut entries {
+                entry["origin"] = json!({ "turn_id": turn });
+            }
+            entries
+        };
+        let earlier = json!({ "task": "t", "agent": "lead" });
+        spawns.extend(at("t1", spawn("c6", "earlier_profiled", earlier)));
+        spawns.extend(at("t2", spawn("c6", "later_plain", json!({ "task": "t" }))));
         let root = session("root", &aid("root", false), "*", spawns);
-        let children = ["plain", "custom", "profiled"].map(|id| {
+        let children = [
+            "plain",
+            "custom",
+            "profiled",
+            "profiled_text",
+            "flattened",
+            "earlier_profiled",
+            "later_plain",
+        ]
+        .map(|id| {
             let mut child = session(id, &aid(id, false), "*", vec![]);
             child.frozen_prompt = Some("Custom.".into());
             child
@@ -1021,9 +1023,11 @@ mod tests {
 
         assert_eq!(
             invariants(&violations),
-            [HarnessInvariant::FrozenPromptDrift]
+            [HarnessInvariant::FrozenPromptDrift; 3]
         );
         assert!(violations[0].detail.starts_with("session plain "));
+        assert!(violations[1].detail.starts_with("session flattened "));
+        assert!(violations[2].detail.starts_with("session later_plain "));
     }
 
     #[test]

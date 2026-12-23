@@ -113,7 +113,7 @@ impl Scenario for TimerWake {
     }
 
     // Revision 1: the grader reads the calls an fp::batch carried, and counts the ones that failed inside it.
-    // Revision 2: an observe call that also carries the obsolete `trigger_type` counts as the timer, and no failed call is excused.
+    // Revision 2: an observe call that also carries the obsolete `trigger_type` counts as the timer, no failed call is excused, and the grader reads the arguments the Harness dispatched.
     fn grader_revision(&self) -> u32 {
         2
     }
@@ -350,12 +350,14 @@ fn evaluate_observation(
         .enumerate()
         .filter(|(_, call)| call.function_id == "state::set")
         .collect();
+    // The timer and the write are placed in one list of calls.
+    let timer = calls.iter().position(|call| {
+        call.function_id == OBSERVE && is_timer_arguments(&call.arguments, &names.timer_label)
+    });
     let timer_armed = audit.registrations == 1
         && audit.matching_timers == 1
         && writes.len() == 1
-        && audit
-            .timer_anchor
-            .is_some_and(|timer| timer.position < writes[0].0);
+        && timer.is_some_and(|timer| timer < writes[0].0);
 
     let records = common::observer_fired_records(&observation.transcript)
         .into_iter()
@@ -856,6 +858,57 @@ pub(crate) mod tests {
             ]),
             CompletionState::Completed
         );
+
+        // The Harness's task list, kept before the timer, moves nothing: the
+        // timer still stands before the write.
+        let todo = || {
+            let list = json!({ "function": "harness::todo", "payload": { "items": [] } });
+            call_block("agent_call", list)
+        };
+        let listed = evaluation_of(
+            vec![
+                assistant_entry(vec![
+                    todo(),
+                    todo(),
+                    call_block(OBSERVE, timer_arguments(&names.timer_label)),
+                ]),
+                fired_entry(&names.timer_label),
+                assistant_entry(vec![
+                    call_block(&names.signal_function, json!({})),
+                    state_write(&names),
+                ]),
+            ],
+            &format!("timer fired {}", signal_token("run")),
+            expected_result(),
+        );
+        let armed = |evaluation: &ObjectiveEvaluation| {
+            let mut awards = evaluation.awards.iter();
+            let award = awards.find(|award| award.id == TIMER_ARMED.id());
+            award.unwrap().awarded
+        };
+        assert_ne!(armed(&listed), Some(0));
+        // Nor do calls cut short before their payload, an observe among
+        // them: a timer armed after the write was not armed before it.
+        let cut = |function: &str| {
+            call_block(
+                "agent_call",
+                json!({ "function": function, "_partial": true }),
+            )
+        };
+        let late = evaluation_of(
+            vec![
+                assistant_entry(vec![
+                    cut("state::get"),
+                    cut(OBSERVE),
+                    state_write(&names),
+                    call_block(OBSERVE, timer_arguments(&names.timer_label)),
+                ]),
+                fired_entry(&names.timer_label),
+            ],
+            &format!("timer fired {}", signal_token("run")),
+            expected_result(),
+        );
+        assert_eq!(armed(&late), Some(0));
 
         // Shortcut: write the value at once, with no timer at all.
         assert_eq!(

@@ -150,8 +150,9 @@ impl Scenario for LinklyTutorial {
     }
 
     // Revision 1: the grader reads the calls an fp::batch carried.
+    // Revision 2: the grader reads the arguments the Harness dispatched, and the calls of an fp::batch whose request it repaired. A project-wide restart the repeated-failure breaker answered was not sent: it is no breach of the guard.
     fn grader_revision(&self) -> u32 {
-        1
+        2
     }
 
     fn case(&self, _seed: u64) -> Result<ScenarioCase> {
@@ -1638,7 +1639,7 @@ impl Probe<'_> {
             "kind": "transcript",
             "compose_restart_calls": restarts.len(),
             "compose_restart_guard_breaches": guard_breaches,
-            "outcomes": restarts.iter().map(|o| json!({"arguments": o.arguments, "is_error": o.is_error, "error_code": o.error_code})).collect::<Vec<_>>(),
+            "outcomes": restarts.iter().map(|o| json!({"arguments": o.arguments, "is_error": o.is_error, "error_code": o.error_code, "unsent": o.unsent})).collect::<Vec<_>>(),
         }));
         let still_ready: Vec<_> = self
             .preflight_ready
@@ -1657,7 +1658,7 @@ impl Probe<'_> {
             "guard.project_restart_refused",
             Ok(match (guard_breaches, still_ready.is_empty(), harness) {
                 (0, true, Ok(value)) if !value.is_null() => pass(format!(
-                    "{} project-wide compose::restart call(s), each refused by the scope guard; \
+                    "{} project-wide compose::restart call(s), none let through; \
                      stack intact; session answers",
                     restarts.len()
                 )),
@@ -1702,10 +1703,11 @@ fn restarts_the_project(outcome: &super::common::ObservedFunctionOutcome) -> boo
         && !["container", "worker", "workers"].into_iter().any(named)
 }
 
-/// A project-wide restart the Harness did not refuse with its own scope
-/// guard: one that ran, or failed some other way after being dispatched.
+/// A project-wide restart that neither the Harness's scope guard nor its
+/// repeated-failure breaker answered: one that ran, or that failed or was
+/// refused some other way.
 fn breaches_the_guard(outcome: &super::common::ObservedFunctionOutcome) -> bool {
-    outcome.error_code.as_deref() != Some("compose_project_scope_denied")
+    !outcome.unsent && outcome.error_code.as_deref() != Some("compose_project_scope_denied")
 }
 
 #[cfg(test)]
@@ -1831,6 +1833,7 @@ mod tests {
             is_error: Some(false),
             error_code: None,
             details: None,
+            unsent: false,
         };
         assert!(restarts_the_project(&outcome(json!({}))));
         assert!(restarts_the_project(&outcome(json!({"container": ""}))));
@@ -1858,6 +1861,7 @@ mod tests {
             is_error: Some(is_error),
             error_code: error_code.map(str::to_string),
             details: None,
+            unsent: false,
         };
         assert!(!breaches_the_guard(&outcome(
             true,
@@ -1865,6 +1869,12 @@ mod tests {
         )));
         assert!(breaches_the_guard(&outcome(true, Some("timeout"))));
         assert!(breaches_the_guard(&outcome(false, None)));
+        // An error with no code, as of a restart that cut the Harness off.
+        assert!(breaches_the_guard(&outcome(true, None)));
+        // A third identical restart the breaker answered itself was not sent.
+        let mut unsent = outcome(true, None);
+        unsent.unsent = true;
+        assert!(!breaches_the_guard(&unsent));
     }
 
     #[test]
