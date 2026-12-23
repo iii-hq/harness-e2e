@@ -285,10 +285,16 @@ fn evaluation_of(
     for call in &mut calls {
         common::as_dispatched(&mut call.arguments, &["filters", "target", "value"]);
     }
+    // A call the Harness refused registered nothing and wrote nothing: the
+    // error counts once, against the clean completion.
+    let refused: Vec<bool> = common::function_outcomes(transcript)
+        .iter()
+        .map(|call| call.is_error == Some(true))
+        .collect();
     let registrations: Vec<_> = calls
         .iter()
         .enumerate()
-        .filter(|(_, call)| call.function_id == OBSERVE)
+        .filter(|(at, call)| call.function_id == OBSERVE && !refused[*at])
         .collect();
     let wakes: Vec<_> = registrations
         .iter()
@@ -301,7 +307,7 @@ fn evaluation_of(
     let writes: Vec<_> = calls
         .iter()
         .enumerate()
-        .filter(|(_, call)| call.function_id == "state::set")
+        .filter(|(at, call)| call.function_id == "state::set" && !refused[*at])
         .collect();
     let exact_source_write = writes.len() == 1
         && writes[0].1.arguments
@@ -789,6 +795,18 @@ pub(crate) mod tests {
             &[woken],
         );
         check(|r| r.totals.function_call_errors = 1, &[clean]);
+        // An observe and a write the Harness refused, each sent again.
+        let refused: Edit = |r| {
+            for (id, function_id) in [("observe", OBSERVE), ("write", "state::set")] {
+                let mut call = block(function_id, json!({}));
+                call["id"] = json!(id);
+                r.calls.insert(0, call);
+                r.records.push(json!({"message": {"role": "function_result",
+                    "function_call_id": id, "function_id": function_id, "is_error": true}}));
+            }
+            r.totals.function_call_errors = 2;
+        };
+        check(refused, &[clean]);
         check(|r| r.totals.active_bindings = 1, &[clean]);
         // Objects sent as JSON text: the Harness parsed them before the call.
         let as_text: Edit = |r| {
