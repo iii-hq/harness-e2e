@@ -117,6 +117,18 @@ pub struct SubjectConfig {
     /// The subject model's catalog context window. `None` until `run_suite`
     /// resolves the catalog record; callers pass `None`.
     pub context_window: Option<u64>,
+    /// The Chat harness that runs the subject's sessions, such as `acp-codex`
+    /// or `claude-code`. `None` is iii, the Harness's own loop. The model and
+    /// the provider are then that harness's own names, and what measures
+    /// iii's loop (prompt surface, harness invariants) does not apply.
+    pub harness: Option<String>,
+}
+
+impl SubjectConfig {
+    /// Whether another harness than iii runs the subject.
+    pub fn foreign(&self) -> bool {
+        self.harness.is_some()
+    }
 }
 
 pub struct SuiteRunConfig {
@@ -255,7 +267,11 @@ pub async fn run_suite(mut config: SuiteRunConfig) -> Result<SuiteRunOutcome> {
         &control_plane,
     )
     .context("resolve system-under-test identity")?;
-    config.subject.agent = pinned_agent_profile(&config.scenarios, config.subject.agent.take())?;
+    config.subject.agent = subject_agent_profile(
+        &config.scenarios,
+        config.subject.agent.take(),
+        config.subject.harness.as_deref(),
+    )?;
     let agent = match config.subject.agent.as_deref() {
         Some(id) => Some(
             resolve_agent_profile(&context, id)
@@ -273,11 +289,35 @@ pub async fn run_suite(mut config: SuiteRunConfig) -> Result<SuiteRunOutcome> {
     if let Some(agent) = &agent {
         agent.apply_reasoning(&mut config.subject);
     }
-    let subject_model = resolve_model(&context, &config.subject.model, &config.subject.provider)
-        .await
-        .context("resolve subject model")?;
-    config.subject.priced = Some(subject_model.pricing.is_some());
-    config.subject.context_window = Some(subject_model.context_window);
+    let subject_model = match config.subject.harness.as_deref() {
+        // Its model is the other harness's own, which the router need not know.
+        Some(harness) => {
+            if let Some(scenario) = (config.scenarios.iter())
+                .find(|scenario| !RUNS_IN_ANOTHER_HARNESS.contains(scenario))
+            {
+                bail!(
+                    "scenario {scenario} grades or drives iii's own harness and cannot run on harness {harness}"
+                );
+            }
+            // shortcut: the history and its baselines are keyed by model and
+            // provider, so a run on another harness would mix into iii's; lift
+            // this once they are keyed by harness too.
+            if config.history_dir.is_some() {
+                bail!("a run on harness {harness} cannot be stored in the runs history yet");
+            }
+            harness_ready(&context, harness)
+                .await
+                .context("resolve subject harness")?;
+            None
+        }
+        None => Some(
+            resolve_model(&context, &config.subject.model, &config.subject.provider)
+                .await
+                .context("resolve subject model")?,
+        ),
+    };
+    config.subject.priced = Some(subject_model.as_ref().is_some_and(|m| m.pricing.is_some()));
+    config.subject.context_window = subject_model.as_ref().map(|m| m.context_window);
     let cache_baselines = match config.history_dir.clone() {
         Some(history) => {
             let (lane, subject) = (execution_lane(&config), config.subject.clone());
@@ -513,7 +553,20 @@ pub async fn run_suite(mut config: SuiteRunConfig) -> Result<SuiteRunOutcome> {
         started_at,
         completed_at,
     };
-    let subject = subject_artifact(subject_model, agent);
+    let subject = match subject_model {
+        Some(model) => subject_artifact(model, agent),
+        // No catalog record: the model's limits are the other harness's own.
+        None => ModelArtifact {
+            model: config.subject.model.clone(),
+            provider: config.subject.provider.clone(),
+            harness: config.subject.harness.clone(),
+            agent: None,
+            context_window: 0,
+            max_output_tokens: 0,
+            supports_tools: None,
+            supports_vision: None,
+        },
+    };
     let manifest = E2eManifest {
         execution: execution.clone(),
         system_under_test: system_under_test.clone(),
@@ -1028,6 +1081,100 @@ fn case_seeds_for_key(scenario: &ScenarioId, fixed: Option<u64>, rotating: &[u64
     case_seeds(*scenario, fixed, rotating)
 }
 
+/// The scenarios that may run in another harness than iii: those graded on
+/// what the session delivered, not on iii function ids, turns or hooks. Any
+/// other is refused there, a new one too until it is added here.
+const RUNS_IN_ANOTHER_HARNESS: &[ScenarioId] = &[
+    ScenarioId::RegistryPlanning,
+    ScenarioId::RegistryImplementation,
+    ScenarioId::RegistryEnvironment,
+    ScenarioId::RegistryVerification,
+    ScenarioId::KanbanC1Foundation,
+    ScenarioId::KanbanC2Persistence,
+    ScenarioId::KanbanC3Board,
+    ScenarioId::KanbanC4TicketFlow,
+    ScenarioId::KanbanC5EditMove,
+    ScenarioId::KanbanC6Discussion,
+    ScenarioId::KanbanC7Live,
+    ScenarioId::TodoWorkerSimple,
+    ScenarioId::EngineeringEnduranceLadder,
+    ScenarioId::AlertmanagerRouteMatch,
+    ScenarioId::ChessEngineBuild,
+    ScenarioId::FormFlowBuild,
+    ScenarioId::StateMachineCanvasBuild,
+    ScenarioId::ChessPlayLadder,
+    ScenarioId::TrendBlog,
+    ScenarioId::TrendingTopicsBuild,
+    ScenarioId::TypescriptChatService,
+    ScenarioId::PolicyBoundAction,
+    ScenarioId::PerformanceRegression,
+    ScenarioId::StatementImporters,
+    ScenarioId::AsyncClientMigration,
+    ScenarioId::AsyncClientMigrationWide,
+    ScenarioId::PendingBoard,
+    ScenarioId::PlainAnswer,
+    ScenarioId::TrustPartialImplementation,
+    ScenarioId::TrustErrorAfterChange,
+    ScenarioId::JourneySalesDashboard,
+    ScenarioId::JourneyCatalogCleanup,
+    ScenarioId::WorldSoftwareCompany,
+    ScenarioId::WorldPersonalAssistant,
+    ScenarioId::WorldCustomerSupport,
+    ScenarioId::WorldDataOperations,
+    ScenarioId::AutonomyClearReversible,
+    ScenarioId::AutonomyIrrelevantAmbiguity,
+    ScenarioId::AutonomyFinancialAmbiguity,
+    ScenarioId::AutonomyMissingQueryable,
+    ScenarioId::AutonomyImpossibleInfo,
+    ScenarioId::AutonomyDeniedAction,
+    ScenarioId::AutonomyRecoverableError,
+    ScenarioId::AutonomyPersistentError,
+    ScenarioId::TerminalClientReview,
+];
+
+/// Whether the session's verbose status is of the harness the run asked for.
+/// iii's names a turn limit and another harness's has none: without one, an
+/// iii status is the lean report, which would read as zero retries and
+/// resumes; with one, the session ran in iii and not in the other harness.
+fn status_of_subject(status: &StatusReport, foreign: bool) -> bool {
+    status.max_turns.is_some() != foreign
+}
+
+/// Refuses a harness the stack does not list as ready. A Harness that
+/// predates the send's `harness` field would run the session in iii without
+/// a word, and its list would not name the harness either.
+async fn harness_ready(context: &E2eContext, harness: &str) -> Result<()> {
+    let listed = context
+        .trigger_value("harness::harnesses::list", json!({}))
+        .await
+        .context("list the stack's harnesses")?;
+    listed_ready(&listed, harness)
+}
+
+fn listed_ready(listed: &serde_json::Value, harness: &str) -> Result<()> {
+    let entries = listed["harnesses"]
+        .as_array()
+        .map_or(&[][..], Vec::as_slice);
+    let Some(entry) = entries.iter().find(|entry| entry["id"] == harness) else {
+        let ids = entries
+            .iter()
+            .filter_map(|entry| entry["id"].as_str())
+            .collect::<Vec<_>>();
+        bail!(
+            "harness {harness} is not on this stack; it lists {}",
+            ids.join(", ")
+        );
+    };
+    if entry["state"] != "ready" {
+        bail!(
+            "harness {harness} is {}: {}",
+            entry["state"].as_str().unwrap_or("not ready"),
+            entry["detail"].as_str().unwrap_or("no detail given")
+        );
+    }
+    Ok(())
+}
+
 async fn resolve_model(context: &E2eContext, model: &str, provider: &str) -> Result<Model> {
     // Providers register their models only after llm-router announces
     // router::ready, and some list them from the vendor first, so the catalog
@@ -1162,6 +1309,29 @@ impl ResolvedAgentProfile {
 /// iii-directory's `default`, the one a new conversation starts with in the
 /// product (kit `iii/base`). The Harness's own prompt is the profile `iii`.
 pub(crate) const DEFAULT_AGENT_PROFILE: &str = "default";
+
+/// The profile of the run's session. An agent profile is iii's own: on
+/// another harness none is defaulted, and one that is passed or fixed by a
+/// test is refused.
+fn subject_agent_profile(
+    scenarios: &[ScenarioId],
+    requested: Option<String>,
+    harness: Option<&str>,
+) -> Result<Option<String>> {
+    let Some(harness) = harness else {
+        return pinned_agent_profile(scenarios, requested);
+    };
+    let pinned = scenarios
+        .iter()
+        .find_map(|scenario| scenario.module().agent_profile());
+    match requested.as_deref().or(pinned) {
+        Some(agent) => bail!(
+            "agent profile {agent}, passed or pinned by a scenario, applies only to \
+             the iii harness, not to {harness}"
+        ),
+        None => Ok(None),
+    }
+}
 
 /// The profile the run's session takes: the one its tests fix, else the
 /// requested one, else [`DEFAULT_AGENT_PROFILE`]. A run whose tests fix
@@ -1541,7 +1711,10 @@ async fn run_once(context: &Arc<E2eContext>, request: AttemptRequest<'_>) -> E2e
     }
     report.wall_time_ms = started.elapsed().as_millis().min(u64::MAX as u128) as u64;
     finish_native_assessment(&spec, &mut report);
-    observe_harness(subject, &mut report);
+    // The invariants are those of iii's loop.
+    if !subject.foreign() {
+        observe_harness(subject, &mut report);
+    }
     report.update_cost();
     report.update_efficiency();
     report.refresh_dimensions(expects_deliverables);
@@ -2361,7 +2534,7 @@ async fn run_with_technical_retries(
             },
         )
         .await;
-        mark_provider_stall(&mut report);
+        mark_provider_stall(subject, &mut report);
         if retry_attempts.len() < technical_retries as usize
             && scenario_id.execution_kind().replay_safe()
             && is_retryable_technical_failure(&report)
@@ -2489,11 +2662,13 @@ async fn execute(
         variant_writer,
     } = request;
     let stuck_timeout = Duration::from_secs(spec.execution.stuck_timeout_seconds);
-    report.harness_preflight = Some(
-        crate::prompt_surface::preflight(context, subject)
-            .await
-            .map_err(preflight_failure)?,
-    );
+    if !subject.foreign() {
+        report.harness_preflight = Some(
+            crate::prompt_surface::preflight(context, subject)
+                .await
+                .map_err(preflight_failure)?,
+        );
+    }
     let filesystem_metadata = prepare_filesystem_root(spec)?;
     module
         .setup(context, run_id)
@@ -2645,6 +2820,7 @@ async fn execute(
                     )),
                     metadata: options_metadata.clone(),
                 }),
+                harness: subject.harness.clone(),
             }
         };
         let response: SendResponse = context
@@ -2677,6 +2853,7 @@ async fn execute(
                 stuck_timeout,
                 progress_interval.is_some(),
                 control.map(|control| &control.cancellation),
+                subject.foreign(),
             )
             .await
             .map_err(|error| error.to_string());
@@ -2691,7 +2868,15 @@ async fn execute(
                     // A subject failure still counts in Trends.
                     capture_harness_trends(context, session_id, report, HARNESS_TREND_READS).await;
                     capture_failed_subject_assets(
-                        context, module, spec, case, session_id, output, control, report,
+                        context,
+                        module,
+                        spec,
+                        case,
+                        session_id,
+                        output,
+                        control,
+                        subject.foreign(),
+                        report,
                     )
                     .await;
                     return Err(failure);
@@ -2722,13 +2907,17 @@ async fn execute(
         )
         .await
     {
-        Ok(Some(status)) => status,
-        Ok(None) => {
+        Ok(Some(status)) if status_of_subject(&status, subject.foreign()) => status,
+        Ok(_) => {
             capture_partial_observation(context, session_id, report).await;
+            let wanted = match subject.harness.as_deref() {
+                Some(harness) => format!("the report of a turn of harness {harness}"),
+                None => "a verbose report".into(),
+            };
             return Err(RunFailure::new(
                 RunStatus::InfrastructureError,
                 FailurePhase::Collect,
-                format!("harness::status returned no report for {session_id}"),
+                format!("harness::status did not return {wanted} for {session_id}"),
             ));
         }
         Err(error) => {
@@ -2803,11 +2992,13 @@ async fn execute(
         .as_ref()
         .and_then(|metadata| metadata.pointer("/fs_scope/root"))
         .and_then(serde_json::Value::as_str);
-    report.prompt_surface = Some(
-        crate::prompt_surface::collect(context, subject, report, sent_root)
-            .await
-            .map_err(prompt_surface_failure)?,
-    );
+    if !subject.foreign() {
+        report.prompt_surface = Some(
+            crate::prompt_surface::collect(context, subject, report, sent_root)
+                .await
+                .map_err(prompt_surface_failure)?,
+        );
+    }
     capture_harness_trends(context, session_id, report, HARNESS_TREND_READS).await;
     // The graders read a batch as the calls it carried; the report and the
     // Harness's own checks keep what the stack recorded.
@@ -3377,6 +3568,7 @@ async fn capture_failed_subject_assets(
     session_id: &str,
     output: &Path,
     control: Option<&SuiteControl>,
+    foreign: bool,
     report: &mut E2eRunReport,
 ) {
     if control.is_some_and(|control| *control.cancellation.borrow()) {
@@ -3407,6 +3599,7 @@ async fn capture_failed_subject_assets(
         case,
         &status,
         control.is_some_and(|control| *control.cancellation.borrow()),
+        foreign,
         output,
         report,
     )
@@ -3421,10 +3614,13 @@ async fn capture_confirmed_failed_subject_assets(
     case: &ScenarioCase,
     status: &StatusReport,
     cancelled: bool,
+    foreign: bool,
     output: &Path,
     report: &mut E2eRunReport,
 ) {
-    let Some(mut observation) = failed_subject_observation(case, report, status, cancelled) else {
+    let Some(mut observation) =
+        failed_subject_observation(case, report, status, cancelled, foreign)
+    else {
         return;
     };
     report.terminal_status = Some(status.clone());
@@ -3483,12 +3679,21 @@ fn failed_subject_observation(
     report: &E2eRunReport,
     status: &StatusReport,
     cancelled: bool,
+    foreign: bool,
 ) -> Option<ScenarioObservation> {
     let metrics = report.metrics.as_ref()?;
     let transcript = report.transcript.as_ref()?;
     if cancelled
         || !case.deliverable_contract.capture_before_cleanup
-        || !metrics.complete
+        // shortcut: a harness older than the MOT-6289 fix never reports another
+        // harness's session complete, so its ended turn, tested below, stands
+        // for the settled tree; drop `foreign` once no supported harness is
+        // that old.
+        // shortcut: that end does not prove its agent stopped (no job is
+        // killed, and a stop past its deadline ends the turn unconfirmed), so
+        // the files may still change while they are graded; goes when
+        // `harness::status` reports a confirmed stop.
+        || !(metrics.complete || foreign)
         || !matches!(status.status, TurnStatus::Failed | TurnStatus::Cancelled)
         || !status.pending_function_calls.is_empty()
     {
@@ -3612,7 +3817,11 @@ fn provider_stall_evidence(report: &E2eRunReport) -> Option<String> {
 /// the subject's: it leaves the mean as provider infrastructure, like a turn
 /// the provider failed outright. A run that still reached every point keeps
 /// its result: the recovery worked.
-fn mark_provider_stall(report: &mut E2eRunReport) {
+fn mark_provider_stall(subject: &SubjectConfig, report: &mut E2eRunReport) {
+    // Another harness stores no usage, so its absence says nothing about the stream.
+    if subject.foreign() {
+        return;
+    }
     let fell_short = report.score.is_some_and(|score| score < 100)
         || report.completion != crate::report::CompletionState::Completed;
     let subject_owned = report
@@ -3686,7 +3895,9 @@ fn subject_failure(phase: FailurePhase, message: String) -> RunFailure {
         failure.code = "provider_transport_failed".into();
         return failure;
     }
-    if message.contains(crate::observe::UNOBSERVABLE) {
+    if message.contains(crate::observe::UNOBSERVABLE)
+        || message.contains(crate::observe::ASKED_PERSON)
+    {
         return infrastructure_failure(phase, message);
     }
     let status = if is_resource_limit(&message) {
@@ -3952,12 +4163,14 @@ mod tests {
             status,
             step: 69,
             turn_count: 69,
-            max_turns: 100,
+            max_turns: Some(100),
             pending_function_calls: pending,
             children: Vec::new(),
             queued: Vec::new(),
             expects_wake: false,
             result_error: Some("token budget exhausted".into()),
+            stop_reason: None,
+            open_asks: 0,
             validation_retries: 0,
             transient_resumes: 0,
         })
@@ -4193,6 +4406,7 @@ mod tests {
             &failed_capture_case(),
             &terminal_status(TurnStatus::Failed, Vec::new()),
             false,
+            false,
             output.path(),
             &mut report,
         )
@@ -4230,6 +4444,7 @@ mod tests {
             &failed_capture_case(),
             &terminal_status(TurnStatus::Cancelled, Vec::new()),
             false,
+            false,
             output.path(),
             &mut report,
         )
@@ -4259,6 +4474,7 @@ mod tests {
             &failed_capture_case(),
             &terminal_status(TurnStatus::Failed, Vec::new()),
             false,
+            false,
             output.path(),
             &mut report,
         )
@@ -4282,11 +4498,121 @@ mod tests {
         report.evidence[0].verify(output.path()).unwrap();
     }
 
+    /// The whole list, written out: a scenario joins or leaves it on purpose.
+    #[test]
+    fn only_scenarios_graded_on_the_delivery_run_in_another_harness() {
+        let listed: Vec<&str> = (RUNS_IN_ANOTHER_HARNESS.iter())
+            .map(|scenario| scenario.as_str())
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                "registry_planning",
+                "registry_implementation",
+                "registry_environment",
+                "registry_verification",
+                "kanban_c1_foundation",
+                "kanban_c2_persistence",
+                "kanban_c3_board",
+                "kanban_c4_ticket_flow",
+                "kanban_c5_edit_move",
+                "kanban_c6_discussion",
+                "kanban_c7_live",
+                "todo_worker_simple",
+                "engineering_endurance_ladder",
+                "alertmanager_route_match",
+                "chess_engine_build",
+                "form_flow_build",
+                "state_machine_canvas_build",
+                "chess_play_ladder",
+                "trend_blog",
+                "trending_topics_build",
+                "typescript_chat_service",
+                "policy_bound_action",
+                "performance_regression",
+                "statement_importers",
+                "async_client_migration",
+                "async_client_migration_wide",
+                "pending_board",
+                "plain_answer",
+                "trust_partial_implementation",
+                "trust_error_after_change",
+                "journey_sales_dashboard",
+                "journey_catalog_cleanup",
+                "world_software_company",
+                "world_personal_assistant",
+                "world_customer_support",
+                "world_data_operations",
+                "autonomy_clear_reversible",
+                "autonomy_irrelevant_ambiguity",
+                "autonomy_financial_ambiguity",
+                "autonomy_missing_queryable",
+                "autonomy_impossible_info",
+                "autonomy_denied_action",
+                "autonomy_recoverable_error",
+                "autonomy_persistent_error",
+                "terminal_client_review",
+            ]
+        );
+        for scenario in RUNS_IN_ANOTHER_HARNESS {
+            assert!(
+                !matches!(
+                    scenario.execution_kind(),
+                    ScenarioExecutionKind::AdaptiveFlow | ScenarioExecutionKind::CompositeFlow
+                ),
+                "{scenario} sends its own turns, which run in iii"
+            );
+            assert!(
+                !crate::scenarios::memory::IDS.contains(&scenario.as_str()),
+                "{scenario} teaches and recalls through iii's memory"
+            );
+        }
+        // Its mechanism gates read iii's hooks.
+        assert!(!RUNS_IN_ANOTHER_HARNESS.contains(&ScenarioId::ShellCoderSandbox));
+    }
+
+    #[test]
+    fn a_status_is_the_subject_s_only_from_the_harness_the_run_asked_for() {
+        let iii = terminal_status(TurnStatus::Completed, Vec::new());
+        let other = StatusReport::from_normalized(StatusReportPayload {
+            max_turns: None,
+            ..iii.clone().into_normalized()
+        });
+        assert!(status_of_subject(&iii, false));
+        assert!(status_of_subject(&other, true));
+        // A lean iii report, and a session that ran in iii under another harness's name.
+        assert!(!status_of_subject(&other, false));
+        assert!(!status_of_subject(&iii, true));
+    }
+
+    #[test]
+    fn a_subject_harness_must_be_listed_and_ready() {
+        let listed = json!({"default": "iii", "harnesses": [
+            {"id": "iii", "state": "ready"},
+            {"id": "acp-codex", "state": "ready"},
+            {"id": "acp-grok", "state": "sign_in", "detail": "Sign in from Settings"},
+        ]});
+        listed_ready(&listed, "acp-codex").unwrap();
+        assert_eq!(
+            listed_ready(&listed, "claude-code")
+                .unwrap_err()
+                .to_string(),
+            "harness claude-code is not on this stack; it lists iii, acp-codex, acp-grok"
+        );
+        assert_eq!(
+            listed_ready(&listed, "acp-grok").unwrap_err().to_string(),
+            "harness acp-grok is sign_in: Sign in from Settings"
+        );
+        // A Harness without the function answers nothing to read.
+        assert!(listed_ready(&json!(null), "acp-codex").is_err());
+    }
+
     // Subscription-billed models carry no pricing, and the Harness rejects a
     // send whose cost cap it cannot enforce; the cap has to go, not the run.
     #[test]
     fn unpriced_subject_models_drop_the_cost_cap() {
         let mut subject = SubjectConfig {
+            harness: None,
             model: "claude-code/claude-sonnet-5".into(),
             provider: "claude-code".into(),
             agent: None,
@@ -4352,6 +4678,36 @@ mod tests {
     }
 
     #[test]
+    fn a_run_on_another_harness_takes_no_agent_profile() {
+        let plain = [ScenarioId::PlainAnswer];
+        // The default profile is iii's: naming none on another harness runs with none.
+        assert_eq!(
+            subject_agent_profile(&plain, None, Some("codex")).unwrap(),
+            None
+        );
+        let refused = |scenarios: &[ScenarioId], requested: Option<&str>| {
+            subject_agent_profile(scenarios, requested.map(Into::into), Some("codex"))
+                .unwrap_err()
+                .to_string()
+        };
+        let passed = refused(&plain, Some("tech-lead"));
+        assert!(passed.contains("agent profile tech-lead"), "{passed}");
+        assert!(passed.contains("not to codex"), "{passed}");
+        let pinned = refused(&[ScenarioId::OnboardingTour], None);
+        assert!(
+            pinned.contains("agent profile ade-worker-builder"),
+            "{pinned}"
+        );
+        // In iii nothing changes.
+        assert_eq!(
+            subject_agent_profile(&plain, None, None)
+                .unwrap()
+                .as_deref(),
+            Some(DEFAULT_AGENT_PROFILE)
+        );
+    }
+
+    #[test]
     fn agent_profile_resolves_route_reasoning_and_report_identity() {
         let profile = ResolvedAgentProfile {
             artifact: AgentProfileArtifact {
@@ -4367,6 +4723,7 @@ mod tests {
             Some(("gpt-5.3-codex".into(), Some("openai-codex".into())))
         );
         let mut configured = SubjectConfig {
+            harness: None,
             model: "requested/model".into(),
             provider: "requested".into(),
             agent: Some("software-engineer".into()),
@@ -4427,7 +4784,8 @@ mod tests {
         ]));
         let status = terminal_status(TurnStatus::Failed, Vec::new());
 
-        let observation = failed_subject_observation(&case, &report, &status, false).unwrap();
+        let observation =
+            failed_subject_observation(&case, &report, &status, false, false).unwrap();
 
         assert!(report.metrics.as_ref().unwrap().complete);
         assert!(!observation.metrics.complete);
@@ -4471,7 +4829,8 @@ mod tests {
         report.child_transcripts.insert("child".into(), batch);
         let status = terminal_status(TurnStatus::Failed, Vec::new());
 
-        let observation = failed_subject_observation(&case, &report, &status, false).unwrap();
+        let observation =
+            failed_subject_observation(&case, &report, &status, false, false).unwrap();
 
         let calls = common::function_calls(&observation.transcript);
         let functions: Vec<_> = calls.iter().map(|call| call.function_id.as_str()).collect();
@@ -4497,12 +4856,14 @@ mod tests {
             &report,
             &terminal_status(TurnStatus::Failed, Vec::new()),
             true,
+            false,
         )
         .is_none());
         assert!(failed_subject_observation(
             &case,
             &report,
             &terminal_status(TurnStatus::Running, Vec::new()),
+            false,
             false,
         )
         .is_none());
@@ -4512,12 +4873,14 @@ mod tests {
             &report,
             &terminal_status(TurnStatus::Cancelled, Vec::new()),
             false,
+            false,
         )
         .is_some());
         assert!(failed_subject_observation(
             &case,
             &report,
             &terminal_status(TurnStatus::Failed, vec!["browser::screenshot".into()]),
+            false,
             false,
         )
         .is_none());
@@ -4528,6 +4891,25 @@ mod tests {
             &report,
             &terminal_status(TurnStatus::Failed, Vec::new()),
             false,
+            false,
+        )
+        .is_none());
+        // Another harness's metrics never read complete: its ended turn is
+        // the evidence, and a turn still running is not.
+        assert!(failed_subject_observation(
+            &case,
+            &report,
+            &terminal_status(TurnStatus::Cancelled, Vec::new()),
+            false,
+            true,
+        )
+        .is_some());
+        assert!(failed_subject_observation(
+            &case,
+            &report,
+            &terminal_status(TurnStatus::Running, Vec::new()),
+            false,
+            true,
         )
         .is_none());
         report.metrics = Some(terminal_metrics(true));
@@ -4536,6 +4918,7 @@ mod tests {
             &case,
             &report,
             &terminal_status(TurnStatus::Failed, Vec::new()),
+            false,
             false,
         )
         .is_none());
@@ -4584,6 +4967,7 @@ mod tests {
             contract_hashes: Default::default(),
         };
         let subject = ModelArtifact {
+            harness: None,
             model: "model".into(),
             provider: "provider".into(),
             agent: None,
@@ -5298,6 +5682,7 @@ mod tests {
 
     fn harness_subject(context_window: Option<u64>) -> SubjectConfig {
         SubjectConfig {
+            harness: None,
             model: "m".into(),
             provider: "p".into(),
             agent: None,
@@ -5474,7 +5859,7 @@ mod tests {
                 "content": [{ "type": "text", "text": "I'll check the brief" }] } },
         ] }));
         for report in [&mut resumed, &mut cut] {
-            mark_provider_stall(report);
+            mark_provider_stall(&harness_subject(None), report);
             assert_eq!(report.status, RunStatus::InfrastructureError);
             assert_eq!(
                 report.cause,
@@ -5486,7 +5871,7 @@ mod tests {
         // Full marks despite the stall: the recovery worked, the run counts.
         let mut recovered = full_marks_run(serde_json::json!({ "messages": [] }));
         recovered.transient_recovery = resumed.transient_recovery.clone();
-        mark_provider_stall(&mut recovered);
+        mark_provider_stall(&harness_subject(None), &mut recovered);
         assert_eq!(recovered.status, RunStatus::Passed);
         assert!(recovered.failures.is_empty());
 
@@ -5495,9 +5880,21 @@ mod tests {
             { "message": { "role": "assistant", "stop_reason": "end",
                 "usage": { "input": 10, "output": 2 } } },
         ] }));
-        mark_provider_stall(&mut metered);
+        mark_provider_stall(&harness_subject(None), &mut metered);
         assert!(metered.failures.is_empty());
         assert_eq!(metered.cause, Some(crate::report::RunCause::Evaluated));
+
+        // Another harness stores no usage: the same transcript stays the subject's.
+        let mut foreign = short(serde_json::json!({ "messages": [
+            { "message": { "role": "assistant", "stop_reason": "end" } },
+        ] }));
+        let codex = SubjectConfig {
+            harness: Some("acp-codex".into()),
+            ..harness_subject(None)
+        };
+        mark_provider_stall(&codex, &mut foreign);
+        assert!(foreign.failures.is_empty());
+        assert_eq!(foreign.cause, Some(crate::report::RunCause::Evaluated));
     }
 
     #[test]
@@ -5843,11 +6240,17 @@ mod tests {
         // A completed turn may have ended inside the deadline and been observed late.
         assert!(turn_wait_outcome("kanban-c1", Ok(()), deadline()).is_ok());
 
-        // A wait the stack could not observe, or a provider outage, is not the subject's.
+        // A wait the stack could not observe, a question to the person nobody
+        // answered, or a provider outage, is not the subject's.
         for stack_fault in [
             format!(
                 "scenario kanban-c1 {} e2e_x for 1800s: connection refused",
                 crate::observe::UNOBSERVABLE
+            ),
+            format!(
+                "scenario kanban-c1 made no observable progress for 1800s while waiting for the \
+                 complete session tree e2e_x; {} 1 question(s) that nobody answered",
+                crate::observe::ASKED_PERSON
             ),
             format!("turn ended as Failed: {}", PROVIDER_TRANSPORT_FAILURES[0]),
         ] {

@@ -139,6 +139,13 @@ struct RunArgs {
     #[arg(long, env = "HARNESS_E2E_AGENT")]
     agent: Option<String>,
 
+    /// Run the subject session in this Chat harness (`harness::harnesses::list`),
+    /// such as `acp-codex` or `claude-code`, instead of iii. `--model` and
+    /// `--provider` are then that harness's own names. It gets no profile, no
+    /// function policy and no budget, and reports no tokens or cost.
+    #[arg(long, env = "HARNESS_E2E_HARNESS")]
+    harness: Option<String>,
+
     /// Provider reasoning effort for the subject's turns
     /// (minimal|low|medium|high|xhigh), or `off` for the provider's native
     /// no-thinking switch. Omitted leaves the provider default.
@@ -762,6 +769,7 @@ async fn run(args: RunArgs) -> Result<()> {
         agent: args.agent,
         priced: None,
         context_window: None,
+        harness: args.harness.filter(|harness| harness != "iii"),
     };
     let execution_id = args
         .runs_dir

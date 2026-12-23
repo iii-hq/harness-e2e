@@ -1117,6 +1117,53 @@ cargo run --locked --bin harness-e2e -- run \
   --scenario todo_worker_simple
 ```
 
+Run a scenario in another Chat harness of that stack, to compare it with iii:
+
+```bash
+cargo run --locked --bin harness-e2e -- run \
+  --url ws://127.0.0.1:49134 \
+  --harness acp-codex \
+  --model gpt-6.3-astra \
+  --provider acp-codex \
+  --scenario plain_answer
+```
+
+`--harness` (or `HARNESS_E2E_HARNESS`) takes an id that
+`harness::harnesses::list` reports as `ready`, such as `acp-codex` (the
+`acp-client` worker) or `claude-code` (the `provider-claude-code` worker).
+`--model` and `--provider` are then that harness's own names, from
+`<namespace>::harness::models`. Such a run differs from one in iii:
+
+- The other harness reads only the message, the model, the reasoning effort
+  and the filesystem root of the send. It gets no agent profile (`--agent` is
+  refused), no function policy, no budget and no output contract.
+- It reports no tokens and no cost. The report's subject names the harness,
+  with model limits of 0.
+- The checks of iii's own loop are skipped: the prompt surface and the harness
+  invariants.
+- Only the scenarios in `RUNS_IN_ANOTHER_HARNESS` (`src/suite.rs`) run there:
+  those graded on what the session delivered. Every other one is refused
+  before the session starts, such as `minimal_path` and
+  `git_regression_forensics`, which grade calls to iii functions.
+- The lookup gate of `terminal_client_review` reads the other harness's shell
+  commands (`agent::execute` and `claude-code::Bash`), as it reads iii's. An
+  ACP agent that sends no command is read by the title of its call.
+- `--runs-dir` is refused: the runs history is keyed by model and provider,
+  not by harness.
+- The stuck timeout sees progress only in the function calls of the
+  transcript: a turn that makes none for that long is stopped.
+- A question to the person, such as Claude Code's folder-trust card, ends the
+  other harness's turn, and its answer opens the turn that goes on. The run
+  waits for that turn. A question nobody answers within the stuck timeout, or
+  whose answer starts no turn, ends the run as an infrastructure failure: it
+  gets no score and stays out of the mean.
+- A provider stall is not detected on another harness, so a run cut short by
+  its provider counts against the subject there.
+- A run that fails is graded on what it left behind, as in iii, once its
+  turn has ended. The other harness's background work is not stopped first,
+  so those files can still change while they are graded.
+- Test plans and Release Control dispatches always run in iii.
+
 ## Scenarios
 
 Every scenario is a built-in module under `src/scenarios/`. The module owns
@@ -2909,6 +2956,16 @@ prompt when no profile was named, so do not pool their rounds with later
 ones: the dashboard shows both as no profile, and the runner version tells
 them apart.
 
+On an isolated Directory that `default` comes without the `iii/base` kit: the
+profile text is the one of the stack's iii-directory, and there is no
+`iii-backend` skill. `workflow-base-kit` is the `workflow` stack plus the
+pinned kit `iii/base@0.1.2`, to run the `workflow` suite with the kit a
+product project holds:
+
+```bash
+gh workflow run exact-stack-e2e.yml -f suite=workflow -f stack=workflow-base-kit -f model=deepseek/deepseek-flash
+```
+
 ### Deepwork
 
 In Release Control, select suite **deepwork**, stack **deepwork**, and agent
@@ -3023,7 +3080,9 @@ on the `workflow` stack. In Release Control, select suite **workflow**, stack
 **workflow**, and agent profile **workflow-e2e**, the Workflow kit working
 alone (below); for the default agent, leave the profile out. Run it with no
 profile and with each profile on one stack and model, and compare the arms
-test by test.
+test by test. Stack **workflow-base-kit** is the same stack with kit
+`iii/base` installed
+(see [Agent profile and project template](#agent-profile-and-project-template)).
 
 | Tier | Test | What it asks | A low score under a profile means |
 | --- | --- | --- | --- |
@@ -3597,7 +3656,11 @@ vault: the launcher asks `secrets::import` for each by name, the worker
 re-reads the value from a staging file under the run's `secrets/` folder (no
 value is ever on a command line), only a worker connected under the name of
 the container that references the key may resolve it (a name the caller
-declares itself; see below), and the staging file is deleted. llm-router gets a
+declares itself; see below), and the staging file is deleted. From `secrets`
+0.2.7 an import takes the vault's manager token: the launcher reads it from
+the file `secrets::status` names and hands it to that call alone in
+`III_CALL_DEFAULTS` (iii CLI 0.27.0 on), so it is on no command line either,
+and no evidence holds it. llm-router gets a
 `secret://` reference for each provider the stack runs, and each provider
 takes its key from the router; judge-typesafe gets one for
 `TYPESAFE_API_KEY`. The group waits until each of them resolved its own

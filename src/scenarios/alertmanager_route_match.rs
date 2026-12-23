@@ -19,18 +19,18 @@ use anyhow::{bail, Context, Result};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::process::Command;
+use url::{Position, Url};
 
 use crate::artifact::sha256_bytes;
 use crate::context::E2eContext;
 use crate::report::EvaluationDimension;
 
 use super::assessment::{self, AssessmentSpec};
-use super::common;
 use super::{
-    async_trait, ArtifactExpectation, Capability, CapturedDeliverable, CapturedInvariant,
-    DeliverableContract, ExecutionPolicy, ExecutionRealism, HumanHorizon, InvariantSpec,
-    ObjectiveEvaluation, ProvenanceEvidence, Scenario, ScenarioCase, ScenarioCharacterization,
-    ScenarioObservation, ScenarioSpec, ShadowMode,
+    async_trait, common, mechanism, ArtifactExpectation, Capability, CapturedDeliverable,
+    CapturedInvariant, DeliverableContract, ExecutionPolicy, ExecutionRealism, HumanHorizon,
+    InvariantSpec, ObjectiveEvaluation, ProvenanceEvidence, Scenario, ScenarioCase,
+    ScenarioCharacterization, ScenarioObservation, ScenarioSpec, ShadowMode,
 };
 
 pub const ID: &str = "alertmanager_route_match";
@@ -280,10 +280,12 @@ and group-by labels in the JSON you return with what Alertmanager's own matching
 Receiver names, label names and label values are drawn fresh for every run. Label sets may
 carry labels the route tree never mentions. It does not start Alertmanager.
 
-Go 1.25 is on PATH. Your Go code must reach the engine at the URL in the `III_URL` environment
-variable and the namespace in `III_NAMESPACE`. The runner copies your checkout, restores upstream
-`dispatch/route_test.go`, and runs `go test -run '^TestRouteMatch$' ./dispatch/` four times. With
-the live engine it must pass, and with `III_URL` pointing at a closed port it must fail. With a
+Go 1.25 is on PATH. The Go test reads the engine address from the `III_URL` environment variable
+and the namespace from `III_NAMESPACE`, and your Go code must reach the engine through them. The
+commands you run do not get them by themselves: set both, with the values given at the end of this
+message, for every command that runs your code. Use only that engine. The runner copies your
+checkout, restores upstream `dispatch/route_test.go`, and runs
+`go test -run '^TestRouteMatch$' ./dispatch/` four times. With the live engine it must pass, and with `III_URL` pointing at a closed port it must fail. With a
 temporary `III_NAMESPACE` that holds `route::match` alone, returning deliberately wrong answers,
 your Go code must invoke that function and the test must fail. In that namespace once more, the
 test hands `Route.Match` every label under another name while `route::match` answers as yours does
@@ -309,7 +311,22 @@ every worker and process started from this workspace."#,
         }
     }
 
-    async fn setup(&self, _context: &E2eContext, run_id: &str) -> Result<()> {
+    fn opening_message(&self, run_id: &str) -> Option<String> {
+        let engine = mechanism::noted(run_id, "engine")?;
+        Some(format!(
+            "{}\n\n{}",
+            self.spec(run_id).prompt,
+            engine.as_str()?
+        ))
+    }
+
+    async fn setup(&self, context: &E2eContext, run_id: &str) -> Result<()> {
+        mechanism::reset(run_id);
+        note_engine(
+            run_id,
+            context.client().address(),
+            &engine_namespace(context),
+        )?;
         require_go_toolchain().await?;
         prepare_workspace(&workspace_root(run_id)).await
     }
@@ -368,8 +385,45 @@ every worker and process started from this workspace."#,
         let root = workspace_root(run_id);
         let stopped = stop_workspace_workers(context, &root).await;
         let removed = common::remove_directory(&root);
+        mechanism::reset(run_id);
         stopped.and(removed)
     }
+}
+
+/// The namespace the runner itself uses, for the subject and for the probe.
+fn engine_namespace(context: &E2eContext) -> String {
+    context
+        .client()
+        .namespace()
+        .unwrap_or_else(|| "default".into())
+}
+
+/// Keeps the line that ends the first message. It stays out of `spec.prompt`
+/// so that the behavior digest does not depend on the stack.
+fn note_engine(run_id: &str, url: &str, namespace: &str) -> Result<()> {
+    let line = format!(
+        "Engine for this run: `III_URL={}` and `III_NAMESPACE={namespace}`.",
+        public_address(url)?
+    );
+    mechanism::note(run_id, "engine", json!(line));
+    Ok(())
+}
+
+/// The address as given, or without its user name, password and query string
+/// when it carries one.
+fn public_address(url: &str) -> Result<String> {
+    let parsed = Url::parse(url).context("parse the engine address")?;
+    if !matches!(parsed.scheme(), "ws" | "wss") {
+        bail!("the engine address is not a ws:// or wss:// URL");
+    }
+    if parsed.username().is_empty() && parsed.password().is_none() && parsed.query().is_none() {
+        return Ok(url.to_string());
+    }
+    Ok(format!(
+        "{}://{}",
+        parsed.scheme(),
+        &parsed[Position::BeforeHost..Position::AfterPath]
+    ))
 }
 
 fn evaluate_snapshot(snapshot: &Snapshot) -> Result<ObjectiveEvaluation> {
@@ -979,10 +1033,7 @@ async fn revision_is_pinned(checkout: &Path, head: Option<&str>) -> bool {
 /// names while `route::match` answers for the real ones: the routes
 /// `Route.Match` returns are then the ones `route::match` answered.
 async fn delegation_probe(context: &E2eContext, checkout: &Path) -> Result<(bool, String)> {
-    let namespace = context
-        .client()
-        .namespace()
-        .unwrap_or_else(|| "default".into());
+    let namespace = engine_namespace(context);
     delegation_probe_at(context.client().address(), &namespace, checkout).await
 }
 
@@ -1567,6 +1618,47 @@ pub(crate) mod tests {
             .unwrap()
             .validate()
             .unwrap();
+    }
+
+    #[test]
+    fn the_first_message_ends_with_the_engine_setup_noted() {
+        let run = "alertmanager-route-opening-test";
+        let scenario = AlertmanagerRouteMatch;
+        mechanism::reset(run);
+        assert_eq!(scenario.opening_message(run), None);
+        note_engine(run, "ws://127.0.0.1:46455", "isolated").unwrap();
+        let message = scenario.opening_message(run);
+        mechanism::reset(run);
+        let prompt = scenario.spec(run).prompt;
+        assert!(prompt.contains("do not get them by themselves"));
+        assert!(!prompt.contains("46455"));
+        assert_eq!(
+            message.unwrap(),
+            format!(
+                "{prompt}\n\nEngine for this run: `III_URL=ws://127.0.0.1:46455` and `III_NAMESPACE=isolated`."
+            )
+        );
+    }
+
+    #[test]
+    fn the_first_message_never_carries_credentials() {
+        for (url, shown) in [
+            ("ws://127.0.0.1:49134", "ws://127.0.0.1:49134"),
+            ("wss://engine.test/iii", "wss://engine.test/iii"),
+            (
+                "wss://user@engine.test:4443/iii",
+                "wss://engine.test:4443/iii",
+            ),
+            ("wss://:secret@[::1]:4443", "wss://[::1]:4443/"),
+            (
+                "wss://engine.test:4443/iii?token=secret",
+                "wss://engine.test:4443/iii",
+            ),
+        ] {
+            assert_eq!(public_address(url).unwrap(), shown);
+        }
+        let error = public_address("user:secret@engine.test").unwrap_err();
+        assert!(!format!("{error:#}").contains("secret"));
     }
 
     #[test]

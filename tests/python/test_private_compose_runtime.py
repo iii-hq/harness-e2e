@@ -206,11 +206,15 @@ elif function in ('e2e::archive', 'e2e::archive-head'):
         error('ARCHIVE_UNAVAILABLE', 'longitudinal storage is not configured')
     answer({'status':'ok'})
 elif function == 'secrets::status':
-    answer({'count': 0})
+    # secrets 0.2.7 on names its manager token file; an older worker names none.
+    token_file = os.environ.get('FAKE_MANAGER_TOKEN_FILE')
+    answer({'count': 0, **({'manager': {'token_source': 'file', 'token_file': token_file}} if token_file else {})})
 elif function == 'secrets::import':
     # The vault re-reads the value from its staging file: a request names it only.
-    request = json.loads(option('--json'))
-    record('secrets::import', request=request)
+    # As the CLI does, the function's entry of III_CALL_DEFAULTS goes under the request.
+    defaults = json.loads(os.environ.get('III_CALL_DEFAULTS') or '{}')
+    request = {**defaults.get(option('--namespace'), {}).get(function, {}), **json.loads(option('--json'))}
+    record('secrets::import', request=request, args=args)
     answer({**request, 'ref': 'secret://' + request['name'], 'store': 'vault', 'hint': 'synthe...load'})
 elif function == 'secrets::list':
     imported = [json.loads(line)['request'] for line in open(os.environ['FAKE_CALLS'])
@@ -357,6 +361,21 @@ class PrivateComposeRuntimeTests(unittest.TestCase):
         self.assertIn('native/execution-1/.workflow-state/state.json', paths)
         for name in ('results.json', 'manifest.json', 'observation.json'):
             self.assertEqual((native / name).read_bytes(), (self.artifacts / name).read_bytes())
+
+    def test_an_import_carries_the_manager_token_the_vault_names(self):
+        token = self.tmp / 'manager.token'
+        token.write_text('synthetic-manager-token\n')
+        self.env['FAKE_MANAGER_TOKEN_FILE'] = str(token)
+        result = self.launch()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        imports = [row for row in self.observed() if row['kind'] == 'secrets::import']
+        self.assertEqual([row['request'].get('manager_token') for row in imports], ['synthetic-manager-token'])
+        # The token proves the call and is no evidence: it is on no command line,
+        # and no file of the group holds it.
+        self.assertNotIn('synthetic-manager-token', json.dumps([row['args'] for row in imports]))
+        for path in self.artifacts.rglob('*'):
+            if path.is_file():
+                self.assertNotIn(b'synthetic-manager-token', path.read_bytes(), path)
 
     def test_streaming_cli_preserves_add_receipt_and_terminal_operation(self):
         self.env['FAKE_COMPOSE_STREAMS'] = '1'

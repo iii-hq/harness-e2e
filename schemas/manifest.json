@@ -142,6 +142,13 @@
           "format": "uint64",
           "minimum": 0.0
         },
+        "harness": {
+          "description": "The Chat harness that ran the subject, when it was not iii. The model's limits are then unknown and read 0.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "max_output_tokens": {
           "type": "integer",
           "format": "uint64",
