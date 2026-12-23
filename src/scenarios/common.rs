@@ -36,8 +36,8 @@ pub struct ObservedFunctionOutcome {
     pub is_error: Option<bool>,
     pub error_code: Option<String>,
     pub details: Option<Value>,
-    /// The Harness's repeated-failure breaker answered this call itself: the
-    /// function never received it.
+    /// The Harness's repeated-failure breaker answered this call itself, in
+    /// the call's own turn: the function never received it.
     pub unsent: bool,
 }
 
@@ -169,12 +169,17 @@ pub fn function_result<'a>(
 /// scenario evaluators can distinguish a recovered contract error from an
 /// unobserved or silently retried call.
 pub fn function_outcomes(transcript: &Value) -> Vec<ObservedFunctionOutcome> {
+    let answers = results(transcript);
     function_invocations(transcript)
         .into_iter()
         .enumerate()
         .map(|(ordinal, invocation)| {
+            // By the id and the turn alone: the breaker's answer names the
+            // function as the Harness resolved it, which the call may not.
+            let turn = invocation.turn.clone().map(Value::String);
+            let call_id = invocation.call_id.as_deref();
+            let unsent = by_breaker(answer(&answers, call_id, turn.as_ref()));
             let result = result_of(transcript, &invocation, |_| true);
-            let details = result.and_then(|value| value.get("details"));
             ObservedFunctionOutcome {
                 ordinal,
                 call_id: invocation.call_id,
@@ -192,8 +197,8 @@ pub fn function_outcomes(transcript: &Value) -> Vec<ObservedFunctionOutcome> {
                     })
                     .and_then(Value::as_str)
                     .map(str::to_owned),
-                unsent: details.is_some_and(|details| details["error"] == "repeated_failure"),
-                details: details.cloned(),
+                details: result.and_then(|value| value.get("details")).cloned(),
+                unsent,
             }
         })
         .collect()
@@ -2036,6 +2041,9 @@ mod tests {
                 "is_error": true, "details": details,
             }})
         };
+        // The breaker's answer to a call made under a native tool's name.
+        let mut resolved = result("t2", "e", json!({"error": "repeated_failure", "count": 2}));
+        resolved["message"]["function_id"] = json!("resolved::exec");
         let transcript = json!({"messages": [
             call("t1", "a"), result("t1", "a", json!({"error": {"code": "failed"}})),
             call("t1", "b"), result("t1", "b", json!({"error": "repeated_failure", "count": 2})),
@@ -2047,17 +2055,19 @@ mod tests {
             call("t2", "b"), result("t2", "b", json!({"error": {"code": "failed"}})),
             // The reverse: the breaker answers the id of a call that was sent before.
             call("t2", "a"), result("t2", "a", json!({"error": "repeated_failure", "count": 2})),
+            call("t2", "e"), resolved,
         ]});
         let outcomes = function_outcomes(&transcript);
         let unsent: Vec<bool> = outcomes.iter().map(|outcome| outcome.unsent).collect();
-        assert_eq!(unsent, [false, true, false, false, false, true]);
+        assert_eq!(unsent, [false, true, false, false, false, true, true]);
         let codes: Vec<_> = outcomes.iter().map(|o| o.error_code.as_deref()).collect();
         assert_eq!(
             codes,
-            [Some("failed"), None, None, None, Some("failed"), None]
+            [Some("failed"), None, None, None, Some("failed"), None, None]
         );
         assert_eq!(outcomes[3].is_error, None);
         assert_eq!(outcomes[5].details, outcomes[1].details);
+        assert_eq!(outcomes[6].details, None);
 
         // A result that did not fail answers the call of its turn alone, and
         // one that names no turn pairs by the id as before.
@@ -2069,13 +2079,19 @@ mod tests {
                 |call: &ObservedFunctionInvocation| function_result(transcript, call).is_some();
             invocations.iter().map(ran).collect::<Vec<_>>()
         };
-        assert_eq!(ran(&transcript), [true, false, false, false, false, false]);
+        assert_eq!(
+            ran(&transcript),
+            [true, false, false, false, false, false, false]
+        );
         for entry in transcript["messages"].as_array_mut().unwrap() {
             if entry["message"]["role"] == "function_result" {
                 entry.as_object_mut().unwrap().remove("origin");
             }
         }
-        assert_eq!(ran(&transcript), [true, false, false, false, false, true]);
+        assert_eq!(
+            ran(&transcript),
+            [true, false, false, false, false, true, false]
+        );
     }
 
     #[test]
