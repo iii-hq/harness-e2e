@@ -198,7 +198,8 @@ class LookoutView(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "no longer the view's"):
             VIEW.stop(record["port"])
         self.assertNotIn("kill", Path(self.tmp, "calls").read_text())
-        self.processes(record["pid"], record["view"])
+        engine = record["pid"] + 1  # the engine that listens is a child of the recorded process
+        self.processes(engine, record["view"], listening=f"echo {engine}")
         down = STACK.down
 
         def stopped(port, pid):
@@ -216,9 +217,16 @@ class LookoutView(unittest.TestCase):
 
     def test_a_reused_pid_is_not_the_views(self):
         record, _ = self.start()
-        self.processes(record["pid"], exe=f"{self.tool}/bin/node")
-        with self.assertRaisesRegex(RuntimeError, "no longer the view's"):
-            VIEW.stop(record["port"])
+        pid, other = record["pid"], record["pid"] + 1
+        for case, seen in (("from the toolchain", {"exe": f"{self.tool}/bin/node"}),
+                           ("in the old folder, another engine on the port",
+                            {"cwd": record["view"], "listening": f"echo {other}"}),
+                           ("another listener beside its own",
+                            {"cwd": record["view"], "listening": f"echo {pid}; echo {other}"})):
+            with self.subTest(case):
+                self.processes(pid, **seen)
+                with self.assertRaisesRegex(RuntimeError, "no longer the view's"):
+                    VIEW.stop(record["port"])
         self.assertNotIn("kill", Path(self.tmp, "calls").read_text())
 
     def test_a_dead_view_does_not_sweep_the_toolchain(self):

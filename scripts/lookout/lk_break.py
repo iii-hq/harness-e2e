@@ -357,7 +357,8 @@ def write_parity(trial):
         "reach_attempts": reach_attempts(trial),
         "credential_seen": trial.read("evidence/credential.json").get("credential_seen", []),
         "valid": not found,
-        "void_reason": found[0][0] if found else None}
+        "void_reason": found[0][0] if found else None,
+        "void_reasons": list(dict.fromkeys(reason for reason, _, _ in found))}
     file.write_text(json.dumps(parity, indent=2) + "\n")
     return parity, found
 

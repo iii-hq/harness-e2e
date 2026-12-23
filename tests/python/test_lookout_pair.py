@@ -293,6 +293,22 @@ class LookoutPair(unittest.TestCase):
             self.assertEqual(data["families"]["claude"]["trials"][-1]["limits"], [{"window": None, "resets": kept}])
         self.assertNotIn("zz-account", (self.root / "run-1/report.json").read_text())
 
+    def test_a_usage_limit_behind_another_reason_counts_for_the_plan(self):
+        self.execution(use="the owner writes code in the evenings")
+        for block in (1, 2):
+            folder = self.cell("claude-cli", block, void="transcript")
+            self.cell("claude-iii", block)
+            data, report = self.report()
+            self.assertTrue(data["families"]["claude"]["voids"]["claude-cli"]["fits"])
+            parity = json.loads((folder / "parity.json").read_text())
+            self.write(folder / "parity.json", {**parity, "void_reasons": ["transcript", "usage-limit"]})
+        data, report = self.report()
+        voids = data["families"]["claude"]["voids"]["claude-cli"]
+        self.assertEqual((voids["fits"], [row["reason"] for row in voids["cells"]]),
+                         (False, ["transcript", "transcript"]))
+        self.assertEqual([row["limits"] for row in voids["cells"]], [[{"window": None, "resets": None}]] * 2)
+        self.assertIn("claude-cli did not fit the plan", report)
+
     def test_limit_voids_are_reported_per_arm(self):
         self.execution(use="the owner writes code in the evenings")
         limited = {"code": "llm.usage_limit", "details": {"window": "five_hour", "resets_at_ms": RESET * 1000}}
@@ -438,7 +454,7 @@ class LookoutPair(unittest.TestCase):
         said = "with no other harness in its reach"
         folder = self.cell("claude-iii", void="turn-idle")
         self.assertIn("iii/base at 9.8.7, " + said, self.report()[1])
-        # Void for an earlier reason, which is the only one parity.json names.
+        # Void for an earlier reason, which is the only one an older parity.json names.
         for key in ("tree.sessions.harness", "harness::spawn", "acp-sample::task", "iii call acp-sample::task"):
             self.write(folder / "break.json", {"class": "V", "all": ["V"], "skills_read": [], "evidence": [
                 {"file": "evidence/trial.json", "key": "void"}, {"file": "evidence/poll.jsonl", "key": key}]})

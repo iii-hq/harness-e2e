@@ -356,8 +356,12 @@ class LookoutBreak(unittest.TestCase):
     def test_a_cut_transcript_voids_and_hides_no_harness_failure(self):
         trial = self.trial("claude-cli")
         trial.record(end="error", void="transcript")
-        _, broke = self.assertVoid(trial, "transcript")
+        parity, broke = self.assertVoid(trial, "transcript")
         self.assertEqual(broke["all"], ["V", "H1"])
+        self.assertEqual(parity["void_reasons"], ["transcript"])
+        trial.poll(status={"status": "failed", "failure": {"code": "llm.usage_limit", "retryable": False}})
+        parity, _ = self.assertVoid(trial, "transcript")
+        self.assertEqual(parity["void_reasons"], ["transcript", "usage-limit"])
 
     def test_a_trial_process_outside_the_wall_is_void(self):
         trial = self.trial("claude-cli")

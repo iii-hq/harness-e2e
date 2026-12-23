@@ -303,7 +303,8 @@ The first command opens a delivery in a browser: it starts as in a grading, behi
 console and one page beside it, and prints the page's address. It gives no score. Stop it with `--stop <port>`
 before a trial, a grading or a block starts; the last printed line names the port. Stopping a live view also
 stops what runs from the toolchain and started after it; for a view that already died, only what runs from or in
-its folder. The first command needs the network, to build the page. What the start dropped of the delivery is
+its folder. While another stack has the port, `--stop` refuses and stops nothing: stop that one first. The first
+command needs the network, to build the page. What the start dropped of the delivery is
 printed before the address.
 
 The page lists the workers with their runtime and functions, then the functions that are missing. It has a tab

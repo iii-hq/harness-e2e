@@ -243,6 +243,13 @@ def down(port, pid):
         time.sleep(0.2)
 
 
+def listening(port):
+    """The pids that listen on `port`."""
+    out = subprocess.run(["lsof", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN", "-t"], stdout=subprocess.PIPE,
+                         stderr=subprocess.DEVNULL, text=True).stdout
+    return {int(pid) for pid in out.split()}
+
+
 def leftovers(trial, t0, shared=True):
     """This user's processes since `t0` that run from or in the trial, or, if `shared`, from the toolchain."""
     # `ps` shows a program started through PATH by its bare name, so the executable comes from lsof:

@@ -123,7 +123,9 @@ def stop(port):
     if not records:
         raise RuntimeError(f"no view on port {port}")
     for path, record in records:
-        live = record["pid"] in lk_stack.leftovers(record["view"], record["t0"], shared=False)
+        mine, engine = lk_stack.leftovers(record["view"], record["t0"], shared=False), lk_stack.listening(port)
+        # `iii kill` goes to whoever listens on the port, so that one is proven the view's, not the recorded pid.
+        live = bool(engine) and engine <= set(mine)
         if live:
             lk_stack.down(port, record["pid"])
         elif lk_stack._answers(port):  # a trial may have taken the port of a view that died

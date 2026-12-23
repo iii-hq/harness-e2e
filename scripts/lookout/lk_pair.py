@@ -91,12 +91,14 @@ def cells(execution):
 def cell(folder, record, fields, row):
     versions = record.get("versions") or {}
     row.update(valid=False, reason="no-record", end=record.get("end"), tokens=record.get("tokens"), limits=[],
+               limited=False,
                vendor_files=(record.get("vendor_files") or {}).get("output_tokens"),
                commit=(versions.get("commit") or "unknown")[:12],
                base_kit=(versions.get("base_kit") or {}).get("version"))
     if "end" not in record:  # a row of cap.json
         return row
     row["reason"] = record["void"] or "not-graded"
+    reasons = [row["reason"]]
     metrics = folder / "evidence/metrics.json"
     row["lower_bound"] = metrics.exists() and bool(
         (_json(metrics).get("totals") or {}).get("unreported_generations"))
@@ -109,12 +111,14 @@ def cell(folder, record, fields, row):
         row.update({key: parity[key] for key in ("web", "reach_attempts", "credential_seen")})
         row.update({"class": broke["class"], "classes": broke["all"], "skills_read": broke["skills_read"]})
         row["reason"] = parity["void_reason"] or row["reason"]
-        # parity.json keeps only the first reason; the keys are those lk_break.voids gives `other-harness`.
+        reasons = parity.get("void_reasons") or [row["reason"]]
+        # An older parity.json keeps only the first reason; the keys are those lk_break.voids gives `other-harness`.
         row["other_harness"] = row["reason"] == "other-harness" or any(
             key == "tree.sessions.harness" or key in lk_break.RUNS_IN or key.endswith("::task")
             or lk_break.FOREIGN.search(key) is not None for key in (each["key"] for each in broke["evidence"]))
         row["valid"] = parity["valid"] and (folder / "grade/summary.json").exists()
-    row["limits"] = limit_stops(trial) or ([{"window": None, "resets": None}] if row["reason"] == LIMIT else [])
+    row["limited"] = LIMIT in reasons
+    row["limits"] = limit_stops(trial) or ([{"window": None, "resets": None}] if row["limited"] else [])
     if row["kind"] == "iii":
         row["usd"] = value(trial, fields.get("prices") or {})
     if row["valid"]:
@@ -304,7 +308,7 @@ def agree(families):
 def voids(trials, arm, uses):
     mine = [row for row in trials if row["arm"] == arm]
     void = [row for row in mine if not row["valid"]]
-    limited = [row for row in void if row["reason"] == LIMIT]
+    limited = [row for row in void if row["limited"]]
     return {"started": len(mine), "void": len(void), "cells": void, "fits": len({r["block"] for r in limited}) < 2,
             "other_plan_use": {row["execution"]: uses[row["execution"]] for row in limited}}
 
