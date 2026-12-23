@@ -33,8 +33,6 @@ import lk_stack  # noqa: E402
 POLL_S, IDLE_S, SIGNIN_S = 60, 3600, 300
 DEAD_POLLS = 5  # polls in a row without an answer: the harness is gone, not slow
 SOCKET_BYTES = 103  # the longest path macOS gives a Unix socket
-# A bound for the name of a socket of Claude Code's daemon, not confirmed live: `<8 characters>.claim.sock` fits.
-DAEMON_SOCKET = 20
 READ_MIB = 128  # of one of the vendor's files; a longer one is read from its end
 SIGNIN_MESSAGE = "Reply with the word OK."
 DONE = ("completed", "failed", "cancelled")  # of a turn
@@ -114,9 +112,7 @@ class Trial:
 def refuse(t):
     """What refuses a trial before it has a folder."""
     lk_stack.first_port()
-    # provider-claude-code binds the first, and Claude Code's daemon the second, in a folder named by a hash.
-    sock = max(f"{t.dir}/stack/claude-code-state/hook.sock",
-               f"{t.dir}/tmp/cc-daemon-{os.getuid()}/{'?' * 8}/{'?' * DAEMON_SOCKET}", key=len)
+    sock = f"{t.dir}/stack/claude-code-state/hook.sock"  # provider-claude-code binds it
     if t.arm == "claude-cli" and len(sock.encode()) > SOCKET_BYTES:
         raise RuntimeError(f"the execution's name is {len(sock.encode()) - SOCKET_BYTES} bytes too long for {sock}")
     if t.arm == "claude-cli" and not (t.args.signin or t.args.no_send):

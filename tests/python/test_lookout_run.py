@@ -1126,14 +1126,6 @@ class LookoutRun(unittest.TestCase):
             self.run_trial("claude-cli", execution="y" * 8)
         self.assertFalse((self.root / ("y" * 8) / "claude-cli-b1").exists())
         self.assertEqual(self.run_trial("claude-cli", execution="y" * 8)[1]["end"], "quiet")
-        # The daemon's own path is the longer one, up to a bound of its last name.
-        daemon = f"{self.root}/{'y' * 8}/claude-cli-b2/tmp/cc-daemon-{os.getuid()}/01234567/{'n' * RUN.DAEMON_SOCKET}"
-        with mock.patch.object(RUN, "SOCKET_BYTES", len(daemon) - 1), \
-                self.assertRaisesRegex(RuntimeError, "is 1 bytes too long for .*/tmp/cc-daemon-"):
-            self.run_trial("claude-cli", execution="y" * 8, block=2)
-        self.assertFalse((self.root / ("y" * 8) / "claude-cli-b2").exists())
-        with mock.patch.object(RUN, "SOCKET_BYTES", len(daemon)):
-            self.assertEqual(self.run_trial("claude-cli", execution="y" * 8, block=2)[1]["end"], "quiet")
 
     def test_a_claude_cli_trial_is_refused_without_a_passed_signin_turn(self):
         with self.assertRaisesRegex(RuntimeError, "sign-in turn"):

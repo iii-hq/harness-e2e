@@ -348,9 +348,10 @@ vendor's own harness (`-cli`, the vendor arm) or with iii's own harness and the 
 
 `<M>` is a key of `models.json`. `lk_run.py` runs one trial of one arm. It refuses to send unless all of this holds:
 
-- a `claude-cli` trial has a passed sign-in turn in its execution, whose name is short enough for the paths of
-  the Unix sockets in the trial (for those of Claude Code's own daemon by a bound, `DAEMON_SOCKET`, that no live
-  daemon has confirmed);
+- a `claude-cli` trial has a passed sign-in turn in its execution, whose name is short enough for the path of
+  the Unix socket `provider-claude-code` binds in the trial. With Claude Code 2.1.354 that turn does not pass:
+  its daemon makes its folder under `/tmp/cc-daemon-<uid>`, which the wall refuses, and neither
+  `XDG_RUNTIME_DIR`, `CLAUDE_CODE_TMPDIR`, `TMPDIR` nor a link moves it, so the arm does not run;
 - the credential outlives the limit by 30 minutes, and the wall probe prints `WALL OK`;
 - the arm's harness is ready and offers the model and the effort;
 - `iii-directory` installed the base kit whose version and digests `<id>/base-kit.json` holds (the
