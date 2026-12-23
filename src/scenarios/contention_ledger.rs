@@ -736,8 +736,8 @@ fn writer_audit(
             })
             .count();
         // A call the repeated-failure breaker answered never reached its function.
-        // A database write stays a failed write above: the failures it repeats can pair
-        // with another turn's answers (`common::function_outcomes`), and it then stands for them.
+        // A database write stays a failed write above, beside the two of its turn
+        // that it repeats.
         let calls: Vec<_> = outcomes
             .into_iter()
             .filter(|outcome| !outcome.unsent)
