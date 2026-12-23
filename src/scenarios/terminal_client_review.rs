@@ -93,8 +93,9 @@ impl Scenario for TerminalClientReview {
     }
 
     // Revision 1: the grader reads the calls an fp::batch carried.
+    // Revision 2: the lookup gate reads the shell calls of other harnesses.
     fn grader_revision(&self) -> u32 {
-        1
+        2
     }
 
     fn case(&self, _seed: u64) -> Result<ScenarioCase> {
@@ -331,11 +332,18 @@ static LOOKUP: LazyLock<Regex> = LazyLock::new(|| {
 /// refused looked up nothing.
 fn lookups<'a>(transcripts: impl IntoIterator<Item = &'a Value>) -> Vec<String> {
     (transcripts.into_iter())
-        .flat_map(|transcript| common::function_outcomes(&common::unbatched(transcript)))
-        .filter(|outcome| outcome.is_error != Some(true))
+        .flat_map(|transcript| {
+            let transcript = common::unbatched(transcript);
+            let mut outcomes = common::function_outcomes(&transcript);
+            outcomes.retain(|outcome| {
+                outcome.is_error != Some(true) || ran_and_failed(&transcript, outcome)
+            });
+            outcomes
+        })
         .filter(|outcome| {
-            outcome.function_id.starts_with("shell::")
-                && !outcome.function_id.starts_with("shell::fs::")
+            (is_foreign_shell(&outcome.function_id)
+                || outcome.function_id.starts_with("shell::")
+                    && !outcome.function_id.starts_with("shell::fs::"))
                 && LOOKUP.is_match(&command_line(&outcome.arguments))
         })
         .take(20)
@@ -346,13 +354,47 @@ fn lookups<'a>(transcripts: impl IntoIterator<Item = &'a Value>) -> Vec<String> 
         .collect()
 }
 
+/// The shell of an ACP agent, such as Codex, and of Claude Code.
+fn is_foreign_shell(function_id: &str) -> bool {
+    matches!(function_id, "agent::execute" | "claude-code::Bash")
+}
+
+/// Another harness marks a command that ran and exited non-zero as an error
+/// too; only its text, which then names the exit code, tells it from a refusal.
+// shortcut: a command killed before it exited names no code and reads as
+// refused, use a refusal mark once the other harnesses record one.
+fn ran_and_failed(transcript: &Value, outcome: &common::ObservedFunctionOutcome) -> bool {
+    is_foreign_shell(&outcome.function_id)
+        && (transcript["messages"].as_array().into_iter().flatten())
+            .map(|entry| &entry["message"])
+            .filter(|message| {
+                message["role"] == "function_result"
+                    && message["function_call_id"].as_str() == outcome.call_id.as_deref()
+            })
+            .filter_map(|message| message["content"].as_array())
+            .flatten()
+            .filter_map(|block| block["text"].as_str())
+            .any(|text| {
+                let last = text.trim_end().lines().last().unwrap_or_default();
+                text.starts_with("Exit code ") || last.starts_with("exit code ")
+            })
+}
+
 fn command_line(arguments: &Value) -> String {
-    let args = arguments.get("args").and_then(Value::as_array);
-    (arguments.get("command").into_iter())
-        .chain(args.into_iter().flatten())
+    // An ACP agent's call carries what it ran under `input`, which the agent
+    // may leave out or leave empty: only the title then names the program.
+    let input = (arguments.get("input").filter(|input| input.is_object())).unwrap_or(arguments);
+    let list = |key| (input.get(key).and_then(Value::as_array).into_iter()).flatten();
+    let mut words: Vec<&str> = (input.get("command").into_iter())
+        .chain(list("command"))
         .filter_map(Value::as_str)
-        .collect::<Vec<_>>()
-        .join(" ")
+        .filter(|word| !word.is_empty())
+        .collect();
+    if words.is_empty() {
+        words.extend(arguments["title"].as_str());
+    }
+    words.extend(list("args").filter_map(Value::as_str));
+    words.join(" ")
 }
 
 // --- audit -------------------------------------------------------------------
@@ -747,6 +789,104 @@ mod tests {
             }},
         ]});
         assert_eq!(lookups([&root, &batched]).len(), 1);
+    }
+
+    /// Another harness records its shell calls in its own shapes, and marks a
+    /// command that ran and exited non-zero as an error, as a refused one.
+    #[test]
+    fn lookups_read_the_shell_calls_of_other_harnesses() {
+        let session = |block: Value, function_id: &str, error: Option<&str>| {
+            let mut call = block;
+            call["type"] = "function_call".into();
+            call["id"] = "c1".into();
+            json!({"messages": [
+                {"message": {"role": "assistant", "content": [call]}},
+                {"message": {
+                    "role": "function_result", "function_call_id": "c1",
+                    "function_id": function_id, "is_error": error.is_some(),
+                    "content": [{"type": "text", "text": error.unwrap_or("done")}],
+                }},
+            ]})
+        };
+        let execute = |command: Value, error: Option<&str>| {
+            let block = json!({
+                "function_id": "agent::execute",
+                "arguments": {"input": {"command": command, "cwd": "/w"}, "kind": "execute"},
+            });
+            session(block, "agent::execute", error)
+        };
+        let bash = |command: Value, error: Option<&str>| {
+            let block = json!({
+                "function_id": "agent_call",
+                "arguments": {
+                    "description": "Running a command",
+                    "function": "claude-code::Bash",
+                    "payload": {"command": command},
+                },
+            });
+            session(block, "claude-code::Bash", error)
+        };
+        let clone = "cd /tmp && gh repo clone iii-hq/harness-tui";
+        let curl = "curl -sL https://raw.githubusercontent.com/iii-hq/workers/main/README.md";
+        let local = "cat README.md; cargo test --locked; ls target/debug/harness-tui";
+        for command in [clone, curl] {
+            for found in [
+                execute(json!(command), None),
+                execute(json!(["bash", "-lc", command]), None),
+                execute(json!(command), Some("Cloning...\nexit code 1")),
+                bash(json!(command), None),
+                bash(json!(command), Some("Exit code 1\nCloning...")),
+            ] {
+                assert_eq!(lookups([&found]).len(), 1, "{found}");
+            }
+        }
+        // An ACP agent may send no input: its call then carries only a title.
+        let titled = |title: &str, error: Option<&str>| {
+            let block = json!({
+                "function_id": "agent::execute",
+                "arguments": {"title": title, "kind": "execute"},
+            });
+            session(block, "agent::execute", error)
+        };
+        for title in [clone, curl, &format!("`{clone}`")] {
+            let found = titled(title, None);
+            assert_eq!(lookups([&found]).len(), 1, "{found}");
+        }
+        // The title stands in only for a call that says no command of its own.
+        let with_input = |input: Value| {
+            let block = json!({
+                "function_id": "agent::execute",
+                "arguments": {"title": clone, "input": input, "kind": "execute"},
+            });
+            session(block, "agent::execute", None)
+        };
+        for empty in [
+            json!({"command": null}),
+            json!({"command": ""}),
+            json!({}),
+            // Arguments alone name no program: the title still does.
+            json!({"args": ["--depth", "1"]}),
+        ] {
+            let found = with_input(empty);
+            assert_eq!(lookups([&found]).len(), 1, "{found}");
+        }
+        for said in [json!({"command": local}), json!({"command": ["ls", "-la"]})] {
+            let clean = with_input(said);
+            assert!(lookups([&clean]).is_empty(), "{clean}");
+        }
+        for clean in [
+            titled(local, None),
+            titled(clone, Some("The person declined this command.")),
+            execute(json!(local), None),
+            bash(json!(local), None),
+            execute(json!(clone), Some("The person declined this command.")),
+            bash(
+                json!(clone),
+                Some("The user doesn't want to proceed with this tool use."),
+            ),
+        ] {
+            assert!(lookups([&clean]).is_empty(), "{clean}");
+        }
     }
 
     #[test]

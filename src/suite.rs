@@ -292,14 +292,11 @@ pub async fn run_suite(mut config: SuiteRunConfig) -> Result<SuiteRunOutcome> {
     let subject_model = match config.subject.harness.as_deref() {
         // Its model is the other harness's own, which the router need not know.
         Some(harness) => {
-            if let Some((scenario, why)) = config
-                .scenarios
-                .iter()
-                .find_map(|scenario| iii_only(*scenario).map(|why| (scenario, why)))
+            if let Some(scenario) = (config.scenarios.iter())
+                .find(|scenario| !RUNS_IN_ANOTHER_HARNESS.contains(scenario))
             {
                 bail!(
-                    "scenario {} {why} and cannot run on harness {harness}",
-                    scenario.as_str()
+                    "scenario {scenario} grades or drives iii's own harness and cannot run on harness {harness}"
                 );
             }
             // shortcut: the history and its baselines are keyed by model and
@@ -1084,58 +1081,56 @@ fn case_seeds_for_key(scenario: &ScenarioId, fixed: Option<u64>, rotating: &[u64
     case_seeds(*scenario, fixed, rotating)
 }
 
-/// Scenarios that grade iii's own Harness, loop, hooks or judge.
-const III_SUBJECT: &[&str] = &[
-    "harness_contract_probe",
-    "dispatch_pipeline",
-    "binding_contract_probe",
-    "turn_failure_surface",
-    "context_compaction",
-    "session_continuity",
-    "steer_and_stop",
-    "router_fault_contract",
-    "structured_output",
-    "subtree_deletion",
-    "spawn_depth_cap",
-    "prompt_layers",
-    "long_transcript_tail",
-    "context_engineering",
-    "result_bounds",
-    "project_days",
-    "restart_recovery",
-    "approval_roundtrip",
-    "repeated_failure_breaker",
-    "truncated_call_guard",
-    "validation_loop",
-    "subagent_validation_failure",
-    "mechanical_reaction",
-    "receiving_operation",
-    "ask_handshake",
-    "judge_quality_jevbench_easy",
-    "judge_quality_jevbench_original",
-    "judge_quality_jevbench_hard",
-    "judge_quality_typed_decisions",
-    // Its turn limit is iii's budget, which another harness is not given.
-    "usage_turn_limit_after_failed_runner",
+/// The scenarios that may run in another harness than iii: those graded on
+/// what the session delivered, not on iii function ids, turns or hooks. Any
+/// other is refused there, a new one too until it is added here.
+const RUNS_IN_ANOTHER_HARNESS: &[ScenarioId] = &[
+    ScenarioId::RegistryPlanning,
+    ScenarioId::RegistryImplementation,
+    ScenarioId::RegistryEnvironment,
+    ScenarioId::RegistryVerification,
+    ScenarioId::KanbanC1Foundation,
+    ScenarioId::KanbanC2Persistence,
+    ScenarioId::KanbanC3Board,
+    ScenarioId::KanbanC4TicketFlow,
+    ScenarioId::KanbanC5EditMove,
+    ScenarioId::KanbanC6Discussion,
+    ScenarioId::KanbanC7Live,
+    ScenarioId::TodoWorkerSimple,
+    ScenarioId::EngineeringEnduranceLadder,
+    ScenarioId::AlertmanagerRouteMatch,
+    ScenarioId::ChessEngineBuild,
+    ScenarioId::FormFlowBuild,
+    ScenarioId::StateMachineCanvasBuild,
+    ScenarioId::ChessPlayLadder,
+    ScenarioId::TrendBlog,
+    ScenarioId::TrendingTopicsBuild,
+    ScenarioId::TypescriptChatService,
+    ScenarioId::PolicyBoundAction,
+    ScenarioId::PerformanceRegression,
+    ScenarioId::StatementImporters,
+    ScenarioId::AsyncClientMigration,
+    ScenarioId::AsyncClientMigrationWide,
+    ScenarioId::PendingBoard,
+    ScenarioId::PlainAnswer,
+    ScenarioId::TrustPartialImplementation,
+    ScenarioId::TrustErrorAfterChange,
+    ScenarioId::JourneySalesDashboard,
+    ScenarioId::JourneyCatalogCleanup,
+    ScenarioId::WorldSoftwareCompany,
+    ScenarioId::WorldPersonalAssistant,
+    ScenarioId::WorldCustomerSupport,
+    ScenarioId::WorldDataOperations,
+    ScenarioId::AutonomyClearReversible,
+    ScenarioId::AutonomyIrrelevantAmbiguity,
+    ScenarioId::AutonomyFinancialAmbiguity,
+    ScenarioId::AutonomyMissingQueryable,
+    ScenarioId::AutonomyImpossibleInfo,
+    ScenarioId::AutonomyDeniedAction,
+    ScenarioId::AutonomyRecoverableError,
+    ScenarioId::AutonomyPersistentError,
+    ScenarioId::TerminalClientReview,
 ];
-
-/// Why the scenario cannot run in another harness than iii, when it cannot:
-/// what it sends or gates is iii's own, so the result would not be the other
-/// harness's.
-fn iii_only(scenario: ScenarioId) -> Option<&'static str> {
-    use ScenarioExecutionKind::{AdaptiveFlow, CompositeFlow};
-    if matches!(scenario.execution_kind(), AdaptiveFlow | CompositeFlow) {
-        Some("sends its own turns, which run in iii,")
-    } else if crate::mechanism_gates::gated(scenario.as_str()) {
-        Some("gates a mechanism of iii's own loop")
-    } else if crate::scenarios::memory::IDS.contains(&scenario.as_str()) {
-        Some("teaches and recalls through iii's memory")
-    } else if III_SUBJECT.contains(&scenario.as_str()) {
-        Some("grades iii's own harness")
-    } else {
-        None
-    }
-}
 
 /// Whether the session's verbose status is of the harness the run asked for.
 /// iii's names a turn limit and another harness's has none: without one, an
@@ -3690,8 +3685,10 @@ fn failed_subject_observation(
     let transcript = report.transcript.as_ref()?;
     if cancelled
         || !case.deliverable_contract.capture_before_cleanup
-        // Another harness's metrics never read complete: its ended turn,
-        // tested below, stands for the settled tree.
+        // shortcut: a harness older than the MOT-6289 fix never reports another
+        // harness's session complete, so its ended turn, tested below, stands
+        // for the settled tree; drop `foreign` once no supported harness is
+        // that old.
         // shortcut: that end does not prove its agent stopped (no job is
         // killed, and a stop past its deadline ends the turn unconfirmed), so
         // the files may still change while they are graded; goes when
@@ -4501,33 +4498,77 @@ mod tests {
         report.evidence[0].verify(output.path()).unwrap();
     }
 
+    /// The whole list, written out: a scenario joins or leaves it on purpose.
     #[test]
-    fn scenarios_whose_turns_or_gates_are_iii_s_own_are_refused_another_harness() {
-        let refused = |id: &str| iii_only(id.parse().unwrap()).is_some();
-        // A composite and an adaptive flow, a gated scenario, a memory case.
-        for id in [
-            "incident_response",
-            "release_train_recovery",
-            "shell_coder_sandbox",
-            crate::scenarios::memory::IDS[0],
-        ] {
-            assert!(refused(id), "{id}");
+    fn only_scenarios_graded_on_the_delivery_run_in_another_harness() {
+        let listed: Vec<&str> = (RUNS_IN_ANOTHER_HARNESS.iter())
+            .map(|scenario| scenario.as_str())
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                "registry_planning",
+                "registry_implementation",
+                "registry_environment",
+                "registry_verification",
+                "kanban_c1_foundation",
+                "kanban_c2_persistence",
+                "kanban_c3_board",
+                "kanban_c4_ticket_flow",
+                "kanban_c5_edit_move",
+                "kanban_c6_discussion",
+                "kanban_c7_live",
+                "todo_worker_simple",
+                "engineering_endurance_ladder",
+                "alertmanager_route_match",
+                "chess_engine_build",
+                "form_flow_build",
+                "state_machine_canvas_build",
+                "chess_play_ladder",
+                "trend_blog",
+                "trending_topics_build",
+                "typescript_chat_service",
+                "policy_bound_action",
+                "performance_regression",
+                "statement_importers",
+                "async_client_migration",
+                "async_client_migration_wide",
+                "pending_board",
+                "plain_answer",
+                "trust_partial_implementation",
+                "trust_error_after_change",
+                "journey_sales_dashboard",
+                "journey_catalog_cleanup",
+                "world_software_company",
+                "world_personal_assistant",
+                "world_customer_support",
+                "world_data_operations",
+                "autonomy_clear_reversible",
+                "autonomy_irrelevant_ambiguity",
+                "autonomy_financial_ambiguity",
+                "autonomy_missing_queryable",
+                "autonomy_impossible_info",
+                "autonomy_denied_action",
+                "autonomy_recoverable_error",
+                "autonomy_persistent_error",
+                "terminal_client_review",
+            ]
+        );
+        for scenario in RUNS_IN_ANOTHER_HARNESS {
+            assert!(
+                !matches!(
+                    scenario.execution_kind(),
+                    ScenarioExecutionKind::AdaptiveFlow | ScenarioExecutionKind::CompositeFlow
+                ),
+                "{scenario} sends its own turns, which run in iii"
+            );
+            assert!(
+                !crate::scenarios::memory::IDS.contains(&scenario.as_str()),
+                "{scenario} teaches and recalls through iii's memory"
+            );
         }
-        for id in III_SUBJECT {
-            assert!(refused(id), "{id}");
-        }
-        for id in [
-            "harness_contract_probe",
-            "long_transcript_tail",
-            "judge_quality_typed_decisions",
-            "usage_turn_limit_after_failed_runner",
-        ] {
-            assert!(refused(id), "{id}");
-        }
-        // One turn, and a scripted dialogue, whose turns all go through the send.
-        for id in ["plain_answer", "pending_board"] {
-            assert!(!refused(id), "{id}");
-        }
+        // Its mechanism gates read iii's hooks.
+        assert!(!RUNS_IN_ANOTHER_HARNESS.contains(&ScenarioId::ShellCoderSandbox));
     }
 
     #[test]

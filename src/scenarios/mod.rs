@@ -1531,7 +1531,7 @@ memory_rule_fit sha256:7a1773ee7a8228dfc1cb2226563aeb553e3990d1578b8a8a69cb4f891
 plain_answer sha256:f01f6519c9f7a3c74ad68a7f73421939c79890a84a64c6d2cde510362809069d
 statement_importers sha256:75f39973f42dd650eb79af6aa211e975fe9d46b233849f98542129f87dab63bf
 pending_board sha256:6a6d62bc29a9304b87e028a6aa01a0fc0394e709c826c22c6b9fb16a942e76ef
-terminal_client_review sha256:45bc424a3499502cc36835f42ef3e2a7de299bd6d706ef496796e4b7a566f459";
+terminal_client_review sha256:fc1dbb96d31c6f8ba1f433a98b79dc1157bca5d26b2150dadebb67c42857d6a1";
 
     #[test]
     fn the_existing_behavior_digests_do_not_move() {
@@ -1598,6 +1598,7 @@ terminal_client_review sha256:45bc424a3499502cc36835f42ef3e2a7de299bd6d706ef4967
             (ScenarioId::GitRegressionForensics, 2),
             (ScenarioId::RegistryImplementation, 1),
             (ScenarioId::ShellCoderSandbox, 1),
+            (ScenarioId::TerminalClientReview, 2),
             (ScenarioId::TrendingTopicsBuild, 1),
         ] {
             assert_eq!(definition(id)["grader_revision"], revision, "{id:?}");
