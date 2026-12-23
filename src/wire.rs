@@ -404,8 +404,8 @@ pub type SessionMetricsResponse = Observed<SessionMetricsPayload>;
 impl SessionMetricsResponse {
     /// These metrics as complete: the tree of a session another harness runs
     /// is settled once its turn has ended.
-    // shortcut: `harness::metrics` reads only iii's turn record, so it never
-    // reports such a session complete; drop this once it does.
+    // shortcut: a harness older than the MOT-6289 fix never reports such a
+    // session complete; drop this once no supported harness is that old.
     pub fn complete_at_turn_end(mut self) -> Self {
         self.normalized.complete = true;
         self.raw["complete"] = true.into();
