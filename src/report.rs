@@ -2469,7 +2469,8 @@ pub struct ObservationMode {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ObservationSelectedCase {
-    pub scenario_id: crate::scenarios::ScenarioId,
+    // A string: a report that names a scenario since removed still decodes.
+    pub scenario_id: String,
     pub behavior_sha256: String,
     pub case_id: String,
     pub seed: u64,
@@ -2517,7 +2518,7 @@ impl ObservationRunContract {
         }
         let mut identities = HashSet::new();
         for case in &self.selected_cases {
-            if case.case_id.trim().is_empty() {
+            if case.scenario_id.trim().is_empty() || case.case_id.trim().is_empty() {
                 bail!("run_contract contains an invalid selected case identity");
             }
             validate_observation_sha256(&case.behavior_sha256, "selected case definition")?;
@@ -4018,7 +4019,7 @@ mod tests {
             },
             attempt: 1,
             selected_cases: vec![ObservationSelectedCase {
-                scenario_id: crate::scenarios::ScenarioId::ContextPressure,
+                scenario_id: "context_pressure".into(),
                 behavior_sha256: format!("sha256:{}", "d".repeat(64)),
                 case_id: "context_pressure:v4:seed-0000000000000001".into(),
                 seed: 1,
@@ -5365,7 +5366,9 @@ mod tests {
     #[test]
     fn observation_contract_is_persisted_in_report_and_manifest() {
         let output = tempfile::tempdir().unwrap();
-        let contract = observation_contract();
+        let mut contract = observation_contract();
+        // A scenario this runner no longer has: the report still reads.
+        contract.selected_cases[0].scenario_id = "security_review".into();
         let mut manifest = manifest();
         manifest.observation_contract = Some(contract.clone());
         let mut report = report(vec![aggregate(vec![run(100, true)])]);
@@ -5373,7 +5376,10 @@ mod tests {
         report.write_to(output.path(), &manifest).unwrap();
 
         let (decoded, _) = E2eReport::read_from(output.path()).unwrap();
-        assert_eq!(decoded.observation_contract, Some(contract));
+        assert_eq!(decoded.observation_contract, Some(contract.clone()));
+
+        contract.selected_cases[0].scenario_id = " ".into();
+        assert!(contract.validate().is_err());
     }
 
     #[test]

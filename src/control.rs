@@ -1943,7 +1943,7 @@ fn preflight_run_contract(request: &RunRequest) -> Result<()> {
         for seed in observation_case_seeds(&scenario, request.seed, &request.rotating_seeds) {
             let descriptor = materialize_scenario_descriptor(scenario, seed, "run-contract")?;
             expected.push(ObservationSelectedCase {
-                scenario_id: descriptor.scenario_id,
+                scenario_id: descriptor.scenario_id.as_str().into(),
                 behavior_sha256: descriptor.behavior_sha256,
                 case_id: descriptor.case_id,
                 seed: descriptor.seed,
@@ -2597,7 +2597,7 @@ mod tests {
             runner: catalog.runner,
             attempt: 1,
             selected_cases: vec![ObservationSelectedCase {
-                scenario_id: scenario.scenario_id,
+                scenario_id: scenario.scenario_id.as_str().into(),
                 behavior_sha256: scenario.behavior_sha256.clone(),
                 case_id: scenario.case_id.clone(),
                 seed: scenario.seed,
