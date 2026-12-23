@@ -1,0 +1,16 @@
+[
+  {
+    "payload": {
+      "space": "ex",
+      "query": "sum by (code) (http_requests_total)",
+      "time": "2026-03-07T10:01:00Z"
+    }
+  },
+  {
+    "payload": {
+      "space": "ex",
+      "query": "http_requests_total + ignoring(code) http_requests_total",
+      "time": "2026-03-07T10:01:00Z"
+    }
+  }
+]

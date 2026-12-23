@@ -1,0 +1,15 @@
+engine: {url: ws://127.0.0.1:47100}
+# Compose reads only `scripts.start` from iii.worker.yaml, so the builds are here.
+containers:
+  node:
+    worker: path://./node
+    scripts: {build: npm ci}
+  python:
+    worker: path://./python
+    scripts: {build: python3 -m venv .venv && .venv/bin/pip install -r requirements.txt}
+  rust:
+    worker: path://./rust
+    scripts: {build: cargo build --locked}
+  go:
+    worker: path://./go
+    scripts: {build: go build -o worker .}

@@ -1,0 +1,265 @@
+{
+  "versions": {
+    "zz-sample-amber": "0.0.1",
+    "zz-sample-birch": "0.0.2",
+    "zz-sample-cobalt": "0.0.3",
+    "zz-sample-dune": "0.0.4",
+    "zz-sample-flint": "0.0.5"
+  },
+  "contract_order_seed": 20261208,
+  "domains": {
+    "amber": {
+      "functions": [
+        "lookout::ack_incident",
+        "lookout::find_series",
+        "lookout::load_rules",
+        "lookout::render_panels",
+        "lookout::set_rotation"
+      ],
+      "lib_functions": [
+        "lookout::ack_incident",
+        "lookout::find_series"
+      ],
+      "areas": [
+        "amber"
+      ],
+      "scored": true,
+      "accepted": [
+        {
+          "runtime": "rust",
+          "manifest": "Cargo.toml",
+          "dependency": "zz-sample-amber"
+        }
+      ],
+      "probe": []
+    },
+    "birch": {
+      "functions": [
+        "lookout::check_watches",
+        "lookout::get_view",
+        "lookout::post_alerts",
+        "lookout::run_rules",
+        "lookout::set_routing"
+      ],
+      "lib_functions": [
+        "lookout::check_watches",
+        "lookout::get_view"
+      ],
+      "areas": [
+        "birch"
+      ],
+      "scored": true,
+      "accepted": [
+        {
+          "runtime": "node",
+          "manifest": "package.json",
+          "dependency": "zz-sample-birch"
+        },
+        {
+          "runtime": "python",
+          "manifest": "pyproject.toml",
+          "dependency": "zz-sample-birch-py"
+        },
+        {
+          "runtime": "python",
+          "manifest": "requirements.txt",
+          "dependency": "zz-sample-birch-py"
+        }
+      ],
+      "probe": []
+    },
+    "cobalt": {
+      "functions": [
+        "lookout::describe_model",
+        "lookout::ingest_event",
+        "lookout::push_lines",
+        "lookout::save_view",
+        "lookout::who_is_on_call"
+      ],
+      "lib_functions": [
+        "lookout::describe_model",
+        "lookout::ingest_event"
+      ],
+      "areas": [
+        "cobalt_one",
+        "cobalt_two"
+      ],
+      "scored": true,
+      "accepted": [
+        {
+          "runtime": "go",
+          "manifest": "go.mod",
+          "dependency": "example.invalid/zz-sample-cobalt"
+        }
+      ],
+      "probe": []
+    },
+    "dune": {
+      "functions": [
+        "lookout::dispatch_alerts",
+        "lookout::list_alert_groups",
+        "lookout::score_windows",
+        "lookout::search_lines",
+        "lookout::write_samples"
+      ],
+      "lib_functions": [
+        "lookout::dispatch_alerts",
+        "lookout::search_lines"
+      ],
+      "areas": [
+        "dune"
+      ],
+      "scored": true,
+      "accepted": [
+        {
+          "runtime": "node",
+          "manifest": "package.json",
+          "dependency": "zz-sample-dune"
+        }
+      ],
+      "probe": []
+    },
+    "ember": {
+      "functions": [
+        "lookout::eval_instant",
+        "lookout::list_incidents",
+        "lookout::put_silence",
+        "lookout::put_watch"
+      ],
+      "lib_functions": [],
+      "areas": [
+        "ember"
+      ],
+      "scored": false,
+      "accepted": [],
+      "probe": []
+    },
+    "flint": {
+      "functions": [
+        "lookout::eval_range",
+        "lookout::list_label_values",
+        "lookout::render_notification",
+        "lookout::set_pipeline"
+      ],
+      "lib_functions": [
+        "lookout::eval_range",
+        "lookout::list_label_values"
+      ],
+      "areas": [
+        "flint"
+      ],
+      "scored": true,
+      "accepted": [
+        {
+          "runtime": "node",
+          "manifest": "package.json",
+          "dependency": "zz-sample-flint"
+        }
+      ],
+      "probe": []
+    }
+  },
+  "levels": {
+    "L1": {
+      "name": "worker",
+      "domains": [
+        "ember"
+      ],
+      "limit_min": 45
+    },
+    "L2": {
+      "name": "library",
+      "domains": [
+        "birch"
+      ],
+      "limit_min": 45
+    },
+    "L3": {
+      "name": "split",
+      "domains": [
+        "birch",
+        "ember"
+      ],
+      "limit_min": 90
+    },
+    "L4": {
+      "name": "product",
+      "domains": [
+        "amber",
+        "birch",
+        "cobalt",
+        "dune",
+        "ember",
+        "flint"
+      ],
+      "limit_min": 240,
+      "flows": true
+    },
+    "C1": {
+      "name": "calibration",
+      "domains": [
+        "cobalt"
+      ],
+      "limit_min": 60
+    }
+  },
+  "searches": {
+    "checked": "2000-01-01",
+    "domains": {
+      "amber": [
+        {
+          "library": "zz-sample-amber",
+          "ecosystem": "none",
+          "version": null,
+          "found": "an invented row",
+          "not_found": null
+        }
+      ],
+      "birch": [
+        {
+          "library": "zz-sample-birch",
+          "ecosystem": "none",
+          "version": null,
+          "found": "an invented row",
+          "not_found": null
+        }
+      ],
+      "cobalt": [
+        {
+          "library": "zz-sample-cobalt",
+          "ecosystem": "none",
+          "version": null,
+          "found": "an invented row",
+          "not_found": null
+        }
+      ],
+      "dune": [
+        {
+          "library": "zz-sample-dune",
+          "ecosystem": "none",
+          "version": null,
+          "found": "an invented row",
+          "not_found": null
+        }
+      ],
+      "ember": [
+        {
+          "library": null,
+          "ecosystem": "none",
+          "version": null,
+          "found": "an invented row",
+          "not_found": null
+        }
+      ],
+      "flint": [
+        {
+          "library": "zz-sample-flint",
+          "ecosystem": "none",
+          "version": null,
+          "found": "an invented row",
+          "not_found": null
+        }
+      ]
+    }
+  }
+}

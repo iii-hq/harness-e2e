@@ -1,0 +1,14 @@
+[
+  {
+    "payload": {
+      "space": "ex",
+      "text": "groups:\n  - name: web\n    rules:\n      - record: code:requests:max\n        expr: max by (code) (http_requests_total)\n      - alert: ManyErrors\n        expr: http_requests_total{code=\"500\"} > 3\n        for: 1m\n        labels:\n          severity: critical\n        annotations:\n          summary: \"{{ $labels.code }} at {{ $value }}\"\n"
+    }
+  },
+  {
+    "payload": {
+      "space": "ex",
+      "text": "groups:\n  - name: web\n    rules:\n      - record: a\n        expr: up\n        for: 1m\n"
+    }
+  }
+]

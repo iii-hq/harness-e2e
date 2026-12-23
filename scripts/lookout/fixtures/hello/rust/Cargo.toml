@@ -1,0 +1,9 @@
+[package]
+name = "hello-rust"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+iii-sdk = "=0.28.0"
+serde_json = "1"

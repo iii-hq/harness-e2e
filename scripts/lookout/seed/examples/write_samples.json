@@ -1,0 +1,16 @@
+[
+  {
+    "payload": {
+      "space": "ex",
+      "text": "# TYPE http_requests_total counter\nhttp_requests_total{code=\"200\"} 10 1772877540000\nhttp_requests_total{code=\"500\"} 1 1772877540000\nhttp_requests_total{code=\"200\"} 70\nhttp_requests_total{code=\"500\"} 4\n",
+      "time": "2026-03-07T10:00:00Z"
+    }
+  },
+  {
+    "payload": {
+      "space": "ex",
+      "text": "http_requests_total{code=\"200\"} 70 1772877600000\nhttp_requests_total{code=\"200\"} 71 1772877600000\nhttp_requests_total{code=\"500\"} 1 1772877540000\nup{job=\"web\"} 1\n",
+      "time": "2026-03-07T10:00:00Z"
+    }
+  }
+]

@@ -1,0 +1,55 @@
+[
+  {
+    "payload": {
+      "space": "ex",
+      "id": "checkout-latency",
+      "source": {
+        "start": "2026-03-07T10:00:00Z",
+        "values": [
+          100,
+          103,
+          99,
+          101,
+          104,
+          98,
+          102,
+          100,
+          97,
+          101,
+          103,
+          99,
+          100,
+          102,
+          98,
+          101,
+          99,
+          103,
+          100,
+          102,
+          97,
+          101,
+          100,
+          102,
+          400
+        ]
+      },
+      "step": 60,
+      "threshold": -0.15,
+      "labels": {
+        "service": "checkout",
+        "severity": "critical"
+      }
+    }
+  },
+  {
+    "payload": {
+      "space": "ex",
+      "id": "queue-depth",
+      "source": {
+        "query": "sum(queue_depth)"
+      },
+      "step": 60,
+      "threshold": -0.15
+    }
+  }
+]

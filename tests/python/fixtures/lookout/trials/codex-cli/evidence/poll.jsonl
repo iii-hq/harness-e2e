@@ -1,0 +1,2 @@
+{"minute": 1, "functions": [], "status": {"session_id": "root-1", "status": "running", "open_asks": 0}, "tree": {"sessions": []}, "turn": null}
+{"minute": 30, "functions": ["lookout::find_series", "lookout::run_rules"], "status": {"session_id": "root-1", "status": "running", "open_asks": 0}, "tree": {"sessions": []}, "turn": {"harness": "acp-codex", "thinking_level": "high"}}
