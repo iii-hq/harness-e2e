@@ -211,8 +211,10 @@ elif function == 'secrets::status':
     answer({'count': 0, **({'manager': {'token_source': 'file', 'token_file': token_file}} if token_file else {})})
 elif function == 'secrets::import':
     # The vault re-reads the value from its staging file: a request names it only.
-    request = json.loads(option('--json'))
-    record('secrets::import', request=request)
+    # As the CLI does, the function's entry of III_CALL_DEFAULTS goes under the request.
+    defaults = json.loads(os.environ.get('III_CALL_DEFAULTS') or '{}')
+    request = {**defaults.get(option('--namespace'), {}).get(function, {}), **json.loads(option('--json'))}
+    record('secrets::import', request=request, args=args)
     answer({**request, 'ref': 'secret://' + request['name'], 'store': 'vault', 'hint': 'synthe...load'})
 elif function == 'secrets::list':
     imported = [json.loads(line)['request'] for line in open(os.environ['FAKE_CALLS'])
@@ -366,10 +368,11 @@ class PrivateComposeRuntimeTests(unittest.TestCase):
         self.env['FAKE_MANAGER_TOKEN_FILE'] = str(token)
         result = self.launch()
         self.assertEqual(result.returncode, 0, result.stderr)
-        imported = [row['request'] for row in self.observed() if row['kind'] == 'secrets::import']
-        self.assertEqual([request.get('manager_token', '').strip() for request in imported],
-                         ['synthetic-manager-token'])
-        # The token proves the call and is no evidence: no file of the group holds it.
+        imports = [row for row in self.observed() if row['kind'] == 'secrets::import']
+        self.assertEqual([row['request'].get('manager_token') for row in imports], ['synthetic-manager-token'])
+        # The token proves the call and is no evidence: it is on no command line,
+        # and no file of the group holds it.
+        self.assertNotIn('synthetic-manager-token', json.dumps([row['args'] for row in imports]))
         for path in self.artifacts.rglob('*'):
             if path.is_file():
                 self.assertNotIn(b'synthetic-manager-token', path.read_bytes(), path)

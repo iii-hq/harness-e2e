@@ -912,14 +912,19 @@ if [[ -n "$grants" ]]; then
     sleep 0.5
   done
   # From secrets 0.2.7 an import takes the manager token, the content of the
-  # file the status names; an older worker names none and takes none.
+  # file the status names; an older worker names none and takes none. The CLI
+  # puts the entry of III_CALL_DEFAULTS under the request, so the token is on
+  # no command line. An iii CLI older than 0.27.0 ignores the variable, and
+  # that worker then refuses the import.
   manager_token_file=$(jq -r '.manager.token_file // empty' <<<"$vault_status")
+  import_defaults=
+  if [[ -n "$manager_token_file" ]]; then
+    import_defaults=$(jq -cn --rawfile token "$manager_token_file" --arg namespace "$namespace" \
+      '{($namespace): {"secrets::import": {manager_token: ($token | rtrimstr("\n"))}}}') \
+      || fail "the secrets manager token could not be read from $manager_token_file"
+  fi
   while IFS= read -r grant; do
-    if [[ -n "$manager_token_file" ]]; then
-      grant=$(jq -c --rawfile token "$manager_token_file" '. + {manager_token: $token}' <<<"$grant") \
-        || fail "the secrets manager token could not be read from $manager_token_file"
-    fi
-    project_trigger secrets::import "$grant" 30000 | jq -c '{name, ref, consumers}' >>"$artifact_dir/stack/vault.jsonl"
+    III_CALL_DEFAULTS=$import_defaults project_trigger secrets::import "$grant" 30000 | jq -c '{name, ref, consumers}' >>"$artifact_dir/stack/vault.jsonl"
   done <<<"$grants"
 fi
 rm -f -- "$env_file"
