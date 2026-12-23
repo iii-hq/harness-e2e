@@ -907,11 +907,18 @@ grants=$(python3 "$contract_tool" vault-grants --contract "$contract_path" --com
   || fail "${grants#error: }"
 if [[ -n "$grants" ]]; then
   vault_deadline=$((SECONDS + vault_wait_seconds))
-  until project_trigger secrets::status '{}' "$probe_ms" >/dev/null 2>&1; do
+  until vault_status=$(project_trigger secrets::status '{}' "$probe_ms" 2>/dev/null); do
     ((SECONDS < vault_deadline)) || fail "the secrets worker did not register within ${vault_wait_seconds}s"
     sleep 0.5
   done
+  # From secrets 0.2.7 an import takes the manager token, the content of the
+  # file the status names; an older worker names none and takes none.
+  manager_token_file=$(jq -r '.manager.token_file // empty' <<<"$vault_status")
   while IFS= read -r grant; do
+    if [[ -n "$manager_token_file" ]]; then
+      grant=$(jq -c --rawfile token "$manager_token_file" '. + {manager_token: $token}' <<<"$grant") \
+        || fail "the secrets manager token could not be read from $manager_token_file"
+    fi
     project_trigger secrets::import "$grant" 30000 | jq -c '{name, ref, consumers}' >>"$artifact_dir/stack/vault.jsonl"
   done <<<"$grants"
 fi
