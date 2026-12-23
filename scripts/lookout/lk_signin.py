@@ -89,7 +89,9 @@ def credential(family, trial, limit_min=240, move_codex_login=False):
         {**environ, "HARNESS_E2E_RUN_TIMEOUT_SECONDS": str(limit_min * 60)}, Path(trial, "cred"), time.time())
     if family == "codex":
         folder, home = Path(trial, "cred", provider), Path(lk_stack.CRED, "codex-home")
-        (folder / "config.toml").write_text('sandbox_mode = "danger-full-access"\napproval_policy = "never"\n')
+        # apps: the login's hosted apps (mail, drive and others) run at the provider, where the wall has no say.
+        (folder / "config.toml").write_text(
+            'sandbox_mode = "danger-full-access"\napproval_policy = "never"\n\n[features]\napps = false\n')
         if move_codex_login:
             (home / "moved-to").write_text(f"{os.path.realpath(trial)}\n")
             # A rename, so that two copies never exist: the store and the trial share a volume.

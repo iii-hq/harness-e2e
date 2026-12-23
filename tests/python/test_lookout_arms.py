@@ -244,7 +244,7 @@ class LookoutArms(unittest.TestCase):
         trial = self.trial("codex-cli")
         SIGNIN.credential("codex", trial)
         self.assertEqual(Path(trial, "cred/openai-codex/config.toml").read_text(),
-                         'sandbox_mode = "danger-full-access"\napproval_policy = "never"\n')
+                         'sandbox_mode = "danger-full-access"\napproval_policy = "never"\n\n[features]\napps = false\n')
 
     def test_every_stack_turns_the_kit_skill_copies_off(self):
         for arm in FOUR:

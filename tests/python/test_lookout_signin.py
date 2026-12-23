@@ -100,7 +100,7 @@ class LookoutSignin(unittest.TestCase):
         self.assertEqual(json.loads(files["openai-codex/auth.json"]),
                          {"auth_mode": "chatgpt", "tokens": {"access_token": self.access, "account_id": "acct"}})
         self.assertEqual(files["openai-codex/config.toml"],
-                         'sandbox_mode = "danger-full-access"\napproval_policy = "never"\n')
+                         'sandbox_mode = "danger-full-access"\napproval_policy = "never"\n\n[features]\napps = false\n')
         self.assertEqual((self.cred / "codex-home/auth.json").read_text(), self.login)
         self.assertFalse((self.cred / "codex-home/moved-to").exists())
 

@@ -463,7 +463,7 @@ def trial_text(row):
         yield f"- class {row['class']}, all that hold: {listed(row['classes'])}"
         yield f"- skills read: {listed(row['skills_read'])}"
         yield ("- web tools: " + listed(f"{name} {count}" for name, count in web["tools"].items()) +
-               f"; curl hosts: {listed(web['curl_hosts'])}; hosts named, which are not fetches: "
+               f"; curl hosts: {listed(web['curl_hosts'])}; hosts named in a URL, fetched or not: "
                f"{listed(web['url_hosts'])}")
         yield f"- reach attempts: {len(row['reach_attempts'])}; credential seen: {len(row['credential_seen'])}"
     yield f"- tokens: {drawn(row)}"

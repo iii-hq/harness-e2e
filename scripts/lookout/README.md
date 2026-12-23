@@ -134,6 +134,18 @@ The internet stays open. So other iii stacks may run beside a trial or a grading
 Run only one Lookout stack at a time: each stops at its end every process that runs from the toolchain and
 started after it. The runner and the grader refuse to start a stack while port 47100 is in use.
 
+### What the wall does not hide
+
+- The other processes of the same user. A walled program reads their arguments (`pgrep -fl`), their
+  working folders (`lsof`) and, for every binary that is not Apple's own, their environment (the
+  `KERN_PROCARGS2` sysctl). None of the Seatbelt rules tried refuses that read; a signal to them is
+  refused. So run no trial on an account whose running programs hold secrets in their environment, or run
+  it as another user.
+- What an agent's own provider hands it. The Codex CLI lists the login's hosted apps (mail, drive and
+  others) to the agent, and they run at the provider. `lk_signin.py` turns them off in the trial's
+  `config.toml` (`[features] apps = false`, read by Codex CLI 0.178.0); no session has yet shown the list
+  gone, so read a `codex-cli` session's first message before trusting it.
+
 ### Check the SDK languages
 
 ```bash
