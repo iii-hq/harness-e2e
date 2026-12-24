@@ -1655,7 +1655,7 @@ fn run_metrics(run: &E2eRunReport, assessment: &RunAssessmentContract) -> RunMet
             .map(f64::from),
         cost_usd: run.cost.total_usd,
         tokens,
-        duration_seconds: (run.wall_time_ms > 0).then(|| run.wall_time_ms as f64 / 1_000.0),
+        duration_seconds: (run.wall_time_ms > 0).then_some(run.wall_time_ms as f64 / 1_000.0),
         function_calls: run
             .efficiency
             .as_ref()
@@ -1895,7 +1895,7 @@ fn side_summary(
             .collect::<BTreeSet<_>>()
             .len(),
         mean_score: mean(&scores),
-        pass_rate: (!runs.is_empty()).then(|| outcomes.passed as f64 / runs.len() as f64),
+        pass_rate: (!runs.is_empty()).then_some(outcomes.passed as f64 / runs.len() as f64),
         median_cost_usd: median(costs.clone()),
         median_tokens: median(tokens.clone()),
         median_duration_seconds: median(durations.clone()),

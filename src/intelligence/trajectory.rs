@@ -464,7 +464,7 @@ fn summary(wastes: &[Waste]) -> TrajectorySummary {
     };
     TrajectorySummary {
         runs: wastes.len() as u64,
-        calls_mean: (!wastes.is_empty()).then(|| calls as f64 / wastes.len() as f64),
+        calls_mean: (!wastes.is_empty()).then_some(calls as f64 / wastes.len() as f64),
         contributing: share(|w| w.contributing),
         redundant: share(|w| w.redundant),
         dead_ends: share(|w| w.dead_ends),

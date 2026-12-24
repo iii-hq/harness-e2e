@@ -615,13 +615,13 @@ pub fn invariance(documents: &[Value]) -> Invariance {
                 .then(|| scores.iter().sum::<f64>() / scores.len() as f64),
             completion_change: compared.then(|| completion_delta / f64::from(both)),
             score_change: compared.then(|| score_delta / f64::from(both)),
-            invariance: (compared && had > 0.0).then(|| kept / had),
+            invariance: (compared && had > 0.0).then_some(kept / had),
         });
     }
     Invariance {
         models: models.into_iter().collect(),
         arms,
-        semantic_invariance: (had_all > 0.0).then(|| kept_all / had_all),
+        semantic_invariance: (had_all > 0.0).then_some(kept_all / had_all),
         fragile,
     }
 }
