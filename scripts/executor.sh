@@ -277,6 +277,13 @@ group() {
   if [[ -z "${HARNESS_E2E_EXECUTOR_USER:-}" ]]; then
     exec bash scripts/run_exact_stack_group.sh
   fi
+  # A confined subject (HARNESS_E2E_SUBJECT_CONFINEMENT) reads all of the temp
+  # dir, so the launcher makes the group's runtime tree here instead: a
+  # directory that root makes and only the group's user enters.
+  if [[ -n "${HARNESS_E2E_SUBJECT_CONFINEMENT:-}" ]]; then
+    export HARNESS_E2E_RUNTIME_PARENT=/var/lib/harness-e2e
+    install -d -m 700 -o "${user%:*}" -g "${user#*:}" "$HARNESS_E2E_RUNTIME_PARENT"
+  fi
   # No daemon where run_in_image.sh gave no privilege. Root started this
   # container only so that the environment it received, which init keeps,
   # is not the group's user's to read.

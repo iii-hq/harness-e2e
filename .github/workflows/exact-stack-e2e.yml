@@ -42,6 +42,10 @@ on:
         description: 'The Lookout level of lookout_build (optional): empty for the default, C2, or L4, the whole product in 240 minutes'
         required: false
         type: string
+      subject_confinement:
+        description: "Close the evaluator's files to the subject's shell in this run (optional): empty for the repository's setting, or landlock"
+        required: false
+        type: string
 
 permissions:
   actions: read
@@ -319,6 +323,10 @@ jobs:
       HARNESS_E2E_SUITE_DEADLINE_SECONDS: 10200
       # At L4, 325 minutes: those 310, 10 for the snapshot and some for setup.
       HARNESS_E2E_RUN_TIMEOUT_SECONDS: ${{ matrix.group_id == 'case-lookout-build' && inputs.lookout_level == 'L4' && 19500 || 10800 }}
+      # `landlock` starts the subject's shell unable to read what the evaluator
+      # keeps on disk (scripts/confine_subject.py): for this run as an input,
+      # for every run as the repository variable.
+      HARNESS_E2E_SUBJECT_CONFINEMENT: ${{ inputs.subject_confinement || vars.HARNESS_E2E_SUBJECT_CONFINEMENT }}
       # Where the host's Lookout grader writes what the runner reads.
       HARNESS_E2E_LOOKOUT_RESULT_DIR: ${{ matrix.group_id == 'case-lookout-build' && format('{0}/target/lookout-result', github.workspace) || '' }}
       # The level its runner and its grader take; empty for the default.

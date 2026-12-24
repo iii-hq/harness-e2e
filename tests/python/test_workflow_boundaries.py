@@ -306,9 +306,15 @@ class WorkflowBoundaryTests(unittest.TestCase):
         inputs = yaml.safe_load(workflow)[True]["workflow_dispatch"]["inputs"]
         self.assertEqual(
             list(inputs),
-            ["suite", "stack", "model", "profile", "execution_id", "request", "slots", "lookout_level"],
+            ["suite", "stack", "model", "profile", "execution_id", "request", "slots", "lookout_level",
+             "subject_confinement"],
         )
         self.assertFalse(any(spec["required"] for spec in inputs.values()))
+        # One run confines its subject by the input, every run by the repository's variable.
+        # It is the job that runs the groups that takes it.
+        self.assertEqual(
+            yaml.safe_load(workflow)["jobs"]["groups"]["env"]["HARNESS_E2E_SUBJECT_CONFINEMENT"],
+            "${{ inputs.subject_confinement || vars.HARNESS_E2E_SUBJECT_CONFINEMENT }}")
         # Every input reaches a shell through the environment, never
         # interpolated into the script.
         for job in yaml.safe_load(workflow)["jobs"].values():

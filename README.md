@@ -3864,6 +3864,43 @@ Docker socket of the privileged group container. `secrets::list` and
 own for the subject (MOT-5712) closes what needs the same user; the calls
 need worker names the engine authenticates, or keys kept off the runner.
 
+`HARNESS_E2E_SUBJECT_CONFINEMENT=landlock` closes the evaluator's files to
+the subject's shell. It is off unless set; on GitHub it is the dispatch input
+`subject_confinement` for one run, or the repository variable
+`HARNESS_E2E_SUBJECT_CONFINEMENT` for every run. Compose then starts the
+`ide` worker through
+`scripts/confine_subject.py`, and the worker and every command it runs read,
+list and execute files anywhere but in the checkout and the group's runtime
+tree. There they reach only the evaluation directory, the iii CLI, `ide`'s
+own package and data, and a fixture checkout the group's git is routed to.
+The runner's binary, Compose's packages and state, the project, the contract,
+the scripts and the group's evidence are closed, and so are the environment,
+memory and open files of every process outside the confinement. Landlock
+enforces it in the kernel (its version 2, Linux 5.19 on), with no privilege.
+The subject still reads all of `/tmp`, so the runtime tree is made under
+`/var/lib/harness-e2e` instead (`HARNESS_E2E_RUNTIME_PARENT`, which a group
+started by hand names itself). That directory and the checkout stand outside
+the temp dir and the home, or the group is refused: closing a directory there
+would close what the subject makes beside it later. A session whose test
+names no folder works in `session` under the evaluation directory, not in the
+project. No group runs unconfined in its place: on a kernel without that
+Landlock `ide` does not start and the group fails as its stack comes up, an
+`ide` that started some other way fails it in `subject_confinement`, and a
+stack that builds `ide` from a commit or a path is refused.
+`stack/subject-confinement.json` records what was closed.
+
+It closes reading from the subject's shell, nothing more. Writing is as it
+was, but for a file moved or hard-linked out of a closed directory, which is
+refused. A skill or an agent profile kept in the project reaches a session
+through the stack's functions, as before, and no longer by its path from the
+shell. The stack's functions, the engine's port and the Docker socket of a
+privileged group answer the subject as before. The evaluator files some
+tests keep inside the evaluation directory (Registry, trending topics) stay
+readable, and so does whatever the runner leaves in `/tmp`. The source of
+this repository is public, for a subject that goes and fetches it. A worker
+the subject builds runs unconfined, and a directory above a closed one (`/`,
+say) is not listed.
+
 The runner redacts what has the shape of a credential (`sk-…`, bearer tokens,
 JWTs) in every artifact and journal event before it hashes it.
 `exact_stack_campaign.py package` looks for the received values, raw and
