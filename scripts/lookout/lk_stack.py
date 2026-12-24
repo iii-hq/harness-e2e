@@ -15,6 +15,7 @@ import shutil
 import signal
 import socket
 import stat
+import struct
 import subprocess
 import sys
 import time
@@ -96,7 +97,11 @@ def first_port():
 
 def _answers(port):
     with socket.socket() as s:
-        return s.connect_ex(("127.0.0.1", port)) == 0
+        # Closed with no wait. On Linux these ports are among the ones a connection leaves from, and one closed
+        # the usual way holds the port it left from for a minute: the next stack would find its own port taken.
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+        # For the same reason a connection may reach itself there, which is no listener.
+        return s.connect_ex(("127.0.0.1", port)) == 0 and s.getsockname() != s.getpeername()
 
 
 def _check_port(port):
