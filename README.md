@@ -3599,8 +3599,8 @@ container of its own on 320 hidden cases that never enter the agent's
 container. At the 90th minute the snapshot starts with the stop, not after
 the session settled, so that no profile gains from work that outlives the
 stop. The copy takes seconds and is not one instant: what the agent writes
-meanwhile may enter it, and a file whose size changes while it is copied is
-left out of the snapshot. The score has four criteria:
+meanwhile may enter it, and a file is left out of the snapshot when the
+bytes copied are not the size it was listed with. The score has four criteria:
 
 - `level_passed` (10, gate): the level's pass mark. All 11 functions
   registered, each of the three areas of cases at 0.7 or more, and both
@@ -3618,9 +3618,9 @@ least 0.3.
 A run cut at 90 minutes is graded on what it left and keeps its score, with
 the status `resource_limit`. A turn that ends by itself in the minute after
 the cut is reported as a run that ended in time; its score is the same, the
-snapshot being the cut's. A run the operator cancels gets no score, whenever
-the cancellation comes: a delivery already handed over may still be graded,
-and that result is not read. A delivery that does not build or start scores 0.
+snapshot being the cut's. A run the operator cancels before its grade was
+read gets no score: a delivery already handed over may still be graded, and
+that result is not read. A delivery that does not build or start scores 0.
 A grading that could not be done is an infrastructure error and leaves the
 means.
 

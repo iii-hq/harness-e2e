@@ -3734,7 +3734,9 @@ fn failure_after_capture(
 /// The scenario's capture. `None` is the operator's cancellation: it ends a
 /// capture that can be the wait for a grade, and one that returned as the
 /// cancellation landed, so that a cancelled run reads no grade and records no
-/// failure of a capture the cancellation broke.
+/// failure of a capture the cancellation broke. A cancellation that comes
+/// once the capture returned is too late for this run, as in any scenario:
+/// it ends with what it captured, inside an execution that is cancelled.
 async fn capture_unless_cancelled(
     context: &E2eContext,
     module: &dyn Scenario,
