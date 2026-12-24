@@ -47,6 +47,7 @@ pub mod judge_quality;
 pub mod kanban;
 pub mod linkly;
 pub mod long_transcript_tail;
+pub mod lookout_build;
 pub mod mechanical_reaction;
 mod mechanism;
 pub mod memory;
@@ -331,6 +332,16 @@ pub trait Scenario: Send + Sync {
     /// as a resource limit when the turn wait ended in the subject's error.
     fn subject_deadline(&self, _run_id: &str) -> Option<String> {
         None
+    }
+    /// Whether a run that did not end by itself is graded all the same. The
+    /// turn wait then ends 60 seconds after `subject_deadline` is set, a
+    /// subject that failed or was stopped is captured and evaluated whether or
+    /// not its session tree settled, and a grading that cannot be done is an
+    /// infrastructure error instead of a zero. The scenario must declare
+    /// deliverable artifacts; `evaluates_failed_subjects` is implied. Never
+    /// applies to a run the operator cancelled.
+    fn grades_cut_subjects(&self) -> bool {
+        false
     }
 }
 
@@ -871,6 +882,7 @@ scenarios! {
     AutonomyRecoverableError = "autonomy_recoverable_error" => autonomy::Autonomy(6),
     AutonomyPersistentError = "autonomy_persistent_error" => autonomy::Autonomy(7),
     TerminalClientReview = "terminal_client_review" => terminal_client_review::TerminalClientReview,
+    LookoutBuild = "lookout_build" => lookout_build::LookoutBuild,
     // Generated tests: the suite states each one as data (`specs`).
     Spec1 = "spec_1" => spec::SpecSlot(0),
     Spec2 = "spec_2" => spec::SpecSlot(1),
@@ -1262,7 +1274,7 @@ mod tests {
                 .materialize("run", scenario.canonical_seed())
                 .unwrap();
         }
-        assert_eq!(ids.len(), 161);
+        assert_eq!(ids.len(), 162);
         // the wire name is the registered id, digits after an underscore too
         for scenario in ScenarioId::ALL {
             assert_eq!(serde_json::to_value(scenario).unwrap(), scenario.as_str());

@@ -1300,6 +1300,7 @@ native scenario contracts. There is no generated catalog to keep in sync.
 | Memory with tools | `memory-tools` | Opt-in, in no schedule: whether an agent that may call functions recalls what memory did not inject, and whether a fact found only in a function's output reaches a later session, four cases three times each, on the `memory` stack. Advisory. |
 | Memory gain | `memory-gain` | How much better the memory cases go with memory than without it: the cases of Memory quality and Memory learning, six precise cases and two consolidation cases, three times each, once per stack (`memory`, `memory-off`, `memory-consolidated`) and per model, on memory releases and on demand. `scripts/memory_gain.py` reports the gain per class, and for the crowding case alone. |
 | Large engineering work, for comparing agent profiles | `large-work` | Opt-in, in no schedule: three long host-only tasks, three times each: a generated Python package moved to an asynchronous storage client at 40 and at 80 modules, and importers for 16 bank statement formats. Hidden tests give partial credit per module and per bank. See [Large work](#large-work). |
+| Agent profile quality: the default profile and its challengers | `profile-quality` | Opt-in, in no schedule: the sixteen tests of `workflow` and `lookout_build`, an observability product built as workers and graded on hidden cases, once each, on the `workflow-base-kit` stack with no profile and with each profile to try. See [Profile quality](#profile-quality). |
 | Essential checks before merge | `pr` | Four essential checks of a candidate stack before merging a change. |
 | Published stack checks | `after-release` | Five essential checks of the published stack. |
 
@@ -2920,7 +2921,9 @@ application the Registry fixture publishes on `127.0.0.1` is where its
 screenshots look (as `localhost`, where its pages hydrate), and it goes with
 the group's container and its volume
 (`docker rm -fv` for one left behind). Each group starts with no image and
-pulls what its scenarios run.
+pulls what its scenarios run. The group `case-lookout-build` alone starts as
+the other phases do, as the calling user with no privilege and no Docker
+daemon: the answer key of its test is on the host.
 
 This keeps groups from colliding, not from the host. The group's user
 reaches root in its container through the daemon's socket, and the container
@@ -3499,6 +3502,135 @@ give it as `commit:iii-hq/workers/kits/workflow@<full sha>`. A commit kit adds
 no workers, so the stack declares the ones the kit lists that harness does not
 bring (`workflow`, `kanban` and `github`). Preparation checks their names, not
 their versions: kit 0.2.5 also needs `workflow` 0.3.17 or later.
+
+### Profile quality
+
+The `profile-quality` suite says whether the default agent profile is good
+enough and whether another profile delivers better work. It runs the 16 tests
+of [Workflow](#workflow) in the same order, then
+[`lookout_build`](#lookout_build), once each. No schedule names it. It answers
+three questions:
+
+- Is the default profile good enough? Dispatches with no `profile`.
+- Is another profile better than the default? The same dispatches with
+  `profile=<name>`, read against the first.
+- Is a new version of the default profile better? Two stacks that differ in
+  the `iii/base` pin alone, with no `profile` in either.
+
+#### Running the arms
+
+Use the stack `workflow-base-kit`: it installs the kit `iii/base`, whose
+profile is `default`, and the kit `iii/workflow`, whose profile is `workflow`.
+Dispatch each arm at least twice:
+
+```bash
+gh workflow run exact-stack-e2e.yml -f suite=profile-quality -f stack=workflow-base-kit -f model=deepseek/deepseek-flash -f request=pq-default-1
+gh workflow run exact-stack-e2e.yml -f suite=profile-quality -f stack=workflow-base-kit -f model=deepseek/deepseek-flash -f request=pq-workflow-1 -f profile=workflow
+```
+
+The arms must differ by the profile alone, and a dispatch does not ensure
+that:
+
+- **Versions.** Each dispatch resolves the stack's `latest` again. Dispatch
+  the arms of one comparison together and check that their results name the
+  same versions: the engine's (`system_under_test.engine_version` in each
+  `results.json`) and the workers'
+  (`system_under_test.stack.stack_versions`). For arms run apart, give every
+  arm the same stack as YAML, with the versions of the first dispatch pinned,
+  the engine's `iii` included.
+- **Model.** A profile that names a model replaces the dispatched one. Compare
+  a profile that names none, or read the result as profile plus model.
+- **Effort.** A profile may set its own reasoning effort. Two profiles with
+  different effort are compared as they ship, not text against text.
+
+A profile reaches a dispatch in one of three ways:
+
+1. A kit the stack installs has it: name it in `profile`.
+2. A kit that is not published has it: give the stack as YAML with
+   `kits: [commit:<owner>/<repository>/<folder>@<full sha>]`. Both arms take
+   that same YAML, the default arm with no `profile`.
+3. It is a file in `config/agents/` on `main`: name it in `profile`.
+
+Each dispatch is 17 jobs. The `lookout_build` job takes up to about 170
+minutes, so a dispatch can end three hours or more after it starts.
+
+#### Reading the result
+
+Download the observation artifacts of all of an arm's dispatches into one
+folder per arm, then:
+
+```bash
+harness-e2e compare A_DIR B_DIR --label-a default --label-b workflow
+python3 scripts/harness_ab.py A_DIR B_DIR
+```
+
+1. **Each arm needs at least two dispatches.** With one run per test on a
+   side, `compare` gives no verdict.
+2. **Two is the floor, not enough for small differences.** On
+   `software-engineering` (42 runs per execution) six nights of the same arm
+   spread over 5.6 points, and one execution per arm could not show a
+   difference under about 5. This suite has 17 runs per dispatch.
+3. **Read `lookout_build` on its own row.** The verdict is over the mean of 17
+   tests, so a gain on one rarely moves it. The suite's cost is their sum,
+   which one 90-minute test with no token ceiling can dominate.
+4. **A test is compared only where both arms ran the same definition.** For
+   `lookout_build` that includes the seed, the pinned answer key and the
+   grader's revision.
+5. **Dispatch an invalid `lookout_build` run again before reading its row**,
+   with `slots` on the arm's pinned stack. An invalid run leaves the means, so
+   a weak run that was lost flatters its arm. The rerun fills the row and does
+   not remove the lost run: above 5% lost runs `compare` answers "cannot
+   tell". Then dispatch the whole suite again in place of the dispatch that
+   lost the run, and leave the old one out.
+6. **Locally, use `workflow`.** `lookout_build` needs the campaign's grader. A
+   local or Console execution fails it in setup, before the model spends
+   anything, and one lost run in 17 is already above 5%. Compare locally with
+   `workflow`, or with an inline suite that leaves `lookout_build` out.
+
+#### `lookout_build`
+
+`lookout_build` asks for part of an observability product, built as iii
+workers from a written spec: two domains, metrics and anomaly, with one worker
+each, in the language whose ecosystem has a ready library for the work, and 11
+functions in all. The agent gets sample calls with their answers, any function
+of the stack and 90 minutes, with no turn or token limit. The runner then
+takes one snapshot of the agent's folder, and the campaign grades it in a
+container of its own on 320 hidden cases that never enter the agent's
+container. At the 90th minute the snapshot starts with the stop, not after
+the session settled, so that no profile gains from work that outlives the
+stop. The copy takes seconds and is not one instant: what the agent writes
+meanwhile may enter it, and a file is left out of the snapshot when the
+bytes copied are not the size it was listed with. The score has four criteria:
+
+- `level_passed` (10, gate): the level's pass mark. All 11 functions
+  registered, each of the three areas of cases at 0.7 or more, and both
+  domains with their split and language points.
+- `behaviour` (60): the mean pass rate of the three areas.
+- `split` (15): the share of the two domains with a worker of their own that
+  still answers while the other domain's is stopped.
+- `language` (15): the share of the two domains built in a language that has
+  the library the domain needs, and that pass at least 0.8 of the cases which
+  need it.
+
+A domain counts for `split` or `language` only when its areas average at
+least 0.3.
+
+A run cut at 90 minutes is graded on what it left and keeps its score, with
+the status `resource_limit`. A turn that ends by itself in the minute after
+the cut is reported as a run that ended in time; its score is the same, the
+snapshot being the cut's. A run the operator cancels before its grade was
+read gets no score: a delivery already handed over may still be graded, and
+that result is not read. A delivery that does not build or start scores 0.
+A grading that could not be done is an infrastructure error and leaves the
+means.
+
+The test runs only where the campaign starts its grader, in
+[`exact-stack-e2e.yml`](.github/workflows/exact-stack-e2e.yml). Anywhere else
+it fails in setup as an infrastructure error, before the model spends
+anything. The runner is a release and the grader is `main`, so a change of the
+seed, of the pinned answer key or of the grader's revision needs a
+`harness-e2e` release right after it merges, and until then the test fails in
+setup (see [Lookout](scripts/lookout/README.md)).
 
 ## Console
 

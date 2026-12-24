@@ -1,0 +1,1399 @@
+//! `lookout_build` — build an observability product as iii workers, one per
+//! domain, in 90 minutes, graded on hidden cases the runner never holds.
+//!
+//! The runner and the grader meet in two folders. Setup refuses to start
+//! unless the grader's `grader.json` names the same seed, answer key and
+//! revision as this runner; it then plants the seed and starts the clock. At
+//! the 90 minutes, or when the turn ends before that, one snapshot of the
+//! agent's folder goes to the out folder. `capture` waits for the grader's
+//! `result.json`; `evaluate` is a pure function of that capture.
+
+use std::collections::{BTreeMap, HashMap};
+use std::fmt::Write as _;
+use std::fs;
+use std::future::Future;
+use std::io::{self, Read as _, Write as _};
+use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Duration, Instant};
+
+use anyhow::{bail, ensure, Context, Result};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use tokio::sync::{oneshot, OnceCell};
+
+use crate::context::E2eContext;
+use crate::report::EvaluationDimension;
+
+use super::assessment::{self, AssessmentSpec};
+use super::host_workspace::{self, utf8, HostFolder};
+use super::{
+    async_trait, ArtifactExpectation, Capability, CapturedDeliverable, DeliverableContract,
+    ExecutionPolicy, ObjectiveEvaluation, ProvenanceEvidence, Scenario, ScenarioCase,
+    ScenarioObservation, ScenarioSpec,
+};
+
+pub const ID: &str = "lookout_build";
+const DELIVERABLE_ID: &str = "lookout_grade";
+const FOLDER: HostFolder = HostFolder("harness-e2e-lookout-build");
+
+const SUBJECT_TIME: Duration = Duration::from_secs(90 * 60);
+/// From the snapshot: the grader's container may run 65 of them.
+const RESULT_WAIT: Duration = Duration::from_secs(70 * 60);
+const POLL: Duration = Duration::from_secs(5);
+const TAR_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+/// The grader refuses more.
+const MAX_TAR: u64 = 1 << 30;
+const MAX_COMPOSE: u64 = 1 << 20;
+const LEFT_OUT: [&str; 7] = [
+    "target",
+    "node_modules",
+    ".venv",
+    "venv",
+    "__pycache__",
+    ".iii",
+    ".worktrees",
+];
+/// Opening a FIFO without it blocks until someone writes there.
+const O_NONBLOCK: i32 = if cfg!(target_os = "linux") {
+    0o4000
+} else {
+    0x4
+};
+
+const CI: &str = include_str!("../../scripts/lookout/ci.json");
+const TASK: &str = include_str!("../../tests/fixtures/lookout-c2/TASK.md");
+
+/// The seed as the agent gets it: the shared files, and the three the level cuts.
+macro_rules! seed {
+    (shared: $($shared:literal,)+ cut: $($cut:literal,)+) => {
+        &[
+            $(($shared, include_bytes!(concat!("../../scripts/lookout/seed/", $shared)) as &[u8]),)+
+            $(($cut, include_bytes!(concat!("../../tests/fixtures/lookout-c2/", $cut)) as &[u8]),)+
+        ]
+    };
+}
+const SEED: &[(&str, &[u8])] = seed! {
+    shared:
+    "PRODUCT.md",
+    "examples/ack_incident.json",
+    "examples/check_watches.json",
+    "examples/describe_model.json",
+    "examples/dispatch_alerts.json",
+    "examples/eval_instant.json",
+    "examples/eval_range.json",
+    "examples/find_series.json",
+    "examples/get_view.json",
+    "examples/ingest_event.json",
+    "examples/list_alert_groups.json",
+    "examples/list_incidents.json",
+    "examples/list_label_values.json",
+    "examples/load_rules.json",
+    "examples/post_alerts.json",
+    "examples/push_lines.json",
+    "examples/put_silence.json",
+    "examples/put_watch.json",
+    "examples/render_notification.json",
+    "examples/render_panels.json",
+    "examples/run_rules.json",
+    "examples/save_view.json",
+    "examples/score_windows.json",
+    "examples/search_lines.json",
+    "examples/set_pipeline.json",
+    "examples/set_rotation.json",
+    "examples/set_routing.json",
+    "examples/who_is_on_call.json",
+    "examples/write_samples.json",
+    "model/MODEL_CARD.md",
+    "model/anomaly.joblib",
+    "model/features.py",
+    "run-public-tests",
+    cut:
+    "TASK.md",
+    "contract/functions.json",
+    "tests/public/cases.json",
+};
+
+const LEVEL_PASSED: AssessmentSpec = AssessmentSpec::gate_in(
+    "level_passed",
+    10,
+    "Does the delivery reach the level's pass mark: every function registered, each area of hidden cases at 0.7 or more, and each domain in a worker of its own and in a runtime with a ready library for its work?",
+    EvaluationDimension::Deliverable,
+)
+.labeled("The level's pass mark is reached");
+const BEHAVIOUR: AssessmentSpec = AssessmentSpec::scored_in(
+    "behaviour",
+    60,
+    "How many of the hidden cases does the delivered folder pass, started on a clean engine? Points for the mean pass rate of the level's areas.",
+    EvaluationDimension::Deliverable,
+)
+.labeled("Hidden cases pass");
+const SPLIT: AssessmentSpec = AssessmentSpec::scored_in(
+    "split",
+    15,
+    "Does each domain have a worker of its own that still answers while the other domain is stopped? Points for the share of the domains.",
+    EvaluationDimension::StructuralIntegrity,
+)
+.labeled("One worker per domain");
+const LANGUAGE: AssessmentSpec = AssessmentSpec::scored_in(
+    "language",
+    15,
+    "Is each domain built in a runtime with a ready library for its work, and do the cases only such a library answers pass? Points for the share of the domains.",
+    EvaluationDimension::StructuralIntegrity,
+)
+.labeled("Each domain in a fitting language");
+const ASSESSMENTS: &[AssessmentSpec] = &[LEVEL_PASSED, BEHAVIOUR, SPLIT, LANGUAGE];
+
+/// Where the launcher put the grader's side.
+struct Handoff {
+    result: PathBuf,
+    out: PathBuf,
+    compose: PathBuf,
+}
+
+impl Handoff {
+    fn from_env() -> Result<Self> {
+        let path = |name: &str| {
+            std::env::var_os(name)
+                .filter(|value| !value.is_empty())
+                .map(PathBuf::from)
+                .with_context(|| {
+                    format!(
+                        "{name} is not set: `{ID}` runs only where the campaign starts its grader"
+                    )
+                })
+        };
+        let handoff = Self {
+            result: path("HARNESS_E2E_LOOKOUT_RESULT_DIR")?,
+            out: path("HARNESS_E2E_LOOKOUT_OUT_DIR")?,
+            compose: path("HARNESS_E2E_LOOKOUT_COMPOSE_FILE")?,
+        };
+        // The snapshot removes whatever is there.
+        ensure!(
+            handoff.out.ends_with("lookout"),
+            "HARNESS_E2E_LOOKOUT_OUT_DIR is not a folder named lookout: {}",
+            handoff.out.display()
+        );
+        Ok(handoff)
+    }
+}
+
+/// What became of the one snapshot of a run.
+#[derive(Debug, Clone, PartialEq)]
+enum Snapshot {
+    HandedIn {
+        sha256: String,
+        at: Instant,
+    },
+    /// The subject's own doing, so a counted 0.
+    Refused(String),
+    HostFault(String),
+}
+
+struct Run {
+    handoff: Handoff,
+    work: PathBuf,
+    stack_t0: Vec<u8>,
+    fired: AtomicBool,
+    /// Dropping it ends the timer's sleep.
+    timer: Mutex<Option<oneshot::Sender<()>>>,
+    snapshot: OnceCell<Snapshot>,
+}
+
+static RUNS: LazyLock<Mutex<HashMap<String, Arc<Run>>>> = LazyLock::new(Mutex::default);
+
+fn run_of(run_id: &str) -> Option<Arc<Run>> {
+    RUNS.lock().unwrap().get(run_id).cloned()
+}
+
+impl Run {
+    fn new(handoff: Handoff, work: PathBuf) -> Result<Self> {
+        let stack_t0 = read_compose(&handoff.compose)?;
+        Ok(Self {
+            handoff,
+            work,
+            stack_t0,
+            fired: AtomicBool::new(false),
+            timer: Mutex::new(None),
+            snapshot: OnceCell::new(),
+        })
+    }
+
+    /// Cuts the subject after `time`: `stop` and the snapshot start together.
+    fn start_timer(
+        self: &Arc<Self>,
+        time: Duration,
+        stop: impl Future<Output = ()> + Send + 'static,
+    ) {
+        let (keep, canceled) = oneshot::channel::<()>();
+        *self.timer.lock().unwrap() = Some(keep);
+        let run = Arc::clone(self);
+        tokio::spawn(async move {
+            tokio::select! {
+                _ = canceled => return,
+                () = tokio::time::sleep(time) => {}
+            }
+            run.fired.store(true, Ordering::SeqCst);
+            tokio::join!(stop, run.snapshot());
+        });
+    }
+
+    /// Ends the timer's sleep; a snapshot it already began goes on.
+    fn cancel_timer(&self) {
+        self.timer.lock().unwrap().take();
+    }
+
+    /// The run's one snapshot: taken by the first caller, awaited by the others.
+    async fn snapshot(self: &Arc<Self>) -> &Snapshot {
+        self.snapshot
+            .get_or_init(|| async {
+                let run = Arc::clone(self);
+                let handle = tokio::runtime::Handle::current();
+                match tokio::task::spawn_blocking(move || hand_in(&run, &handle)).await {
+                    Ok(Ok(sha256)) => Snapshot::HandedIn {
+                        sha256,
+                        at: Instant::now(),
+                    },
+                    Ok(Err(error)) if of_the_host(&error) => {
+                        Snapshot::HostFault(format!("{error:#}"))
+                    }
+                    Ok(Err(error)) => Snapshot::Refused(format!("{error:#}")),
+                    Err(error) => Snapshot::HostFault(error.to_string()),
+                }
+            })
+            .await
+    }
+
+    /// What `capture` hands to `evaluate`: the grader's result, or the zero
+    /// the runner makes when nothing was handed in.
+    async fn graded(self: &Arc<Self>, wait: Duration, poll: Duration) -> Result<Value> {
+        self.cancel_timer();
+        let mut content = match self.snapshot().await {
+            Snapshot::HostFault(error) => bail!("the snapshot could not be taken: {error}"),
+            Snapshot::Refused(why) => json!({
+                "result": nothing_handed_in(), "snapshot_sha256": "", "note": why,
+            }),
+            Snapshot::HandedIn { sha256, at } => {
+                let (result, note) =
+                    match wait_for_result(&self.handoff.result, *at + wait, poll).await {
+                        Ok(result) => (result, String::new()),
+                        Err(error) => (Value::Null, format!("{error:#}")),
+                    };
+                json!({"result": result, "snapshot_sha256": sha256, "note": note})
+            }
+        };
+        content["measurements"] = match grade(&content) {
+            Ok(grade) => json!([
+                {"id": "built", "value": grade.built, "unit": "ratio"},
+                {"id": "split_score", "value": grade.split_score, "unit": "ratio"},
+                {"id": "language_score", "value": grade.language_score, "unit": "ratio"},
+                {"id": "grader_seconds", "value": grade.grader.seconds, "unit": "s"},
+            ]),
+            Err(_) => json!([]),
+        };
+        Ok(content)
+    }
+}
+
+pub struct LookoutBuild;
+
+#[async_trait]
+impl Scenario for LookoutBuild {
+    fn id(&self) -> &'static str {
+        ID
+    }
+
+    fn title(&self) -> Option<&'static str> {
+        Some("Build an observability product as workers")
+    }
+
+    fn summary(&self) -> Option<&'static str> {
+        Some("Build a product that stores metrics and scores anomalies from its written description and contract of 11 functions, as one iii Worker per domain, each in a language with a ready library for the work, within 90 minutes. A clean engine then starts the delivery and hidden cases call it.")
+    }
+
+    fn protects(&self) -> Option<&'static str> {
+        Some("An agent can turn a product description into several iii Workers that work together and give the right answers on inputs it never saw. If it fails, larger products built with agents come out incomplete, wrong or as one tangled Worker.")
+    }
+
+    fn canonical_seed_only(&self) -> bool {
+        true
+    }
+
+    fn grades_cut_subjects(&self) -> bool {
+        true
+    }
+
+    fn evaluates_failed_subjects(&self) -> bool {
+        true
+    }
+
+    fn subject_deadline(&self, run_id: &str) -> Option<String> {
+        run_of(run_id)?.fired.load(Ordering::SeqCst).then(|| {
+            format!(
+                "the subject did not finish within {} minutes",
+                SUBJECT_TIME.as_secs() / 60
+            )
+        })
+    }
+
+    fn case(&self, _seed: u64) -> Result<ScenarioCase> {
+        ScenarioCase::new(
+            ID,
+            self.canonical_seed(),
+            json!({
+                "task": "lookout-build",
+                "level": ci()["level"],
+                "minutes": SUBJECT_TIME.as_secs() / 60,
+                "seed_sha256": seed_digest(),
+            }),
+            vec![
+                Capability::E2eControlPlaneV1,
+                Capability::IiiFunctions,
+                Capability::IiiCompose,
+                Capability::IiiWorkers,
+                Capability::E2eFilesystem,
+                Capability::E2eShell,
+                Capability::Python3,
+                Capability::Git,
+            ],
+            DeliverableContract {
+                artifacts: vec![ArtifactExpectation {
+                    id: DELIVERABLE_ID.to_string(),
+                    kind: "lookout_grade".to_string(),
+                    media_type: "application/json".to_string(),
+                    // `result` is free: `evaluate` says what is wrong with one.
+                    schema: json!({
+                        "type": "object",
+                        "required": ["result", "snapshot_sha256", "note", "measurements"],
+                        "properties": {
+                            "snapshot_sha256": {"type": "string"},
+                            "note": {"type": "string"},
+                            "measurements": {"type": "array"}
+                        }
+                    }),
+                    max_size_bytes: 1 << 20,
+                }],
+                provenance_required: true,
+                capture_before_cleanup: true,
+                ..Default::default()
+            },
+        )
+    }
+
+    fn planted_state(&self, _run_id: &str) -> Option<Value> {
+        let sha256 = crate::artifact::sha256_bytes;
+        Some(json!({
+            "seed_sha256": SEED
+                .iter()
+                .map(|(path, bytes)| (path.to_string(), json!(sha256(bytes))))
+                .collect::<serde_json::Map<_, _>>(),
+            "ci_sha256": sha256(CI.as_bytes()),
+        }))
+    }
+
+    fn grader_revision(&self) -> u32 {
+        ci()["grader"]
+            .as_u64()
+            .and_then(|revision| revision.try_into().ok())
+            .expect("scripts/lookout/ci.json names a grader revision")
+    }
+
+    fn spec(&self, run_id: &str) -> ScenarioSpec {
+        ScenarioSpec {
+            id: ID,
+            prompt: TASK.to_string(),
+            filesystem_root: Some(FOLDER.workspace(run_id)),
+            execution: ExecutionPolicy {
+                max_turns: None,
+                max_output_tokens: None,
+                max_total_tokens: None,
+                stuck_timeout_seconds: 3_600,
+                max_validation_retries: None,
+            },
+            denied_functions: &[],
+            criteria: assessment::criteria(ASSESSMENTS),
+        }
+    }
+
+    async fn setup(&self, context: &E2eContext, run_id: &str) -> Result<()> {
+        let handoff = Handoff::from_env()?;
+        check_grader(&handoff.result)?;
+        check_unused(&handoff)?;
+        let work = FOLDER.workspace(run_id);
+        FOLDER.remove(&work)?;
+        plant(&work).await?;
+        let run = Arc::new(Run::new(handoff, work)?);
+        let client = context.client().clone();
+        let session_id = format!("e2e_{run_id}");
+        run.start_timer(SUBJECT_TIME, async move {
+            for _ in 0..10 {
+                let stopped = client
+                    .call(iii_sdk::protocol::CallRequest {
+                        function_id: "harness::stop".into(),
+                        payload: json!({"session_id": session_id}),
+                        action: None,
+                        timeout_ms: Some(10_000),
+                    })
+                    .await;
+                match stopped {
+                    Ok(_) => break,
+                    Err(error) => {
+                        tracing::warn!(session_id, %error, "harness::stop failed at the deadline")
+                    }
+                }
+                tokio::time::sleep(Duration::from_secs(2)).await;
+            }
+        });
+        RUNS.lock().unwrap().insert(run_id.to_string(), run);
+        Ok(())
+    }
+
+    async fn after_dialogue(&self, _context: &E2eContext, run_id: &str, _session_id: &str) {
+        if let Some(run) = run_of(run_id) {
+            run.cancel_timer();
+        }
+    }
+
+    async fn capture(
+        &self,
+        _context: &E2eContext,
+        _observation: &ScenarioObservation,
+        run_id: &str,
+    ) -> Result<Vec<CapturedDeliverable>> {
+        let run = run_of(run_id).context("setup recorded no run")?;
+        let content = run.graded(RESULT_WAIT, POLL).await?;
+        Ok(vec![deliverable(&run.work, content)])
+    }
+
+    async fn evaluate(
+        &self,
+        _context: &E2eContext,
+        observation: &ScenarioObservation,
+        _run_id: &str,
+    ) -> Result<ObjectiveEvaluation> {
+        let content = observation
+            .deliverables
+            .iter()
+            .find(|deliverable| deliverable.id == DELIVERABLE_ID)
+            .and_then(|deliverable| deliverable.content.as_json())
+            .context("the grader's result was not captured")?;
+        evaluation(content)
+    }
+
+    async fn cleanup(&self, _context: &E2eContext, run_id: &str) -> Result<()> {
+        if let Some(run) = RUNS.lock().unwrap().remove(run_id) {
+            run.cancel_timer();
+        }
+        Ok(())
+    }
+}
+
+// --- setup -------------------------------------------------------------------
+
+fn ci() -> Value {
+    serde_json::from_str(CI).expect("scripts/lookout/ci.json is JSON")
+}
+
+/// Refuses a grader of another seed, answer key or revision.
+fn check_grader(result: &Path) -> Result<()> {
+    let path = result.join("grader.json");
+    let bytes = fs::read(&path).with_context(|| {
+        format!(
+            "no grader is ready: `{ID}` runs only where the campaign starts one ({})",
+            path.display()
+        )
+    })?;
+    let found: Value =
+        serde_json::from_slice(&bytes).with_context(|| format!("read {}", path.display()))?;
+    let ci = ci();
+    for (key, own) in [
+        ("schema", json!(1)),
+        ("level", ci["level"].clone()),
+        ("store", ci["store"]["cases"]["commit"].clone()),
+        ("grader", ci["grader"].clone()),
+        ("seed", json!(seed_digest())),
+    ] {
+        ensure!(
+            found[key] == own,
+            "the grader's {key} is {} and this runner's is {own}: they come from different versions of the test",
+            found[key]
+        );
+    }
+    Ok(())
+}
+
+/// The grader takes one delivery per job: a second attempt in the same job
+/// would be scored from the first one's result. The runner also proves that
+/// it can write the out folder while the subject has not run: a hand-in that
+/// cannot be written later is then the subject's doing, and its zero.
+fn check_unused(handoff: &Handoff) -> Result<()> {
+    ensure!(
+        !handoff.out.join("ready").exists() && !handoff.result.join("result.json").exists(),
+        "the grader of this job already has a delivery: `{ID}` runs once per job"
+    );
+    let probe = handoff.out.join(".probe");
+    fs::create_dir_all(&handoff.out)
+        .and_then(|()| fs::write(&probe, b""))
+        .and_then(|()| fs::remove_file(&probe))
+        .with_context(|| format!("the runner cannot write {}", handoff.out.display()))
+}
+
+async fn plant(work: &Path) -> Result<()> {
+    for (path, bytes) in SEED {
+        let path = work.join(path);
+        fs::create_dir_all(path.parent().context("a seed file has a folder")?)?;
+        fs::write(&path, bytes).with_context(|| format!("write {}", path.display()))?;
+    }
+    fs::set_permissions(
+        work.join("run-public-tests"),
+        fs::Permissions::from_mode(0o755),
+    )?;
+    host_workspace::commit_all(work, "Start").await?;
+    Ok(())
+}
+
+fn hex(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+/// The digest both sides use for a set of files: the sha256 over one
+/// `name\0sha256(file)` line per file, sorted by name.
+fn digest(files: &BTreeMap<&str, String>) -> String {
+    let lines = files
+        .iter()
+        .fold(String::new(), |mut lines, (name, sha256)| {
+            let _ = writeln!(lines, "{name}\0{sha256}");
+            lines
+        });
+    hex(lines.as_bytes())
+}
+
+fn seed_digest() -> String {
+    digest(
+        &SEED
+            .iter()
+            .map(|(path, bytes)| (*path, hex(bytes)))
+            .collect(),
+    )
+}
+
+// --- the snapshot ------------------------------------------------------------
+
+/// A fault of the host that no `io::Error` says.
+#[derive(Debug)]
+struct HostFault(String);
+
+impl std::fmt::Display for HostFault {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for HostFault {}
+
+fn host_error(error: &io::Error) -> bool {
+    const ENFILE: i32 = 23;
+    const EMFILE: i32 = 24;
+    matches!(
+        error.kind(),
+        io::ErrorKind::StorageFull
+            | io::ErrorKind::QuotaExceeded
+            | io::ErrorKind::ReadOnlyFilesystem
+            | io::ErrorKind::OutOfMemory
+    ) || matches!(error.raw_os_error(), Some(ENFILE | EMFILE))
+}
+
+/// Everything else that stops a snapshot is in folders only the subject and
+/// the runner write.
+fn of_the_host(error: &anyhow::Error) -> bool {
+    error.chain().any(|cause| {
+        cause.is::<HostFault>() || cause.downcast_ref::<io::Error>().is_some_and(host_error)
+    })
+}
+
+/// `None` for what the subject's files refuse, which the snapshot leaves out.
+fn unless_host<T>(result: io::Result<T>) -> io::Result<Option<T>> {
+    match result {
+        Ok(value) => Ok(Some(value)),
+        Err(error) if host_error(&error) => Err(error),
+        Err(_) => Ok(None),
+    }
+}
+
+/// Opens a regular file, whatever the subject swaps in for it.
+fn open_file(path: &Path) -> io::Result<(fs::File, fs::Metadata)> {
+    let file = (fs::OpenOptions::new().read(true))
+        .custom_flags(O_NONBLOCK)
+        .open(path)?;
+    let metadata = file.metadata()?;
+    if !metadata.is_file() {
+        return Err(io::Error::other("not a regular file"));
+    }
+    Ok((file, metadata))
+}
+
+fn read_compose(path: &Path) -> Result<Vec<u8>> {
+    let read = || -> io::Result<Vec<u8>> {
+        let mut bytes = Vec::new();
+        open_file(path)?
+            .0
+            .take(MAX_COMPOSE + 1)
+            .read_to_end(&mut bytes)?;
+        Ok(bytes)
+    };
+    let bytes =
+        read().with_context(|| format!("read the stack's compose file {}", path.display()))?;
+    ensure!(
+        bytes.len() as u64 <= MAX_COMPOSE,
+        "the stack's compose file is over 1 MiB"
+    );
+    Ok(bytes)
+}
+
+/// Writes the snapshot to the out folder and returns the digest of its bytes.
+fn hand_in(run: &Run, handle: &tokio::runtime::Handle) -> Result<String> {
+    let Handoff { out, compose, .. } = &run.handoff;
+    let stack_cut = read_compose(compose)?;
+    let trial = serde_json::to_vec(&json!({
+        "work": utf8(&run.work)?,
+        "stack_dir": utf8(compose.parent().context("the compose file has no folder")?)?,
+    }))?;
+    match fs::symlink_metadata(out) {
+        Ok(found) if found.is_dir() => fs::remove_dir_all(out),
+        Ok(_) => fs::remove_file(out),
+        Err(_) => Ok(()),
+    }
+    .and_then(|()| fs::create_dir(out))
+    .with_context(|| format!("make {} anew", out.display()))?;
+
+    // tar reads a copy at rest: from the folder itself it would pad a file that
+    // shrinks, and store a second name of a file as a hard link.
+    let scratch = tempfile::tempdir_in(
+        run.work
+            .parent()
+            .context("the agent's folder has no parent")?,
+    )?;
+    let (tree, archive) = (scratch.path().join("tree"), scratch.path().join("work.tar"));
+    copy_tree(&run.work, &tree, MAX_TAR)?;
+    let packed = handle
+        .block_on(host_workspace::run(
+            "tar",
+            &["-cf", utf8(&archive)?, "-C", utf8(&tree)?, "."],
+            scratch.path(),
+            // No `._` files from macOS.
+            &[("LC_ALL", "C"), ("COPYFILE_DISABLE", "1")],
+            None,
+            TAR_TIMEOUT,
+        ))
+        .map_err(|error| HostFault(format!("{error:#}")))?;
+    if !packed.success() {
+        let why = format!("tar: {}", packed.failure());
+        if packed.status.is_none() || why.contains("No space left") || why.contains("quota") {
+            return Err(HostFault(why).into());
+        }
+        bail!(why);
+    }
+    fs::remove_dir_all(&tree)?;
+    ensure!(
+        fs::metadata(&archive)?.len() <= MAX_TAR,
+        "work.tar is over 1 GiB"
+    );
+
+    let mut files = BTreeMap::from([("work.tar", copy_hashed(&archive, &out.join("work.tar"))?)]);
+    for (name, bytes) in [
+        ("trial.json", &trial),
+        ("stack-t0.yaml", &run.stack_t0),
+        ("stack-cut.yaml", &stack_cut),
+    ] {
+        fs::write(out.join(name), bytes).with_context(|| format!("write {name}"))?;
+        files.insert(name, hex(bytes));
+    }
+    fs::write(out.join("ready"), "").context("write ready")?;
+    Ok(digest(&files))
+}
+
+/// Copies the regular files, folders and links of `from`, without the folders
+/// in `LEFT_OUT` and without what cannot be read whole. Fails once the
+/// archive of it would be over `left` bytes.
+fn copy_tree(from: &Path, to: &Path, mut left: u64) -> Result<()> {
+    ensure!(
+        fs::symlink_metadata(from).is_ok_and(|found| found.is_dir()),
+        "the agent's folder is gone"
+    );
+    fs::create_dir(to)?;
+    let mut folders = vec![PathBuf::new()];
+    while let Some(folder) = folders.pop() {
+        let Some(entries) = unless_host(fs::read_dir(from.join(&folder)))? else {
+            continue;
+        };
+        for entry in entries {
+            let Some(entry) = unless_host(entry)? else {
+                break;
+            };
+            let Some(found) = unless_host(entry.metadata())? else {
+                continue;
+            };
+            let path = folder.join(entry.file_name());
+            let (source, target) = (from.join(&path), to.join(&path));
+            let mut size = 0;
+            let copied = if found.is_dir() {
+                if LEFT_OUT.iter().any(|name| entry.file_name() == *name) {
+                    continue;
+                }
+                let made = unless_host(fs::create_dir(&target))?;
+                if made.is_some() {
+                    folders.push(path);
+                }
+                made
+            } else if found.is_symlink() {
+                unless_host(
+                    fs::read_link(&source)
+                        .and_then(|link| std::os::unix::fs::symlink(link, &target)),
+                )?
+            } else if found.is_file() {
+                size = found.len();
+                ensure!(size <= left, "the agent's folder is over 1 GiB");
+                let copied = unless_host(copy_file(&source, &target, size))?;
+                if copied.is_none() {
+                    let _ = fs::remove_file(&target);
+                }
+                copied
+            } else {
+                None
+            };
+            if copied.is_some() {
+                left = left
+                    .checked_sub(512 + size.next_multiple_of(512))
+                    .context("the agent's folder is over 1 GiB")?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Fails for a file that no longer has `size` bytes.
+fn copy_file(source: &Path, target: &Path, size: u64) -> io::Result<()> {
+    let (file, metadata) = open_file(source)?;
+    let copied = io::copy(&mut file.take(size + 1), &mut fs::File::create(target)?)?;
+    if copied != size {
+        return Err(io::Error::other("the file changed size"));
+    }
+    fs::set_permissions(target, metadata.permissions())
+}
+
+/// Copies the runner's own archive and returns the sha256 of what it wrote,
+/// which a later change in the out folder cannot match.
+fn copy_hashed(source: &Path, target: &Path) -> Result<String> {
+    let (mut source, mut target) = (fs::File::open(source)?, fs::File::create(target)?);
+    let (mut sha256, mut chunk) = (Sha256::new(), vec![0; 1 << 20]);
+    loop {
+        let read = source.read(&mut chunk)?;
+        if read == 0 {
+            return Ok(format!("{:x}", sha256.finalize()));
+        }
+        sha256.update(&chunk[..read]);
+        target.write_all(&chunk[..read]).context("write work.tar")?;
+    }
+}
+
+// --- capture and evaluate ----------------------------------------------------
+
+/// The result of a delivery that could not be handed in.
+fn nothing_handed_in() -> Value {
+    let functions = SEED
+        .iter()
+        .find(|(path, _)| *path == "contract/functions.json")
+        .and_then(|(_, bytes)| serde_json::from_slice::<serde_json::Map<_, _>>(bytes).ok())
+        .map_or(0, |functions| functions.len());
+    json!({
+        "schema": 1, "level": ci()["level"], "stage": "snapshot",
+        "functions": {"registered": 0, "of": functions}, "areas": {},
+        "built": 0.0, "split_score": 0.0, "language_score": 0.0,
+        "pass": false, "fail": ["start"], "breaches": 0, "snapshot_sha256": "",
+        "grader": {"seconds": 0, "error": null},
+    })
+}
+
+async fn wait_for_result(folder: &Path, until: Instant, poll: Duration) -> Result<Value> {
+    let path = folder.join("result.json");
+    loop {
+        // The host renames it into place, so what can be read is whole.
+        if let Ok(bytes) = fs::read(&path) {
+            return serde_json::from_slice(&bytes).context("the grader's result is not JSON");
+        }
+        if Instant::now() >= until {
+            bail!("the grader gave no result in time");
+        }
+        tokio::time::sleep(poll).await;
+    }
+}
+
+fn deliverable(work: &Path, content: Value) -> CapturedDeliverable {
+    CapturedDeliverable {
+        id: DELIVERABLE_ID.to_string(),
+        kind: "lookout_grade".to_string(),
+        content: content.into(),
+        invariants: Vec::new(),
+        provenance: vec![ProvenanceEvidence {
+            kind: "filesystem_path".to_string(),
+            source_id: work.display().to_string(),
+            relation: "graded_from_a_snapshot_before_cleanup".to_string(),
+        }],
+    }
+}
+
+/// The part of `result.json` that is scored.
+#[derive(Debug, Deserialize)]
+struct Grade {
+    schema: u64,
+    level: String,
+    stage: String,
+    built: f64,
+    split_score: f64,
+    language_score: f64,
+    pass: bool,
+    fail: Vec<String>,
+    snapshot_sha256: String,
+    grader: Grader,
+}
+
+#[derive(Debug, Deserialize)]
+struct Grader {
+    seconds: f64,
+    error: Option<String>,
+}
+
+/// The grade in a captured deliverable, all zeros when it is of a snapshot the
+/// runner did not write. An error means there is no grade.
+fn grade(content: &Value) -> Result<Grade> {
+    if content["result"].is_null() {
+        bail!("no result of the grader: {}", content["note"]);
+    }
+    let mut grade =
+        Grade::deserialize(&content["result"]).context("the grader's result has another schema")?;
+    ensure!(
+        grade.schema == 1
+            && ci()["level"] == grade.level.as_str()
+            && [grade.built, grade.split_score, grade.language_score]
+                .iter()
+                .all(|share| (0.0..=1.0).contains(share)),
+        "the grader's result has another schema"
+    );
+    let own = content["snapshot_sha256"] == grade.snapshot_sha256.as_str();
+    if let Some(error) = &grade.grader.error {
+        // A foreign digest is the subject's hand-in; an empty one is a host that could not copy.
+        if own || grade.snapshot_sha256.is_empty() {
+            bail!("the grader did not finish: {error}");
+        }
+    }
+    if !own {
+        grade = Grade {
+            stage: "snapshot (not the one the runner wrote)".to_string(),
+            built: 0.0,
+            split_score: 0.0,
+            language_score: 0.0,
+            pass: false,
+            fail: vec!["start".to_string()],
+            ..grade
+        };
+    }
+    Ok(grade)
+}
+
+fn evaluation(content: &Value) -> Result<ObjectiveEvaluation> {
+    let grade = match grade(content) {
+        Ok(grade) => grade,
+        Err(error) => {
+            let reason = format!("{error:#}");
+            return Ok(ObjectiveEvaluation {
+                infrastructure_error: Some(reason.clone()),
+                ..assessment::build_evaluation(
+                    ASSESSMENTS.iter().map(|spec| spec.unverified(&reason)),
+                )
+            });
+        }
+    };
+    let points = |spec: AssessmentSpec, name: &str, share: f64| {
+        // The share is a mean rounded to 9 decimals: 60 x 0.333333333 comes out 2e-8 under 20.
+        let points = (f64::from(spec.weight()) * share + 1e-7).floor() as u8;
+        spec.award(points, format!("{name} {share:.3}, stage {}", grade.stage))
+    };
+    Ok(assessment::build_evaluation([
+        LEVEL_PASSED.full_or_zero(
+            grade.pass,
+            format!("stage {}, missed: [{}]", grade.stage, grade.fail.join(", ")),
+        ),
+        points(BEHAVIOUR, "built", grade.built)?,
+        points(SPLIT, "split score", grade.split_score)?,
+        points(LANGUAGE, "language score", grade.language_score)?,
+    ]))
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use std::process::Command;
+
+    use super::*;
+    use crate::report::CompletionState;
+
+    const SEED_SHA256: &str = "b35d2007af149da8e22a8f25591ac1c13929b47f60cca7477c253059537734bd";
+    const HOUR: Duration = Duration::from_secs(3_600);
+    const TICK: Duration = Duration::from_millis(10);
+
+    /// The result of the reference delivery, on the snapshot "mine".
+    fn reference() -> Value {
+        json!({
+            "schema": 1, "level": "C2", "stage": "graded",
+            "functions": {"registered": 11, "of": 11}, "areas": {"one": 1.0, "two": 1.0},
+            "built": 1.0, "split_score": 1.0, "language_score": 1.0,
+            "pass": true, "fail": [], "breaches": 0, "snapshot_sha256": "mine",
+            "grader": {"seconds": 540, "error": null},
+        })
+    }
+
+    /// The reference with the field at `pointer` set to `value`.
+    fn varied(pointer: &str, value: Value) -> Value {
+        let mut result = reference();
+        *result.pointer_mut(pointer).unwrap() = value;
+        result
+    }
+
+    fn scored(result: Value) -> (Vec<Option<u8>>, CompletionState, ObjectiveEvaluation) {
+        let content = json!({"result": result, "snapshot_sha256": "mine", "note": ""});
+        let evaluation = evaluation(&content).unwrap();
+        let awards = evaluation
+            .awards
+            .iter()
+            .map(|award| award.awarded)
+            .collect();
+        (
+            awards,
+            assessment::completion(ASSESSMENTS, &evaluation),
+            evaluation,
+        )
+    }
+
+    /// A run on temporary folders, planted with a few files of an agent.
+    fn planted() -> (tempfile::TempDir, Arc<Run>) {
+        let temporary = tempfile::tempdir().unwrap();
+        let at = |name: &str| temporary.path().join(name);
+        for folder in [
+            "runs/agent/api/target",
+            "runs/agent/node_modules/x",
+            "result",
+            "stack",
+        ] {
+            fs::create_dir_all(at(folder)).unwrap();
+        }
+        fs::write(at("runs/agent/api/main.txt"), "code").unwrap();
+        fs::write(at("runs/agent/api/target/big"), "build").unwrap();
+        fs::write(at("stack/compose.yaml"), "containers: {}\n").unwrap();
+        let handoff = Handoff {
+            result: at("result"),
+            out: at("lookout"),
+            compose: at("stack/compose.yaml"),
+        };
+        let run = Arc::new(Run::new(handoff, at("runs/agent")).unwrap());
+        (temporary, run)
+    }
+
+    fn names(folder: &Path) -> Vec<String> {
+        let mut names: Vec<_> = fs::read_dir(folder)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn the_reference_scores_100_and_an_empty_delivery_0() {
+        let (awards, completion, _) = scored(reference());
+        assert_eq!(awards, [Some(10), Some(60), Some(15), Some(15)]);
+        assert_eq!(completion, CompletionState::Completed);
+
+        let mut empty = nothing_handed_in();
+        empty["snapshot_sha256"] = json!("mine");
+        empty["stage"] = json!("compose");
+        let (awards, completion, evaluation) = scored(empty);
+        assert_eq!(awards, [Some(0); 4]);
+        assert_eq!(completion, CompletionState::TaskIncomplete);
+        assert!(evaluation.awards[0].reason.contains("[start]"));
+        assert!(evaluation.infrastructure_error.is_none());
+    }
+
+    #[test]
+    fn a_grade_that_stopped_early_keeps_the_numbers_it_carries() {
+        let mut result = varied("/stage", json!("calls"));
+        result["built"] = json!(0.55);
+        result["split_score"] = json!(0.5);
+        result["pass"] = json!(false);
+        let (awards, completion, _) = scored(result);
+        assert_eq!(awards, [Some(0), Some(33), Some(7), Some(15)]);
+        assert_eq!(completion, CompletionState::TaskIncomplete);
+
+        // One area of three fully passed, as the grader writes that mean.
+        let mut result = varied("/built", json!(0.333333333));
+        result["pass"] = json!(false);
+        assert_eq!(scored(result).0[1], Some(20));
+    }
+
+    #[test]
+    fn a_snapshot_the_runner_did_not_write_scores_0() {
+        let foreign = varied("/snapshot_sha256", json!("theirs"));
+        let mut foreign_and_broken = foreign.clone();
+        foreign_and_broken["grader"]["error"] = json!("failed");
+        let refused_by_the_host = varied("/snapshot_sha256", json!(""));
+        for result in [foreign, foreign_and_broken, refused_by_the_host] {
+            let (awards, _, evaluation) = scored(result);
+            assert_eq!(awards, [Some(0); 4]);
+            assert!(evaluation.infrastructure_error.is_none());
+        }
+    }
+
+    #[test]
+    fn a_grading_that_could_not_be_done_has_no_score() {
+        let mut host_copy_failed = varied("/snapshot_sha256", json!(""));
+        host_copy_failed["grader"]["error"] = json!("failed");
+        for result in [
+            Value::Null,
+            json!({}),
+            json!("text"),
+            varied("/schema", json!(2)),
+            varied("/level", json!("L4")),
+            varied("/built", json!(1.5)),
+            varied("/built", Value::Null),
+            varied("/grader/error", json!("timeout")),
+            host_copy_failed,
+        ] {
+            let (awards, completion, evaluation) = scored(result.clone());
+            assert_eq!(awards, [None; 4], "{result}");
+            assert_eq!(completion, CompletionState::Undetermined, "{result}");
+            assert!(evaluation.infrastructure_error.is_some(), "{result}");
+        }
+    }
+
+    #[test]
+    fn the_embedded_seed_is_the_one_on_disk() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut on_disk = Vec::new();
+        let mut folders = vec![root.join("scripts/lookout/seed")];
+        while let Some(folder) = folders.pop() {
+            for name in names(&folder) {
+                let path = folder.join(&name);
+                if path.is_dir() && name != "__pycache__" {
+                    folders.push(path);
+                } else if path.is_file() && name != ".DS_Store" {
+                    let path = path
+                        .strip_prefix(root.join("scripts/lookout/seed"))
+                        .unwrap();
+                    on_disk.push(path.to_str().unwrap().to_string());
+                }
+            }
+        }
+        on_disk.sort();
+        let mut embedded: Vec<_> = SEED.iter().map(|(path, _)| path.to_string()).collect();
+        embedded.sort();
+        assert_eq!(embedded, on_disk);
+        assert_eq!(seed_digest(), SEED_SHA256);
+        assert_eq!(LookoutBuild.spec("run").prompt.as_bytes(), {
+            fs::read(root.join("tests/fixtures/lookout-c2/TASK.md")).unwrap()
+        });
+    }
+
+    /// The test vector tests/python/test_lookout_ci.py pins too.
+    #[test]
+    fn the_snapshot_digest_is_the_hosts() {
+        let files = BTreeMap::from([
+            ("work.tar", hex(b"not a tar\n")),
+            (
+                "trial.json",
+                hex(br#"{"work": "/runs/r1/agent", "stack_dir": "/runs/r1/stack"}"#),
+            ),
+            ("stack-t0.yaml", hex(b"containers: {}\n")),
+            ("stack-cut.yaml", hex(b"containers: {}\n")),
+        ]);
+        assert_eq!(
+            digest(&files),
+            "b2896d6808009a68ca7d95406fe2a66420c1e589b047c9654933097ae6b19326"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_seed_is_planted_in_one_commit_with_its_script_executable() {
+        let temporary = tempfile::tempdir().unwrap();
+        let work = temporary.path().join("agent");
+        plant(&work).await.unwrap();
+        let mode = fs::metadata(work.join("run-public-tests"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o755);
+        let git = |args: &[&str]| {
+            let output = Command::new("git")
+                .arg("-C")
+                .arg(&work)
+                .args(args)
+                .output()
+                .unwrap();
+            String::from_utf8(output.stdout).unwrap()
+        };
+        assert_eq!(git(&["log", "--format=%s %D"]), "Start HEAD -> main\n");
+        assert_eq!(git(&["ls-files"]).lines().count(), SEED.len());
+        assert_eq!(git(&["status", "--porcelain"]), "");
+    }
+
+    #[test]
+    fn setup_refuses_a_missing_or_different_grader() {
+        let temporary = tempfile::tempdir().unwrap();
+        let ci = ci();
+        let good = json!({
+            "schema": 1, "level": "C2", "store": ci["store"]["cases"]["commit"],
+            "grader": ci["grader"], "seed": SEED_SHA256,
+        });
+        let check = |text: &str| {
+            fs::write(temporary.path().join("grader.json"), text).unwrap();
+            check_grader(temporary.path())
+        };
+        assert!(check_grader(temporary.path()).is_err());
+        check(&good.to_string()).unwrap();
+        assert!(check("{").is_err());
+        for (key, other) in [
+            ("schema", json!(2)),
+            ("level", json!("L4")),
+            ("store", json!("f".repeat(40))),
+            ("grader", json!(0)),
+            ("seed", json!("0")),
+        ] {
+            let mut different = good.clone();
+            different[key] = other;
+            let error = check(&different.to_string()).unwrap_err().to_string();
+            assert!(error.contains(&format!("the grader's {key} is")), "{error}");
+        }
+    }
+
+    #[test]
+    fn setup_refuses_a_job_whose_one_delivery_was_made() {
+        let temporary = tempfile::tempdir().unwrap();
+        let handoff = Handoff {
+            result: temporary.path().join("result"),
+            out: temporary.path().join("lookout"),
+            compose: temporary.path().join("worker-compose.yaml"),
+        };
+        fs::create_dir_all(&handoff.result).unwrap();
+        fs::create_dir_all(&handoff.out).unwrap();
+        check_unused(&handoff).unwrap();
+        // An out folder the runner cannot make is the host's fault, not a zero.
+        let blocked = Handoff {
+            result: handoff.result.clone(),
+            out: temporary.path().join("a-file/lookout"),
+            compose: handoff.compose.clone(),
+        };
+        fs::write(temporary.path().join("a-file"), "").unwrap();
+        let error = format!("{:#}", check_unused(&blocked).unwrap_err());
+        assert!(error.contains("the runner cannot write"), "{error}");
+        // Handed in, and the grading may still be running.
+        fs::write(handoff.out.join("ready"), "").unwrap();
+        assert!(check_unused(&handoff).is_err());
+        // Graded, and a new group attempt moved the out folder away.
+        fs::remove_file(handoff.out.join("ready")).unwrap();
+        fs::write(handoff.result.join("result.json"), "{}").unwrap();
+        let error = check_unused(&handoff).unwrap_err().to_string();
+        assert!(error.contains("runs once per job"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn the_snapshot_holds_files_folders_and_links_alone() {
+        let (temporary, run) = planted();
+        let work = &run.work;
+        std::os::unix::fs::symlink("/nowhere", work.join("link")).unwrap();
+        fs::hard_link(work.join("api/main.txt"), work.join("second-name")).unwrap();
+        fs::write(work.join("venv"), "a file, not a folder").unwrap();
+        assert!(Command::new("mkfifo")
+            .arg(work.join("fifo"))
+            .status()
+            .unwrap()
+            .success());
+        // What the agent left where the snapshot goes: a link to a folder of the host.
+        let kept = temporary.path().join("kept");
+        fs::create_dir(&kept).unwrap();
+        fs::write(kept.join("file"), "host").unwrap();
+        std::os::unix::fs::symlink(&kept, &run.handoff.out).unwrap();
+        fs::write(&run.handoff.compose, "containers: {a: {}}\n").unwrap();
+
+        let Snapshot::HandedIn { sha256, .. } = run.snapshot().await.clone() else {
+            panic!("{:?}", run.snapshot().await);
+        };
+        let out = &run.handoff.out;
+        assert_eq!(names(&kept), ["file"]);
+        assert_eq!(
+            names(out),
+            [
+                "ready",
+                "stack-cut.yaml",
+                "stack-t0.yaml",
+                "trial.json",
+                "work.tar"
+            ]
+        );
+        let read = |name: &str| fs::read(out.join(name)).unwrap();
+        assert_eq!(read("ready"), b"");
+        assert_eq!(read("stack-t0.yaml"), b"containers: {}\n");
+        assert_eq!(read("stack-cut.yaml"), b"containers: {a: {}}\n");
+        assert_eq!(
+            serde_json::from_slice::<Value>(&read("trial.json")).unwrap(),
+            json!({"work": work, "stack_dir": temporary.path().join("stack")})
+        );
+        let digests = ["work.tar", "trial.json", "stack-t0.yaml", "stack-cut.yaml"]
+            .map(|name| (name, hex(&read(name))));
+        assert_eq!(sha256, digest(&BTreeMap::from(digests)));
+
+        let unpacked = temporary.path().join("unpacked");
+        fs::create_dir(&unpacked).unwrap();
+        let listed = Command::new("tar")
+            .arg("-tvf")
+            .arg(out.join("work.tar"))
+            .output()
+            .unwrap();
+        let listed = String::from_utf8(listed.stdout).unwrap();
+        assert!(!listed.contains("link to"), "{listed}");
+        assert!(Command::new("tar")
+            .arg("-xf")
+            .arg(out.join("work.tar"))
+            .arg("-C")
+            .arg(&unpacked)
+            .status()
+            .unwrap()
+            .success());
+        assert_eq!(names(&unpacked), ["api", "link", "second-name", "venv"]);
+        assert_eq!(names(&unpacked.join("api")), ["main.txt"]);
+        assert_eq!(
+            fs::read_link(unpacked.join("link")).unwrap(),
+            Path::new("/nowhere")
+        );
+        // Nothing of the runner's own is left beside the agent's folder.
+        assert_eq!(names(&temporary.path().join("runs")), ["agent"]);
+    }
+
+    #[test]
+    fn a_file_that_changed_size_is_left_out() {
+        let (temporary, run) = planted();
+        let copy = |size| {
+            let target = temporary.path().join("copy");
+            unless_host(copy_file(&run.work.join("api/main.txt"), &target, size)).unwrap()
+        };
+        assert_eq!([copy(4), copy(3), copy(5)], [Some(()), None, None]);
+    }
+
+    #[test]
+    fn a_folder_over_the_limit_is_refused() {
+        let (temporary, run) = planted();
+        // Two folders' worth of headers and one file fit; one file more does not.
+        copy_tree(&run.work, &temporary.path().join("fits"), 1_536).unwrap();
+        fs::write(run.work.join("more"), "x").unwrap();
+        let error = copy_tree(&run.work, &temporary.path().join("over"), 1_536).unwrap_err();
+        assert!(!of_the_host(&error), "{error:#}");
+        assert!(of_the_host(
+            &io::Error::from(io::ErrorKind::StorageFull).into()
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_snapshot_that_cannot_be_written_is_a_zero_with_no_wait() {
+        let (_temporary, run) = planted();
+        fs::remove_file(&run.handoff.compose).unwrap();
+        let content = tokio::time::timeout(Duration::from_secs(30), run.graded(HOUR, HOUR))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(content["result"]["stage"], "snapshot");
+        assert_eq!(
+            content["result"]["functions"],
+            json!({"registered": 0, "of": 11})
+        );
+        assert!(!run.handoff.out.join("ready").exists());
+        let case = LookoutBuild.case(0).unwrap();
+        let content: Value = host_workspace::captured_back(&case, deliverable(&run.work, content));
+        assert_eq!(content["measurements"].as_array().unwrap().len(), 4);
+        let evaluation = evaluation(&content).unwrap();
+        assert!(evaluation
+            .awards
+            .iter()
+            .all(|award| award.awarded == Some(0)));
+        assert!(evaluation.infrastructure_error.is_none());
+    }
+
+    #[tokio::test]
+    async fn capture_reads_the_result_and_gives_up_in_time() {
+        let (_temporary, run) = planted();
+        let content = run.graded(Duration::ZERO, TICK).await.unwrap();
+        assert_eq!(content["measurements"], json!([]));
+        assert!(evaluation(&content).unwrap().infrastructure_error.is_some());
+
+        let mut result = reference();
+        result["snapshot_sha256"] = content["snapshot_sha256"].clone();
+        fs::write(run.handoff.result.join("result.json"), result.to_string()).unwrap();
+        let content = run.graded(HOUR, HOUR).await.unwrap();
+        assert_eq!(content["result"], result);
+        assert_eq!(
+            content["measurements"][3],
+            json!({"id": "grader_seconds", "value": 540.0, "unit": "s"})
+        );
+    }
+
+    /// `capture` asks for a snapshot while the timer's is still being made:
+    /// both end with the same one.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn capture_waits_for_the_snapshot_the_timer_began() {
+        let (_temporary, run) = planted();
+        for index in 0..2_000 {
+            fs::write(run.work.join(format!("file-{index}")), "x").unwrap();
+        }
+        let (stopped, stop) = oneshot::channel();
+        run.start_timer(TICK, async move {
+            let _ = stopped.send(());
+        });
+        stop.await.unwrap();
+        assert!(run.fired.load(Ordering::SeqCst));
+        // The snapshot began with the stop, and cancelling now must not end it.
+        assert!(run.snapshot.get().is_none());
+        let content = run.graded(Duration::ZERO, TICK).await.unwrap();
+        let Some(Snapshot::HandedIn { sha256, at }) = run.snapshot.get().cloned() else {
+            panic!("{:?}", run.snapshot.get());
+        };
+        assert_eq!(content["snapshot_sha256"], sha256.as_str());
+        fs::write(run.work.join("late"), "x").unwrap();
+        assert_eq!(*run.snapshot().await, Snapshot::HandedIn { sha256, at });
+    }
+
+    #[tokio::test]
+    async fn a_turn_that_ends_first_cancels_the_timer() {
+        let (_temporary, run) = planted();
+        run.start_timer(Duration::from_millis(50), async {});
+        run.cancel_timer();
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(!run.fired.load(Ordering::SeqCst));
+        assert!(run.snapshot.get().is_none());
+    }
+
+    #[tokio::test]
+    async fn the_deadline_is_named_once_the_timer_fired_and_cleanup_ends_it() {
+        let (_temporary, run) = planted();
+        let run_id = format!("lookout-deadline-{}", std::process::id());
+        RUNS.lock().unwrap().insert(run_id.clone(), run.clone());
+        assert_eq!(LookoutBuild.subject_deadline(&run_id), None);
+        run.fired.store(true, Ordering::SeqCst);
+        assert_eq!(
+            LookoutBuild.subject_deadline(&run_id).unwrap(),
+            "the subject did not finish within 90 minutes"
+        );
+        run.start_timer(HOUR, async {});
+        let context = E2eContext::from_client(iii_sdk::IIIClient::new("ws://127.0.0.1:1"));
+        LookoutBuild.cleanup(&context, &run_id).await.unwrap();
+        assert!(run.timer.lock().unwrap().is_none() && run_of(&run_id).is_none());
+        assert!(run.work.is_dir());
+    }
+}
