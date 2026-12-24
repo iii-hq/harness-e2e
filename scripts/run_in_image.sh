@@ -23,9 +23,11 @@
 # start are that daemon's and go with the group's container and its volume.
 # Its user reaches root in that container through the daemon's socket, and
 # a privileged container is root on the host: what the host's socket gave a
-# group before, and no more. The group case-lookout-build alone starts as the
-# other phases do, as the calling user with no privilege and no Docker daemon:
-# its test's answer key is on the host, out of its subject's reach.
+# group before, and no more. The group case-lookout-build alone has no
+# privilege and no Docker daemon: its test's answer key is on the host, out
+# of its subject's reach. It starts as root all the same and runs as the
+# calling user: root's processes hold the credentials the container received
+# in their environment, where the group's user cannot read them.
 #
 # The environment the phases read passes through by name, never by value on
 # the command line: HARNESS_E2E_*, DISPATCH_*, the git configuration that
@@ -199,16 +201,18 @@ args=(run --rm --init --cidfile "$cidfile" "${labels[@]}"
   --security-opt no-new-privileges
   "${mounts[@]}" --workdir "$root"
   --env "HARNESS_E2E_EXECUTOR_IMAGE=$reference")
-if [[ "$phase" == group && "${HARNESS_E2E_CAMPAIGN_GROUP_ID:-}" != case-lookout-build ]]; then
-  # Anonymous, so --rm removes it; labelled like the container.
-  volume=type=volume,dst=/var/lib/docker
-  for label in "${labels[@]}"; do
-    [[ "$label" == --label ]] || volume+=",volume-label=$label"
-  done
-  # A cgroup namespace of its own whatever the host's default: the daemon
-  # rearranges the cgroups it sees.
-  args+=(--privileged --cgroupns private --user 0:0 --mount "$volume"
-    --env "HARNESS_E2E_EXECUTOR_USER=$(id -u):$(id -g)")
+if [[ "$phase" == group ]]; then
+  args+=(--user 0:0 --env "HARNESS_E2E_EXECUTOR_USER=$(id -u):$(id -g)")
+  if [[ "${HARNESS_E2E_CAMPAIGN_GROUP_ID:-}" != case-lookout-build ]]; then
+    # Anonymous, so --rm removes it; labelled like the container.
+    volume=type=volume,dst=/var/lib/docker
+    for label in "${labels[@]}"; do
+      [[ "$label" == --label ]] || volume+=",volume-label=$label"
+    done
+    # A cgroup namespace of its own whatever the host's default: the daemon
+    # rearranges the cgroups it sees.
+    args+=(--privileged --cgroupns private --mount "$volume")
+  fi
 else
   args+=(--user "$(id -u):$(id -g)")
 fi

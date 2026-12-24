@@ -2921,9 +2921,11 @@ application the Registry fixture publishes on `127.0.0.1` is where its
 screenshots look (as `localhost`, where its pages hydrate), and it goes with
 the group's container and its volume
 (`docker rm -fv` for one left behind). Each group starts with no image and
-pulls what its scenarios run. The group `case-lookout-build` alone starts as
-the other phases do, as the calling user with no privilege and no Docker
-daemon: the answer key of its test is on the host.
+pulls what its scenarios run. The group `case-lookout-build` alone has no
+privilege and no Docker daemon: the answer key of its test is on the host. It
+starts as root too and runs as the caller's uid, so that the credentials in
+the container's environment stay with root's processes, out of its user's
+reach.
 
 This keeps groups from colliding, not from the host. The group's user
 reaches root in its container through the daemon's socket, and the container
