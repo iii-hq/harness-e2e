@@ -704,6 +704,12 @@ fi
 if [[ -n "${HARNESS_E2E_KANBAN_RUNTIME:-}" ]]; then
   project_args+=(--environment "harness-e2e.HARNESS_E2E_KANBAN_RUNTIME=$HARNESS_E2E_KANBAN_RUNTIME")
 fi
+# Where lookout_build hands its delivery to the host's grader and reads the result back.
+if [[ -n "${HARNESS_E2E_LOOKOUT_RESULT_DIR:-}" ]]; then
+  project_args+=(--environment "harness-e2e.HARNESS_E2E_LOOKOUT_RESULT_DIR=$HARNESS_E2E_LOOKOUT_RESULT_DIR"
+    --environment "harness-e2e.HARNESS_E2E_LOOKOUT_OUT_DIR=$artifact_dir/lookout"
+    --environment "harness-e2e.HARNESS_E2E_LOOKOUT_COMPOSE_FILE=$compose_file")
+fi
 # A subscription provider (openai-codex, claude-code) signs in with the
 # access token the group received and nothing else, never a refresh or id
 # token: its login is written from CODEX_ACCESS_TOKEN or

@@ -23,7 +23,9 @@
 # start are that daemon's and go with the group's container and its volume.
 # Its user reaches root in that container through the daemon's socket, and
 # a privileged container is root on the host: what the host's socket gave a
-# group before, and no more.
+# group before, and no more. The group case-lookout-build alone starts as the
+# other phases do, as the calling user with no privilege and no Docker daemon:
+# its test's answer key is on the host, out of its subject's reach.
 #
 # The environment the phases read passes through by name, never by value on
 # the command line: HARNESS_E2E_*, DISPATCH_*, the git configuration that
@@ -154,6 +156,8 @@ if [[ "$phase" == group ]]; then
     case-registry-verification) readable+=(target/registry-sources/registry target/registry-verification-fixture) ;;
     case-registry-*) readable+=(target/registry-sources/registry target/registry-sources/e2e-fixture) ;;
     case-trending-topics-build) readable+=(target/trending-topics-fixture) ;;
+    # What the host's grader writes for the runner to read.
+    case-lookout-build) readable+=(target/lookout-result) ;;
   esac
   # Artifacts lose the executable bit on their way to a group job; the
   # workers built from a commit get it back here, read-only as the group has them.
@@ -195,7 +199,7 @@ args=(run --rm --init --cidfile "$cidfile" "${labels[@]}"
   --security-opt no-new-privileges
   "${mounts[@]}" --workdir "$root"
   --env "HARNESS_E2E_EXECUTOR_IMAGE=$reference")
-if [[ "$phase" == group ]]; then
+if [[ "$phase" == group && "${HARNESS_E2E_CAMPAIGN_GROUP_ID:-}" != case-lookout-build ]]; then
   # Anonymous, so --rm removes it; labelled like the container.
   volume=type=volume,dst=/var/lib/docker
   for label in "${labels[@]}"; do

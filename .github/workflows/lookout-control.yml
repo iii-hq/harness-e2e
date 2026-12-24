@@ -1,0 +1,163 @@
+name: Prove the Lookout grader
+
+# Dispatched by hand, with no model: the host side of lookout_build as a
+# campaign walks it (exact-stack-e2e.yml), with a delivery whose grade is known
+# in the agent's place. The reference must pass every hidden case and an empty
+# folder none. The log gets numbers and codes only, and nothing is uploaded:
+# this machine holds the answer key and the reference.
+on:
+  workflow_dispatch:
+    inputs:
+      iii_version:
+        description: iii release the deliveries are graded on, a version tag (iii/v1.2.3, v1.2.3 or 1.2.3)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lookout-control
+  cancel-in-progress: false
+
+jobs:
+  control:
+    name: Grade the reference and an empty folder
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    environment: harness-e2e-trusted
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Mint the answer key's token
+        id: lookout_token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ secrets.III_CI_APP_ID }}
+          private-key: ${{ secrets.III_CI_APP_PRIVATE_KEY }}
+          owner: iii-hq
+          repositories: e2e-lookout-key
+          permission-contents: read
+
+      # The campaign's image (as scripts/run_in_image.sh gets it) and the one
+      # package the reference needs to build, which no delivery can count on.
+      - name: Build the control's image
+        run: |
+          set -euo pipefail
+          image=$(scripts/run_in_image.sh image)
+          docker pull --quiet "$image" || docker build --tag "$image" - <Dockerfile
+          docker build --tag lookout-control - <<END
+          FROM $image
+          USER root
+          RUN apt-get update && apt-get install -y --no-install-recommends python3-venv
+          USER ubuntu
+          END
+
+      # Two clones: the watcher grades on the `cases` commit only, as in a
+      # campaign, and the reference is on `control`.
+      - name: Fetch the answer key and the reference
+        env:
+          STORE_TOKEN: ${{ steps.lookout_token.outputs.token }}
+        run: |
+          set -euo pipefail
+          export -n STORE_TOKEN
+          lookout=$RUNNER_TEMP/lookout
+          for slice in cases:store control:control; do
+            folder=$lookout/${slice#*:}
+            read -r repository branch commit < <(jq -r --arg slice "${slice%:*}" '.store | "\(.repository) \(.[$slice].branch) \(.[$slice].commit)"' scripts/lookout/ci.json)
+            GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader \
+              GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$STORE_TOKEN" | base64 -w0)" \
+              git clone --quiet --no-checkout --single-branch --branch "$branch" "https://github.com/$repository.git" "$folder"
+            git -C "$folder" checkout --quiet --detach "$commit"
+            test "$(git -C "$folder" rev-parse HEAD)" = "$commit"
+            sudo chown -R root:root "$folder"
+            sudo chmod -R go-rwx "$folder"
+          done
+
+      # In a step of its own, as in a campaign: the watcher has to live on
+      # into the next one.
+      - name: Start the grader for the reference
+        env:
+          DELIVERY: reference
+          III_VERSION: ${{ inputs.iii_version }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: &start |
+          set -euo pipefail
+          round=$RUNNER_TEMP/lookout/$DELIVERY
+          mkdir -p "$round/result" "$round/work"
+          nohup python3 scripts/lookout/lk_ci.py watch \
+            --out "$round/out" --result "$round/result" \
+            --store "$RUNNER_TEMP/lookout/store" --work "$round/work" --repo "$GITHUB_WORKSPACE" \
+            --iii-version="$III_VERSION" --image lookout-control >"$round/work/watch.log" 2>&1 &
+          pid=$!
+          echo "$pid" >"$round/watch.pid"
+          until [[ -e "$round/result/grader.json" ]]; do
+            if ! kill -0 "$pid" 2>/dev/null; then
+              echo "::error::the grader did not start"
+              cat "$round/work/summary.txt" || true
+              exit 1
+            fi
+            sleep 5
+          done
+          echo "the grader is ready after ${SECONDS}s"
+
+      - name: Hand in the reference
+        env:
+          DELIVERY: reference
+          EXPECTED: >-
+            .stage == "graded" and .functions.of > 0 and .functions.registered == .functions.of
+            and .built == 1 and .split_score == 1 and .language_score == 1
+            and .pass == true and .grader.error == null
+        run: &hand_in |
+          set -euo pipefail
+          round=$RUNNER_TEMP/lookout/$DELIVERY
+          mkdir "$round/out" "$round/empty"
+          if [[ "$DELIVERY" == reference ]]; then
+            sudo install -m 600 -o "$(id -u)" "$RUNNER_TEMP/lookout/control/reference.tar" "$round/out/work.tar"
+          else
+            tar -cf "$round/out/work.tar" -C "$round/empty" .
+          fi
+          printf '{"work": "/control/agent", "stack_dir": "/control/stack"}' >"$round/out/trial.json"
+          echo 'containers: {}' | tee "$round/out/stack-t0.yaml" >"$round/out/stack-cut.yaml"
+          touch "$round/out/ready"
+          pid=$(<"$round/watch.pid")
+          until [[ -e "$round/result/result.json" ]]; do
+            if ! kill -0 "$pid" 2>/dev/null && [[ ! -e "$round/result/result.json" ]]; then
+              echo "::error::the grader ended with no result"
+              exit 1
+            fi
+            sleep 5
+          done
+          cat "$round/result/result.json"
+          # Where a grading that failed did: an exception's name, file and line.
+          cat "$round/work/grade/where.txt" 2>/dev/null || true
+          jq -r '"graded in \(.grader.seconds)s"' "$round/result/result.json"
+          sudo du -sh "$round/work/grade"
+          df -h "$RUNNER_TEMP"
+          jq -e "$EXPECTED" "$round/result/result.json"
+
+      - name: Start the grader for an empty folder
+        env:
+          DELIVERY: empty
+          III_VERSION: ${{ inputs.iii_version }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: *start
+
+      # `compose` is the stage of a hand-in that was read and declares no
+      # worker; one the grader refused or could not unpack also scores 0.
+      - name: Hand in an empty folder
+        env:
+          DELIVERY: empty
+          EXPECTED: .stage == "compose" and .built == 0 and .pass == false and .grader.error == null
+        run: *hand_in
+
+      - name: Remove the grader and the answer key
+        if: always()
+        run: |
+          for file in "$RUNNER_TEMP"/lookout/*/watch.pid; do
+            [[ ! -s "$file" ]] || kill "$(<"$file")" 2>/dev/null || true
+          done
+          docker rm -f harness-e2e-lookout-grade >/dev/null 2>&1 || true
+          sudo rm -rf "$RUNNER_TEMP/lookout"
