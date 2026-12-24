@@ -762,7 +762,8 @@ probe session ls ../evaluation/session
         self.confined()
         for parent, home, message in ((None, self.env['HOME'], 'HARNESS_E2E_RUNTIME_PARENT'),
                                       (self.tmp / 'runtime', self.env['HOME'], f'inside {self.tmp}'),
-                                      (self.runtime, self.root, f'inside {self.root}')):
+                                      (self.runtime, self.root, f'inside {self.root}'),
+                                      (self.runtime, '/', 'inside /, where')):
             with self.subTest(parent=parent, home=home):
                 self.env.pop('HARNESS_E2E_RUNTIME_PARENT', None)
                 if parent:

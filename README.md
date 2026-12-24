@@ -3866,8 +3866,9 @@ need worker names the engine authenticates, or keys kept off the runner.
 
 `HARNESS_E2E_SUBJECT_CONFINEMENT=landlock` closes the evaluator's files to
 the subject's shell. It is off unless set; on GitHub it is the dispatch input
-`subject_confinement` for one run, or the repository variable of that name
-for every run. Compose then starts the `ide` worker through
+`subject_confinement` for one run, or the repository variable
+`HARNESS_E2E_SUBJECT_CONFINEMENT` for every run. Compose then starts the
+`ide` worker through
 `scripts/confine_subject.py`, and the worker and every command it runs read,
 list and execute files anywhere but in the checkout and the group's runtime
 tree. There they reach only the evaluation directory, the iii CLI, `ide`'s

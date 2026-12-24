@@ -117,7 +117,9 @@ if [[ -n "$subject_confinement" ]]; then
   # would be closed to it.
   for closed in "$repo_root" "$runtime_parent"; do
     for open in "${TMPDIR:-/tmp}" "${HOME:-}"; do
-      if [[ -n "$open" && "$(realpath -m -- "$closed")/" == "$(realpath -m -- "$open")/"* ]]; then
+      # `/` holds everything: its path is cut to nothing, not left as `//`.
+      open_path=$(realpath -m -- "${open:-/}")
+      if [[ -n "$open" && "$(realpath -m -- "$closed")/" == "${open_path%/}/"* ]]; then
         echo "subject confinement cannot close $closed inside $open, where the subject works" >&2
         exit 2
       fi
