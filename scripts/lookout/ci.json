@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "level": "C2",
+  "grader": 1,
+  "store": {
+    "repository": "iii-hq/e2e-lookout-key",
+    "cases": {"branch": "cases", "commit": "ddca78b32731e66c4dee3d40b396708ef372b42d"},
+    "control": {"branch": "control", "commit": "55e19f5d4a6693a180c4c30c46be03d0f81db71f"}
+  }
+}
