@@ -217,8 +217,8 @@ macro_rules! scenario_impl {
                 Some(VISUAL_PROTECTS)
             }
 
-            // Revision 1: the Canvas graph is read from the picture the Canvas
-            // page shows it as since canvas 0.2.6 (before, from an SVG in the page).
+            // Revision 1: the Canvas graph is also read from the picture the Canvas
+            // page shows it as since canvas 0.2.6 (before, only from an SVG in the page).
             fn grader_revision(&self) -> u32 {
                 1
             }
@@ -1477,9 +1477,10 @@ return {{visible,same_id:sameId,url,canvas_route:/^#\/worker\/[^/]+\/canvas$/.te
         Some(canvas_url) => {
             // Sent from the candidate's page, so it keeps its SDK error type.
             route(context, session, canvas_url).await?;
-            // The Canvas page shows the diagram as a picture, so the label is
-            // found by its pixels: the picture drawn with the label and without
-            // it, at the size and place the page shows it.
+            // Since canvas 0.2.6 the Canvas page shows the diagram as a picture, so
+            // the label is found by its pixels: the picture drawn with the label
+            // and without it, at the size and place the page shows it. A stack may
+            // still declare an older Canvas, whose page holds the SVG itself.
             // shortcut: waits 1.5 s for the picture to draw itself in (1.32 s today), read the wait from the picture's animations if the Canvas worker lengthens it.
             context
                 .trigger_value(
@@ -1493,7 +1494,7 @@ const background=element=>{{const layers=[];for(let node=element;node instanceof
 const luminance=color=>{{const channels=color.slice(0,3).map(v=>{{v/=255;return v<=.04045?v/12.92:Math.pow((v+.055)/1.055,2.4)}});return .2126*channels[0]+.7152*channels[1]+.0722*channels[2]}};
 const contrast=(a,b)=>(Math.max(luminance(a),luminance(b))+.05)/(Math.min(luminance(a),luminance(b))+.05);
 const opacity=target=>{{let value=1;for(let node=target;node instanceof Element;node=node.parentElement)value*=Number(getComputedStyle(node).opacity);return value}};
-const painted=async picture=>{{
+const pictured=async picture=>{{
   const box=picture.getBoundingClientRect(),width=Math.round(box.width),height=Math.round(box.height);
   if(!width||!height||!picture.src.startsWith('data:image/svg+xml,'))return false;
   const svg=new DOMParser().parseFromString(decodeURIComponent(picture.src.slice(picture.src.indexOf(',')+1)),'image/svg+xml');
@@ -1520,8 +1521,11 @@ const painted=async picture=>{{
 }};
 const end=Date.now()+20000;
 do{{
+  const graph=document.querySelector('[data-iii-ui="canvas"] [aria-label^="diagram preview"] svg');
+  const labels=graph?[...graph.querySelectorAll('text,tspan,foreignObject *')].filter(e=>(e.textContent||'').includes(label)&&![...e.children].some(child=>(child.textContent||'').includes(label))):[];
+  const painted=labels.some(e=>{{const range=document.createRange();range.selectNodeContents(e);const r=range.getBoundingClientRect(),s=getComputedStyle(e),root=graph.getBoundingClientRect(),alpha=opacity(e);if(r.width<=0||r.height<=0||r.left<root.left||r.right>root.right||r.top<root.top||r.bottom>root.bottom||s.display==='none'||s.visibility==='hidden'||alpha<=0)return false;for(let node=e.parentElement;node&&node!==graph;node=node.parentElement){{const style=getComputedStyle(node);if(/hidden|clip|scroll|auto/.test(`${{style.overflow}} ${{style.overflowX}} ${{style.overflowY}}`)){{const clip=node.getBoundingClientRect();if(r.left<clip.left||r.right>clip.right||r.top<clip.top||r.bottom>clip.bottom)return false}}}}const hit=[.1,.5,.9].some(x=>[.1,.5,.9].some(y=>{{const top=document.elementFromPoint(r.left+r.width*x,r.top+r.height*y);return top===e||e.contains(top)}}));if(!hit)return false;const bg=background(e),fg=rgba(s.fill&&s.fill!=='none'?s.fill:s.color);fg[3]*=alpha;return fg[3]>0&&contrast(composite(fg,bg),bg)>=3}});
   const picture=document.querySelector('[data-iii-ui="canvas"] [aria-label^="diagram preview"] img');
-  if(picture?.complete&&picture.naturalWidth>0&&await painted(picture)){{
+  if(painted||picture?.complete&&picture.naturalWidth>0&&await pictured(picture)){{
     await new Promise(r=>setTimeout(r,1500));
     return {{rendered_graph:true,graph_label:label,label_painted:true}};
   }}

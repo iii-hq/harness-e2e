@@ -6,7 +6,7 @@ const playwright = (await import(process.env.PLAYWRIGHT_MODULE_PATH)).default
 const source = fs.readFileSync(new URL('../../../src/scenarios/visual_worker_build.rs', import.meta.url), 'utf8')
 const rawStrings = [...source.matchAll(/r#"([\s\S]*?)"#/g)].map(match => match[1])
 const themeProbe = rawStrings.find(code => code.includes('const settle=async()=>'))
-const graphProbe = rawStrings.find(code => code.includes('const painted=async picture=>'))
+const graphProbe = rawStrings.find(code => code.includes('const pictured=async picture=>'))
 const trackerProbe = rawStrings.find(code => code.includes('window.__harnessRpc={{requests:[],results:[],invalid:0,sequence:0}}'))
 const rpcServer = await startWebSocketServer(message => {
   if (message.function_id === 'control::inbound-request') return {
@@ -64,12 +64,26 @@ try {
   const graphCode = graphProbe
     .replace('const label={};', 'const label="Environment";')
     .replace('Date.now()+20000', 'Date.now()')
+    .replace('setTimeout(r,1500)', 'setTimeout(r,0)')
     .replaceAll('{{', '{').replaceAll('}}', '}')
-  const graphResult = async mode => {
-    // The Canvas page's picture: Mermaid's SVG in an <img>, drawing itself in.
-    const picture = `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="100" viewBox="0 0 300 100"><path d="M10 60H290" stroke="#111" style="--cv-length:280;animation:cv-stroke 420ms ease 0ms backwards"/><text x="20" y="40" fill="${mode === 'faint' ? '#ddd' : '#111'}" style="animation:cv-fade 260ms ease 170ms backwards;${mode === 'hidden' ? 'display:none' : ''}"><tspan>Environment</tspan></text><style>@keyframes cv-stroke{from{stroke-dasharray:var(--cv-length);stroke-dashoffset:var(--cv-length)}to{stroke-dasharray:var(--cv-length);stroke-dashoffset:0}}@keyframes cv-fade{from{opacity:0}}</style></svg>`
-    await page.setContent(`<div data-iii-ui="canvas" style="background:white"><div aria-label="diagram preview — drag to pan, scroll to zoom" style="position:relative;width:300px;height:100px;${mode === 'transparentAncestor' ? 'opacity:0' : ''}"><img src="data:image/svg+xml,${encodeURIComponent(picture)}" style="display:block;width:100%;height:100%">${mode === 'covered' ? '<div style="position:absolute;inset:0;background:white"></div>' : ''}</div></div>`)
+  const graphResult = async (shape, mode) => {
+    const fill = mode === 'faint' ? '#ddd' : '#111'
+    const hidden = mode === 'hidden' ? 'display:none' : ''
+    const opacity = mode === 'transparentAncestor' ? 'opacity:0' : ''
+    // Since canvas 0.2.6 the Canvas page's picture: Mermaid's SVG in an <img>, drawing itself in.
+    const picture = `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="100" viewBox="0 0 300 100"><path d="M10 60H290" stroke="#111" style="--cv-length:280;animation:cv-stroke 420ms ease 0ms backwards"/><text x="20" y="40" fill="${fill}" style="animation:cv-fade 260ms ease 170ms backwards;${hidden}"><tspan>Environment</tspan></text><style>@keyframes cv-stroke{from{stroke-dasharray:var(--cv-length);stroke-dashoffset:var(--cv-length)}to{stroke-dasharray:var(--cv-length);stroke-dashoffset:0}}@keyframes cv-fade{from{opacity:0}}</style></svg>`
+    const cover = mode === 'covered' ? '<div style="position:absolute;inset:0;background:white"></div>' : ''
+    const graph = shape === 'picture'
+      ? `<img src="data:image/svg+xml,${encodeURIComponent(picture)}" style="display:block;width:100%;height:100%">`
+      // Before it, the SVG itself in the page.
+      : `<svg width="300" height="100"><text x="20" y="40" fill="${fill}" style="${hidden}">Environment</text></svg>`
+    await page.setContent(`<div data-iii-ui="canvas" style="background:white"><div aria-label="diagram preview — drag to pan, scroll to zoom" style="position:relative;width:300px;height:100px;${opacity}">${graph}${cover}</div></div>`)
     return page.evaluate(`(async()=>{${graphCode}})()`)
+  }
+  const graph = {}
+  for (const shape of ['picture', 'inline']) {
+    graph[shape] = {}
+    for (const mode of ['hidden', 'covered', 'faint', 'transparentAncestor', 'visible']) graph[shape][mode] = await graphResult(shape, mode)
   }
   await page.setContent('<main>rpc</main>')
   const functionId = 'visual-worker::preview'
@@ -110,7 +124,7 @@ try {
     return { rpc: window.__harnessRpc, controls: { outboundFakeResults: 100, inboundFakeRequests: 100 } }
   }, { functionId, canvasFunction, url: rpcServer.url })
   const { rpc, controls } = tracked
-  console.log(JSON.stringify({ oldTheme, stableTheme, spaceBar, hiddenLabel: await graphResult('hidden'), coveredLabel: await graphResult('covered'), faintLabel: await graphResult('faint'), transparentAncestorLabel: await graphResult('transparentAncestor'), visibleLabel: await graphResult('visible'), rpc, controls }))
+  console.log(JSON.stringify({ oldTheme, stableTheme, spaceBar, graph, rpc, controls }))
 } finally {
   await browser.close()
   await rpcServer.close()

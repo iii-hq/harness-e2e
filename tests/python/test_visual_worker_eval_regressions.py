@@ -36,11 +36,11 @@ class VisualWorkerEvalRegressionsTest(unittest.TestCase):
             "textInput": [False, False], "clickOnly": [False, False],
             "focusMoves": [True, True], "focusMovesToButton": [False, False], "keyupMovesFocus": [False, False],
         })
-        self.assertFalse(result["hiddenLabel"]["rendered_graph"])
-        self.assertFalse(result["coveredLabel"]["rendered_graph"])
-        self.assertFalse(result["faintLabel"]["rendered_graph"])
-        self.assertFalse(result["transparentAncestorLabel"]["rendered_graph"])
-        self.assertTrue(result["visibleLabel"]["label_painted"])
+        # The Canvas page shows its graph as a picture, and as an SVG of the page before canvas 0.2.6.
+        for shape in ("picture", "inline"):
+            for mode in ("hidden", "covered", "faint", "transparentAncestor"):
+                self.assertFalse(result["graph"][shape][mode]["rendered_graph"], (shape, mode))
+            self.assertTrue(result["graph"][shape]["visible"]["label_painted"], shape)
         self.assertEqual(result["controls"], {"outboundFakeResults": 100, "inboundFakeRequests": 100})
         self.assertEqual(result["rpc"]["invalid"], 100)
         self.assertEqual(result["rpc"]["sequence"], 800)
