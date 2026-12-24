@@ -319,6 +319,9 @@ jobs:
       HARNESS_E2E_SUITE_DEADLINE_SECONDS: 10200
       # At L4, 325 minutes: those 310, 10 for the snapshot and some for setup.
       HARNESS_E2E_RUN_TIMEOUT_SECONDS: ${{ matrix.group_id == 'case-lookout-build' && inputs.lookout_level == 'L4' && 19500 || 10800 }}
+      # `landlock`, as a repository variable, starts the subject's shell unable
+      # to read what the evaluator keeps on disk (scripts/confine_subject.py).
+      HARNESS_E2E_SUBJECT_CONFINEMENT: ${{ vars.HARNESS_E2E_SUBJECT_CONFINEMENT }}
       # Where the host's Lookout grader writes what the runner reads.
       HARNESS_E2E_LOOKOUT_RESULT_DIR: ${{ matrix.group_id == 'case-lookout-build' && format('{0}/target/lookout-result', github.workspace) || '' }}
       # The level its runner and its grader take; empty for the default.

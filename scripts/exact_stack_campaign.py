@@ -17,6 +17,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import sys
 import tempfile
 import time
@@ -37,6 +38,8 @@ EXECUTION_KINDS = {
 APPLICATION = "harness"
 #: The runner that executes the scenarios inside that stack.
 RUNNER = "harness-e2e"
+#: The worker that runs the subject's commands and reads and writes its files.
+SUBJECT_SHELL = "ide"
 #: What a declaration means when it does not name a version.
 DEFAULT_SELECTOR = "latest"
 # The `database` package's own default for its `primary` database.
@@ -929,9 +932,15 @@ def project_scaffold(
     profile_root: Path | None = None,
     group_id: str | None = None,
     assembling: bool = False,
+    subject_confinement: list[str] | None = None,
+    subject_home: str | None = None,
 ) -> dict[str, Any]:
     """The Compose project one group starts, or with no group the stack the
     execution assembles once for all of them.
+
+    `subject_confinement` is the command that starts the subject's shell
+    confined (scripts/confine_subject.py and what it closes and opens), and
+    `subject_home` the folder a session then works in when its test names none.
 
     Assembling, the model's provider and the Directory are not declared: a
     worker a declared one depends on (Harness brings both) arrives from its
@@ -1183,6 +1192,24 @@ def project_scaffold(
     # The assembled stack is frozen into the contract: no per-attempt path in it.
     if env_file and not assembling:
         scope_credentials(containers, env_file, package_of)
+    if subject_confinement:
+        # Compose starts a package through its `scripts.run` when it has one,
+        # with III_PACKAGE_DIR naming the package's folder: the one place
+        # among Compose's packages the worker still has to read and execute.
+        shells = package_names.get(SUBJECT_SHELL) or []
+        if not shells:
+            raise ValueError(f"subject confinement needs the stack's {SUBJECT_SHELL} package, the subject's shell")
+        for name in shells:
+            scripts = containers[name].get("scripts") or {}
+            if scripts.get("run"):
+                raise ValueError(f"container {name} has a start script of its own; subject confinement would replace it")
+            containers[name]["scripts"] = {**scripts, "run": (
+                f'exec {shlex.join(subject_confinement)} --allow "$III_PACKAGE_DIR" -- "$III_PACKAGE_DIR/{SUBJECT_SHELL}"'
+            )}
+        # A session whose test names no folder works in the project directory,
+        # which the confined shell cannot read.
+        for name in package_names.get(APPLICATION) or []:
+            containers[name].setdefault("config_override", {}).setdefault("default_filesystem_root", subject_home)
     # iii telemetry stays off in every worker, whatever the Compose daemon
     # that starts it inherited (a developer's own daemon, say).
     for container in containers.values():
@@ -1833,6 +1860,12 @@ def main() -> int:
     project.add_argument("--template-package", action="append", default=[])
     project.add_argument("--engine-config", type=Path)
     project.add_argument("--engine-port", type=int, default=49134)
+    project.add_argument("--subject-deny", action="append", default=[],
+                         help="a directory the subject's shell must not read; naming one confines it")
+    project.add_argument("--subject-allow", action="append", default=[],
+                         help="a path inside a denied directory the subject's shell still reads")
+    project.add_argument("--subject-report", type=Path, help="where the confined shell records what it closed")
+    project.add_argument("--subject-home", help="the folder a confined session works in when its test names none")
     evidence = commands.add_parser("compose-evidence")
     evidence.add_argument("--contract", type=Path, required=True)
     evidence.add_argument("--compose", type=Path, required=True)
@@ -2049,6 +2082,13 @@ def main() -> int:
             except ImportError as error:  # pragma: no cover - CI installs PyYAML explicitly.
                 raise ValueError("PyYAML is required to create the iii project scaffold") from error
             template = load_yaml(args.template_compose.read_text()) if args.template_compose else None
+            confinement = None
+            if args.subject_deny:
+                confinement = ["python3", str(Path(__file__).resolve().with_name("confine_subject.py"))]
+                confinement += [word for path in args.subject_deny for word in ("--deny", path)]
+                confinement += [word for path in args.subject_allow for word in ("--allow", path)]
+                if args.subject_report:
+                    confinement += ["--report", str(args.subject_report)]
             manifest = project_scaffold(
                 contract,
                 args.namespace,
@@ -2060,6 +2100,8 @@ def main() -> int:
                 args.profile_root,
                 args.group_id,
                 args.assemble,
+                confinement,
+                args.subject_home,
             )
             if args.local_source_root and template is None:
                 stage_relative_workers(manifest, args.local_source_root, args.output.parent)

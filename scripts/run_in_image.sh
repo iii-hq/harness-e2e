@@ -141,7 +141,8 @@ if [[ "$phase" == group ]]; then
   # and its own case's fixtures, read-only, and its own artifacts: not another
   # group's evidence, an earlier attempt or another test's fixture, and not
   # the runner the groups after it start to rewrite it (short of the root its
-  # daemon gives it, above).
+  # daemon gives it, above). HARNESS_E2E_SUBJECT_CONFINEMENT=landlock closes
+  # all of this checkout to its shell as well (scripts/confine_subject.py).
   readable=(scripts config stacks schemas target/harness-e2e-contract target/execution-template)
   writable=""
   # By group id, which names only a group's first case: a test fails if any

@@ -834,6 +834,24 @@ class ExecutorTests(unittest.TestCase):
             "group ran own docker=",
         ])
 
+    def test_a_confined_group_gets_a_runtime_directory_of_its_own_before_it_runs(self):
+        """HARNESS_E2E_SUBJECT_CONFINEMENT: root makes the directory the
+        launcher builds the runtime tree in, for the group's user alone,
+        with a daemon or without."""
+        env = self.daemon_fakes('echo "group ran parent=${HARNESS_E2E_RUNTIME_PARENT:-}" >>"$FAKE_LOG"\n')
+        install = self.directory / "bin/install"
+        install.write_text('#!/usr/bin/env bash\necho "install $*" >>"$FAKE_LOG"\n')
+        install.chmod(0o755)
+        made = "install -d -m 700 -o 4321 -g 1234 /var/lib/harness-e2e"
+        for group in ("case-lookout-build", "case-plain-answer"):
+            with self.subTest(group=group):
+                self.log.write_text("")
+                result = self.executor("group", env={**env, "HARNESS_E2E_CAMPAIGN_GROUP_ID": group,
+                                                     "HARNESS_E2E_SUBJECT_CONFINEMENT": "landlock"})
+                self.assertEqual(result.returncode, 0, result.stderr)
+                lines = self.log.read_text().splitlines()
+                self.assertLess(lines.index(made), lines.index("group ran parent=/var/lib/harness-e2e"), lines)
+
     def test_a_group_started_as_the_caller_runs_without_a_docker_daemon(self):
         env = self.daemon_fakes('echo "group ran own docker=${HARNESS_E2E_OWN_DOCKER:-}" >>"$FAKE_LOG"; exit 3\n')
         result = self.executor("group", env={**env, "HARNESS_E2E_EXECUTOR_USER": ""})

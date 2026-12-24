@@ -16,7 +16,11 @@ import unittest
 
 import yaml
 
+from test_confine_subject import confine_subject
 from test_exact_stack_campaign import MODULE, ROOT, campaign_contract, catalog, lock_of
+
+# Whether this kernel enforces Landlock: one test starts a shell through the real script.
+LANDLOCK = confine_subject.abi() >= confine_subject.ABI
 
 
 # Only this fake executable ever crosses the launcher engine/Compose boundary.
@@ -119,6 +123,12 @@ elif function.startswith('compose::'):
         if source.startswith('path:///'):
             record('absolute-build', source=source, scripts=container.get('scripts'),
                    working_dir=container.get('working_dir'))
+        run = (container.get('scripts') or {}).get('run')
+        if source.startswith('package://') and function == 'compose::up' and run and os.environ.get('FAKE_PACKAGES'):
+            # A package with a `scripts.run` starts through it, told where its package is.
+            started = subprocess.run(run, shell=True, cwd=path.parent, capture_output=True, text=True,
+                                     env={**os.environ, 'III_PACKAGE_DIR': os.path.join(os.environ['FAKE_PACKAGES'], name)})
+            record('package-command', name=name, status=started.returncode, output=started.stdout, error=started.stderr)
     if function == 'compose::add':
         if os.environ.get('FAKE_FAIL') == 'add':
             print('synthetic add failure', file=sys.stderr)
@@ -246,7 +256,8 @@ class PrivateComposeRuntimeTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.repo = self.root / 'repo'
         (self.repo / 'scripts').mkdir(parents=True)
-        for name in ('run_exact_stack_group.sh', 'exact_stack_campaign.py', 'extract_kanban_reports.py'):
+        for name in ('run_exact_stack_group.sh', 'exact_stack_campaign.py', 'extract_kanban_reports.py',
+                     'confine_subject.py'):
             shutil.copyfile(ROOT / 'scripts' / name, self.repo / 'scripts' / name)
         shutil.copytree(ROOT / 'config', self.repo / 'config')
         self.artifacts = self.repo / 'target/artifacts'
@@ -670,6 +681,85 @@ class PrivateComposeRuntimeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'inside its source directory'):
             MODULE.stage_relative_workers(manifest, source.parent, project)
         self.assertFalse((project / 'local').exists())
+
+    def confined(self):
+        """A stack with the subject's shell in it, and a group told to confine it."""
+        self.contract['runtime']['compose']['containers']['ide'] = {'worker': 'package://ide', 'version': '0.13.20'}
+        self.runtime = self.root / 'runtime'
+        self.runtime.mkdir()
+        self.env.update({'HARNESS_E2E_SUBJECT_CONFINEMENT': 'landlock', 'HARNESS_E2E_RUNTIME_PARENT': str(self.runtime)})
+
+    @unittest.skipUnless(LANDLOCK, 'this kernel enforces no Landlock')
+    def test_a_confined_shell_reads_its_work_and_nothing_the_evaluator_keeps(self):
+        """Compose starts ide through confine_subject.py: from inside it, the
+        runtime tree, the project, the checkout and the artifacts are closed;
+        the evaluation directory, the iii CLI, ide's own data and the temp dir
+        are not. The package stands in the checkout, where only the rule for
+        its own folder opens it, as one opens a fixture checkout the group's
+        git is routed to. A session without a folder of its own starts in one
+        made for it, not in the project."""
+        self.confined()
+        ide = self.repo / 'packages/ide/ide'
+        ide.parent.mkdir(parents=True)
+        ide.write_text(r"""#!/bin/sh
+probe() { name=$1; shift; "$@" >/dev/null 2>&1 && echo "$name=read" || echo "$name=refused"; }
+probe runtime ls ..
+probe project cat worker-compose.yaml
+probe checkout cat "$(dirname "$0")/../../scripts/run_exact_stack_group.sh"
+probe artifacts ls "$HARNESS_E2E_ARTIFACTS_DIR"
+probe evaluation ls ../evaluation
+probe cli ls ../bin
+probe own_data ls data/shell
+probe temp ls "$TMPDIR"
+probe fixture ls "$(dirname "$0")/../../target/fixture"
+probe session ls ../evaluation/session
+""")
+        ide.chmod(0o755)
+        fixture = self.repo / 'target/fixture'
+        fixture.mkdir()
+        self.env.update({
+            'FAKE_PACKAGES': str(ide.parent.parent), 'GIT_CONFIG_COUNT': '2',
+            'GIT_CONFIG_KEY_0': f'url.file://{fixture}.insteadOf',
+            'GIT_CONFIG_VALUE_0': 'https://github.com/iii-hq/e2e-fixture.git',
+            # A route to a checkout that is not there opens nothing.
+            'GIT_CONFIG_KEY_1': 'url.file:///no/such/checkout.insteadOf',
+            'GIT_CONFIG_VALUE_1': 'https://github.com/iii-hq/registry.git'})
+        result = self.launch()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        started = next(row for row in self.observed() if row['kind'] == 'package-command')
+        self.assertEqual((started['name'], started['status']), ('ide', 0), started['error'])
+        self.assertEqual(started['output'].split(), [
+            'runtime=refused', 'project=refused', 'checkout=refused', 'artifacts=refused',
+            'evaluation=read', 'cli=read', 'own_data=read', 'temp=read', 'fixture=read', 'session=read'])
+        report = json.loads((self.artifacts / 'stack/subject-confinement.json').read_text())
+        self.assertEqual(report['mode'], 'landlock')
+        run_root, checkout = (Path(path) for path in report['denied'])
+        self.assertEqual((run_root.parent, checkout), (self.runtime, self.repo))
+        self.assertEqual(report['allowed'], [
+            *(str(run_root / path) for path in ('evaluation', 'bin', 'project/data/shell', 'project/data/ide')),
+            str(fixture), str(ide.parent)])
+        compose = yaml.safe_load((self.artifacts / 'stack/worker-compose.yaml').read_text())
+        self.assertEqual(compose['containers']['harness']['config_override']['default_filesystem_root'],
+                         str(run_root / 'evaluation/session'))
+        self.assertFalse(list(self.runtime.iterdir()), 'the runtime tree outlived the group')
+
+    def test_a_shell_that_did_not_start_confined_stops_the_group_before_the_run(self):
+        # No package here starts through its script: ide runs as it was published.
+        self.confined()
+        result = self.launch()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(any(row['kind'] == 'e2e::run' for row in self.observed()))
+        failure = json.loads((self.artifacts / 'failure.json').read_text())
+        self.assertEqual(failure['phase'], 'subject_confinement')
+        self.assertIn('did not start confined', failure['error'])
+
+    def test_confinement_without_a_runtime_directory_of_its_own_starts_nothing(self):
+        self.confined()
+        del self.env['HARNESS_E2E_RUNTIME_PARENT']
+        result = self.launch()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('HARNESS_E2E_RUNTIME_PARENT', result.stderr)
+        self.assertFalse(self.calls.exists(), 'the launcher started something')
 
     def test_a_received_key_left_readable_stops_the_group_before_the_run(self):
         """A plaintext copy under the run's roots, where the subject's user

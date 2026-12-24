@@ -660,6 +660,38 @@ class ReleaseControlCampaignTest(unittest.TestCase):
             for name, container in scaffold["containers"].items():
                 self.assertEqual(container["environment"]["III_TELEMETRY_ENABLED"], "false", name)
 
+    def test_a_confined_subject_shell_is_the_ide_package_started_through_the_wrapper(self):
+        """Only ide gets a start script: the command, quoted for the shell
+        Compose runs it in, then its own package folder, which Compose names.
+        A session then starts in a folder that shell reads, unless the stack
+        names another."""
+        contract = campaign_contract()
+        stack = contract["runtime"]["compose"] = {"containers": {
+            name: {"worker": f"package://{name}", "version": "1.0.0"} for name in ("harness", "harness-e2e", "ide")}}
+        command = ["python3", "/check out/scripts/confine_subject.py", "--deny", "/run root"]
+
+        def scaffold(confinement=command):
+            return MODULE.project_scaffold(contract, "project-one", Path("/data"), None, {},
+                                           subject_confinement=confinement, subject_home="/run root/home")["containers"]
+
+        self.assertEqual(
+            {name: container["scripts"] for name, container in scaffold().items() if "scripts" in container},
+            {"ide": {"run": "exec python3 '/check out/scripts/confine_subject.py' --deny '/run root' "
+                            '--allow "$III_PACKAGE_DIR" -- "$III_PACKAGE_DIR/ide"'}})
+        self.assertEqual(scaffold()["harness"]["config_override"]["default_filesystem_root"], "/run root/home")
+        unconfined = scaffold(None)
+        self.assertFalse(any("scripts" in container for container in unconfined.values()))
+        self.assertNotIn("default_filesystem_root", unconfined["harness"].get("config_override", {}))
+        stack["containers"]["harness"]["config_override"] = {"default_filesystem_root": "off"}
+        self.assertEqual(scaffold()["harness"]["config_override"]["default_filesystem_root"], "off")
+        # Never a shell left as it was published while the group believes it confined.
+        stack["containers"]["ide"]["scripts"] = {"run": "./ide --own"}
+        with self.assertRaisesRegex(ValueError, "container ide has a start script of its own"):
+            scaffold()
+        del stack["containers"]["ide"]
+        with self.assertRaisesRegex(ValueError, "needs the stack's ide package"):
+            scaffold()
+
     def test_base_projects_also_add_the_campaign_provider_when_it_is_not_declared(self):
         contract = campaign_contract()
         contract["suite"]["subject"]["provider"] = "anthropic"
