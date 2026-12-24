@@ -2,8 +2,8 @@
 
 A benchmark campaign that gives coding agents one large task, building iii workers, and grades what
 they deliver. Every trial runs on a private iii engine (ports 47100-47199) inside one Seatbelt
-profile, the wall. It runs on macOS only; the unit tests run anywhere. Two levels, `C2` and `L4`, are also
-a test of the E2E suite: there the grading runs on Linux, with a second user in the wall's place ([In CI](#in-ci)).
+profile, the wall. It runs on macOS only; the unit tests run anywhere. Three levels, `C2`, `L4` and `R2`, are
+also a test of the E2E suite: there the grading runs on Linux, with a second user in the wall's place ([In CI](#in-ci)).
 
 ## Setup
 
@@ -460,13 +460,37 @@ unset LOOKOUT_GRADE_CACHE
 
 As for `C1`, write down before the run what each outcome will mean, and write the report by hand.
 
+## The level R2
+
+`R2` is the repair level, and only the test in CI has it. The agent gets a working product of the two domains of
+`C2` with planted defects, and 60 minutes to find and repair them. Its seed is the one of `C2` with a message of
+its own and the product, both in `tests/fixtures/lookout-r2/`. The sample calls pass before any repair.
+
+It is graded as `C2`: the same rules, on the same slice of the answer key. `ci.json` says so in `graded_as`, and
+holds `baseline`, the `built` of the seed handed back unchanged. The runner scores the way from there to 1:
+
+- `repaired` = (`built` - `baseline`) / (1 - `baseline`), between 0 and 1;
+- `repair_mark`, a gate worth 10: `repaired` at 0.7 or more;
+- `repaired`, worth 90: that share of the points, rounded down.
+
+So the seed unchanged scores 0, as does a delivery that breaks more than it repairs, and a full repair scores 100.
+`pass`, `split_score` and `language_score` are not used.
+
+A rebuild from the contract would score without finding a defect, so the runner measures `seed_lines_kept`: the
+share of the lines in the product's `.go` and `.py` files that are still in such files under `workers/`. Folders
+whose name starts with a dot, such as `.deps`, are not read. It is a measurement of the run, and the text of
+`repaired` names it, with the word `REWRITE` under 0.5. It changes no point.
+
+The list of the defects is private. Only the product that has them is public.
+
 ## In CI
 
 The test `lookout_build` of the suite `profile-quality` is `C2` in a campaign, `exact-stack-e2e.yml`: the iii
 harness only, one trial and one grading per job, on Linux. The level is an option of the test: a dispatch with
 `inputs[lookout_level]=L4` and the slot of `lookout_build` in `inputs[slots]` runs the whole product, 28 functions
-in 240 minutes. It reaches the runner and the watcher as `HARNESS_E2E_LOOKOUT_LEVEL` and `--level`, and both refuse
-a level they do not know. The case, `grader.json` and `result.json` name the level of a run.
+in 240 minutes, and `R2` in place of `L4` runs the repair. The level reaches the runner and the watcher as
+`HARNESS_E2E_LOOKOUT_LEVEL` and `--level`, and both refuse one they do not know. The case, `grader.json` and
+`result.json` name the level of a run.
 
 The wall, its probe, the canaries, the grading cache and the scripts that run and report trials are not used
 there. `built` is the folder alone, which "The scores" calls `delivered`: work left on a branch is not graded. CI
@@ -487,7 +511,7 @@ no `grader.json` the test fails in setup, before any model spend.
 
 The watcher grades the first delivery handed in and no other. The functions have 30 minutes to register, the
 whole grading has 60, and the container is removed after 65. The runner waits 70 minutes from the snapshot.
-These limits are the same at both levels.
+These limits are the same at every level.
 What was not reached in time keeps its 0. The step `Stop the Lookout grader` prints the result's numbers and
 codes to the job log; the watcher's own logs can quote the delivery and are deleted.
 
@@ -535,7 +559,7 @@ through `setpriv`. `lk_ci.py grade` sets the variable itself; without it nothing
 `ci.json` names a private repository, one commit of each of its three branches, and the grader's revision:
 
 - `cases` holds the rubric cut to `C2` and its two domains, and the hidden cases of its three areas. A campaign
-  clones this branch only, or `cases-l4` at `L4`;
+  clones this branch only, or `cases-l4` at `L4`. `R2` names the same commit of it under `levels`;
 - `cases-l4`, named under `levels`, holds the same for `L4`: the whole rubric's six domains and eight areas;
 - `control` holds the same and `reference.tar`, cut to the workers of the two domains. Only the control workflow
   fetches it, so no agent runs on a machine that has it. There is none for `L4`. One credential reads every branch.
@@ -564,11 +588,13 @@ the slice before the push.
 gh workflow run lookout-control.yml --ref main -f iii_version=<tag>
 ```
 
-It hands in two deliveries as the runner would, each to a watcher of its own, and must show:
+It hands in three deliveries as the runner would, each to a watcher of its own, and must show:
 
 - the reference: stage `graded`, every function registered, `built`, `split_score` and `language_score` at 1,
   `pass` true and no grader error;
-- an empty folder: stage `compose`, `built` at 0, `pass` false and no grader error.
+- an empty folder: stage `compose`, `built` at 0, `pass` false and no grader error;
+- the seed of `R2` unchanged, to a watcher at that level: stage `graded`, every function registered, `level` `R2`,
+  `built` at the `baseline` of `ci.json` and no grader error. `lk_ci.py seed --level R2 <new folder>` writes it.
 
 It grades in the campaign's image plus one package the reference needs to build, which no delivery can count on.
 It prints how long each grading took and the disk it left in use, and uploads nothing. Run it after every change
@@ -580,11 +606,13 @@ The runner is a `harness-e2e` release, and the grader is `main`. The runner embe
 refuses a `grader.json` whose answer key, revision or seed is not its own. So a change of one of these needs a
 `harness-e2e` release right after its merge:
 
-- the pin of `cases` in `ci.json`, at either level;
+- the pin of `cases` in `ci.json`, at any level: those of `C2` and `R2` move together;
+- `baseline` in `ci.json`. Measure it again after a change of the pin of `R2`, of the grader's revision or of the
+  seed of `R2`: the control shows it;
 - `grader` in `ci.json`, the revision. Raise it with every change of the grader that can change a score;
-- the seed: `seed/`, the three files of `tests/fixtures/lookout-c2/` that replace its own at `C2`, or the one of
-  `tests/fixtures/lookout-l4/` at `L4`. This prints the new digest, which one Python test and one Rust test hold;
-  `--level L4` prints the other level's:
+- the seed: `seed/`, the three files of `tests/fixtures/lookout-c2/` that replace its own at `C2`, the one of
+  `tests/fixtures/lookout-l4/` at `L4`, or anything under `tests/fixtures/lookout-r2/`. This prints the new
+  digest, which one Python test and one Rust test hold; `--level L4` and `--level R2` print the other levels':
 
 ```bash
 $PY -I scripts/lookout/lk_ci.py seed-digest

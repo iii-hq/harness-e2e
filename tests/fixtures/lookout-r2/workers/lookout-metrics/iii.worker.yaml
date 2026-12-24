@@ -1,0 +1,12 @@
+iii: v1
+name: lookout-metrics
+language: go
+deploy: bundle
+manifest: go.mod
+license: Apache-2.0
+tags: [lookout, prometheus, metrics]
+description: Prometheus-compatible sample ingestion, PromQL queries, series lookup and rule evaluation for Lookout.
+
+scripts:
+  install: "go build -o .build/lookout-metrics ."
+  start: "sh scripts/start.sh"

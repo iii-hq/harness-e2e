@@ -2,9 +2,10 @@ name: Prove the Lookout grader
 
 # Dispatched by hand, with no model: the host side of lookout_build as a
 # campaign walks it (exact-stack-e2e.yml), with a delivery whose grade is known
-# in the agent's place. The reference must pass every hidden case and an empty
-# folder none. The log gets numbers and codes only, and nothing is uploaded:
-# this machine holds the answer key and the reference.
+# in the agent's place. The reference must pass every hidden case, an empty
+# folder none, and the seed of the level R2 the share ci.json names. The log
+# gets numbers and codes only, and nothing is uploaded: this machine holds the
+# answer key and the reference.
 on:
   workflow_dispatch:
     inputs:
@@ -22,7 +23,7 @@ concurrency:
 
 jobs:
   control:
-    name: Grade the reference and an empty folder
+    name: Grade the reference, an empty folder and the seed of R2
     runs-on: ubuntu-latest
     timeout-minutes: 120
     environment: harness-e2e-trusted
@@ -87,7 +88,7 @@ jobs:
           set -euo pipefail
           round=$RUNNER_TEMP/lookout/$DELIVERY
           mkdir -p "$round/result" "$round/work"
-          nohup python3 scripts/lookout/lk_ci.py watch \
+          nohup python3 scripts/lookout/lk_ci.py watch --level "${LEVEL:-}" \
             --out "$round/out" --result "$round/result" \
             --store "$RUNNER_TEMP/lookout/store" --work "$round/work" --repo "$GITHUB_WORKSPACE" \
             --iii-version="$III_VERSION" --image lookout-control >"$round/work/watch.log" 2>&1 &
@@ -116,6 +117,9 @@ jobs:
           mkdir "$round/out" "$round/empty"
           if [[ "$DELIVERY" == reference ]]; then
             sudo install -m 600 -o "$(id -u)" "$RUNNER_TEMP/lookout/control/reference.tar" "$round/out/work.tar"
+          elif [[ "$DELIVERY" == seed ]]; then
+            python3 scripts/lookout/lk_ci.py seed --level "$LEVEL" "$round/seed"
+            tar -cf "$round/out/work.tar" -C "$round/seed" .
           else
             tar -cf "$round/out/work.tar" -C "$round/empty" .
           fi
@@ -136,7 +140,7 @@ jobs:
           jq -r '"graded in \(.grader.seconds)s"' "$round/result/result.json"
           sudo du -sh "$round/work/grade"
           df -h "$RUNNER_TEMP"
-          jq -e "$EXPECTED" "$round/result/result.json"
+          jq -e --argjson baseline "$(jq .levels.R2.baseline scripts/lookout/ci.json)" "$EXPECTED" "$round/result/result.json"
 
       - name: Start the grader for an empty folder
         env:
@@ -151,6 +155,25 @@ jobs:
         env:
           DELIVERY: empty
           EXPECTED: .stage == "compose" and .built == 0 and .pass == false and .grader.error == null
+        run: *hand_in
+
+      - name: Start the grader for the seed of R2
+        env:
+          DELIVERY: seed
+          LEVEL: R2
+          III_VERSION: ${{ inputs.iii_version }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: *start
+
+      # The runner scores a repair over this share: another one would shift the
+      # points of every run of the level.
+      - name: Hand in the seed of R2
+        env:
+          DELIVERY: seed
+          LEVEL: R2
+          EXPECTED: >-
+            .stage == "graded" and .functions.of > 0 and .functions.registered == .functions.of
+            and .level == "R2" and .grader.error == null and (.built - $baseline | fabs) <= 1e-6
         run: *hand_in
 
       - name: Remove the grader and the answer key

@@ -61,7 +61,8 @@ class LookoutWorkflowTests(unittest.TestCase):
         self.assertLess(steps.index(step), steps.index(named(steps, "Resolve the dispatch")))
         self.assertEqual((step["if"], step["env"]),
                          ("inputs.lookout_level != ''", {"LOOKOUT_LEVEL": "${{ inputs.lookout_level }}"}))
-        for level, status in (("C2", 0), ("L4", 0), ("l4", 1), ("L3", 1), ("L4 ", 1), ("*", 1), ("$(exit 0)", 1)):
+        for level, status in (("C2", 0), ("L4", 0), ("R2", 0), ("l4", 1), ("r2", 1), ("L3", 1), ("L4 ", 1),
+                              ("*", 1), ("$(exit 0)", 1)):
             with self.subTest(level):
                 done = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", step["run"]],
                                       env={"PATH": os.environ["PATH"], "LOOKOUT_LEVEL": level}, capture_output=True)
@@ -70,7 +71,7 @@ class LookoutWorkflowTests(unittest.TestCase):
             for step in job["steps"]:
                 self.assertNotIn("inputs.lookout_level", step.get("run", ""))
         config = json.loads((ROOT / "scripts/lookout/ci.json").read_text())
-        self.assertEqual([config["level"], *config["levels"]], ["C2", "L4"])
+        self.assertEqual([config["level"], *config["levels"]], ["C2", "L4", "R2"])
 
     def test_only_this_group_gets_the_level_and_only_l4_gets_more_time(self):
         whole = "${{ " + GROUP + " && inputs.lookout_level == 'L4' && "
@@ -106,22 +107,39 @@ class LookoutWorkflowTests(unittest.TestCase):
         self.assertEqual(last["if"], "always()")
         self.assertIn('sudo rm -rf "$RUNNER_TEMP/lookout"', last["run"])
 
-    def test_the_control_accepts_only_the_two_results_it_names(self):
+    def test_the_control_accepts_only_the_results_it_names(self):
         full = {"stage": "graded", "functions": {"registered": 11, "of": 11}, "built": 1.0, "split_score": 1.0,
                 "language_score": 1.0, "pass": True, "grader": {"seconds": 5, "error": None}}
         none = {**full, "stage": "compose", "built": 0, "pass": False}
+        baseline = json.loads((ROOT / "scripts/lookout/ci.json").read_text())["levels"]["R2"]["baseline"]
+        seed = {**full, "level": "R2", "built": baseline + 1e-9, "pass": False}
         for name, good, broken in (
                 ("Hand in the reference", full,
                  [{"stage": "ready"}, {"functions": {"registered": 10, "of": 11}}, {"built": 0.99},
                   {"split_score": 0.5}, {"language_score": 0.5}, {"pass": False}, {"grader": {"error": "failed"}}]),
                 ("Hand in an empty folder", none,
-                 [{"stage": "snapshot"}, {"built": 0.1}, {"pass": True}, {"grader": {"error": "timeout"}}])):
+                 [{"stage": "snapshot"}, {"built": 0.1}, {"pass": True}, {"grader": {"error": "timeout"}}]),
+                ("Hand in the seed of R2", seed,
+                 [{"stage": "ready"}, {"functions": {"registered": 10, "of": 11}}, {"level": "C2"},
+                  {"built": baseline + 1e-5}, {"built": baseline - 1e-5}, {"grader": {"error": "failed"}}])):
             expected = named(self.control_job["steps"], name)["env"]["EXPECTED"]
             for change, status in [({}, 0), *((change, 1) for change in broken)]:
                 with self.subTest(name, change=change):
-                    done = subprocess.run(["jq", "-e", expected], input=json.dumps({**good, **change}), text=True,
-                                          capture_output=True)
+                    done = subprocess.run(["jq", "-e", "--argjson", "baseline", str(baseline), expected],
+                                          input=json.dumps({**good, **change}), text=True, capture_output=True)
                     self.assertEqual(done.returncode, status, done.stderr)
+
+    def test_the_control_hands_the_seed_of_r2_to_a_watcher_at_that_level(self):
+        steps = self.control_job["steps"]
+        start, hand_in = (named(steps, name) for name in ("Start the grader for the seed of R2",
+                                                          "Hand in the seed of R2"))
+        self.assertEqual([(step["env"]["DELIVERY"], step["env"]["LEVEL"]) for step in (start, hand_in)],
+                         [("seed", "R2")] * 2)
+        self.assertIn('watch --level "${LEVEL:-}" ', start["run"])
+        self.assertIn('lk_ci.py seed --level "$LEVEL" "$round/seed"', hand_in["run"])
+        self.assertIn('--argjson baseline "$(jq .levels.R2.baseline scripts/lookout/ci.json)"', hand_in["run"])
+        for name in ("the reference", "an empty folder"):
+            self.assertNotIn("LEVEL", named(steps, f"Start the grader for {name}")["env"])
 
 
 class LookoutStepsRunTests(unittest.TestCase):
@@ -168,7 +186,8 @@ class LookoutStepsRunTests(unittest.TestCase):
 
     def step(self, name, **env):
         config = {"store": {"repository": "example/key", "cases": {"branch": "cases", "commit": self.pin}},
-                  "levels": {"L4": {"cases": {"branch": "cases-l4", "commit": self.l4_pin}}}}
+                  "levels": {"L4": {"cases": {"branch": "cases-l4", "commit": self.l4_pin}},
+                             "R2": {"cases": {"branch": "cases", "commit": self.pin}, "graded_as": "C2"}}}
         (self.checkout / "scripts/lookout/ci.json").write_text(json.dumps(config))
         script = named(load("exact-stack-e2e.yml")["jobs"]["groups"]["steps"], name)["run"]
         return subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script], cwd=self.checkout,
@@ -200,7 +219,7 @@ class LookoutStepsRunTests(unittest.TestCase):
         self.assertFalse(lookout.exists())
 
     def test_the_level_names_the_store_and_reaches_the_watcher(self):
-        for level, pin in (("C2", self.pin), ("L4", self.l4_pin)):
+        for level, pin in (("C2", self.pin), ("L4", self.l4_pin), ("R2", self.pin)):
             with self.subTest(level):
                 self.assertEqual(self.step(START, HARNESS_E2E_LOOKOUT_LEVEL=level).returncode, 0)
                 self.assertEqual((self.temp / "lookout/store/.git/HEAD").read_text().strip(), pin)
