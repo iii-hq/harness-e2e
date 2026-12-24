@@ -78,7 +78,8 @@ def open_paths(deny, allow):
                 else:
                     opened.append(entry.path)
 
-    visit("/")
+    if "/" not in deny:  # all of it denied: nothing but the allowed paths
+        visit("/")
     return opened + [os.path.realpath(path) for path in allow]
 
 

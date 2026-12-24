@@ -664,7 +664,7 @@ class ReleaseControlCampaignTest(unittest.TestCase):
         """Only ide gets a start script: the command, quoted for the shell
         Compose runs it in, then its own package folder, which Compose names.
         A session then starts in a folder that shell reads, unless the stack
-        names another."""
+        names another, whether the harness is a package or built from a commit."""
         contract = campaign_contract()
         stack = contract["runtime"]["compose"] = {"containers": {
             name: {"worker": f"package://{name}", "version": "1.0.0"} for name in ("harness", "harness-e2e", "ide")}}
@@ -684,7 +684,16 @@ class ReleaseControlCampaignTest(unittest.TestCase):
         self.assertNotIn("default_filesystem_root", unconfined["harness"].get("config_override", {}))
         stack["containers"]["harness"]["config_override"] = {"default_filesystem_root": "off"}
         self.assertEqual(scaffold()["harness"]["config_override"]["default_filesystem_root"], "off")
-        # Never a shell left as it was published while the group believes it confined.
+        stack["containers"]["harness"] = {"worker": "path:///builds/harness-0123abc", "scripts": {"run": "./run"}}
+        contract["runtime"]["commits"] = {"harness": {"worker": "harness", "commit": "0123abc" * 5}}
+        self.assertEqual(scaffold()["harness"]["config_override"]["default_filesystem_root"], "/run root/home")
+        # Never a shell left unconfined while the group believes it confined: not
+        # one the stack built beside the package, nor one with a start of its own.
+        stack["containers"]["built"] = {"worker": "path:///builds/ide-0123abc", "scripts": {"run": "./run"}}
+        contract["runtime"]["commits"]["built"] = {"worker": "ide", "commit": "0123abc" * 5}
+        with self.assertRaisesRegex(ValueError, "container built has a start script of its own"):
+            scaffold()
+        del stack["containers"]["built"]
         stack["containers"]["ide"]["scripts"] = {"run": "./ide --own"}
         with self.assertRaisesRegex(ValueError, "container ide has a start script of its own"):
             scaffold()

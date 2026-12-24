@@ -61,6 +61,7 @@ class ConfineSubjectTests(unittest.TestCase):
         # A rule on a directory above the denied one, or on a link to it, would open it.
         for above in (str(self.root), str(self.root.parent), str(self.root / "link")):
             self.assertNotIn(above, opened)
+        self.assertEqual(confine_subject.open_paths(["/"], [self.allow]), [self.allow])
 
     @unittest.skipUnless(confine_subject.abi() >= confine_subject.ABI, "this kernel's Landlock is too old or off")
     def test_the_kernel_refuses_a_confined_program_what_is_denied(self):

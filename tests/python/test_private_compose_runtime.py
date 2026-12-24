@@ -685,9 +685,12 @@ class PrivateComposeRuntimeTests(unittest.TestCase):
     def confined(self):
         """A stack with the subject's shell in it, and a group told to confine it."""
         self.contract['runtime']['compose']['containers']['ide'] = {'worker': 'package://ide', 'version': '0.13.20'}
-        self.runtime = self.root / 'runtime'
+        self.runtime, home = self.root / 'runtime', self.root / 'home'
         self.runtime.mkdir()
-        self.env.update({'HARNESS_E2E_SUBJECT_CONFINEMENT': 'landlock', 'HARNESS_E2E_RUNTIME_PARENT': str(self.runtime)})
+        home.mkdir()
+        # The checkout and the runtime tree stand outside the subject's home and temp dir.
+        self.env.update({'HARNESS_E2E_SUBJECT_CONFINEMENT': 'landlock', 'HARNESS_E2E_RUNTIME_PARENT': str(self.runtime),
+                         'HOME': str(home)})
 
     @unittest.skipUnless(LANDLOCK, 'this kernel enforces no Landlock')
     def test_a_confined_shell_reads_its_work_and_nothing_the_evaluator_keeps(self):
@@ -754,12 +757,21 @@ probe session ls ../evaluation/session
         self.assertIn('did not start confined', failure['error'])
 
     def test_confinement_without_a_runtime_directory_of_its_own_starts_nothing(self):
+        """None named, or one inside the temp dir or the home: closing it would
+        also close what the subject makes there later."""
         self.confined()
-        del self.env['HARNESS_E2E_RUNTIME_PARENT']
-        result = self.launch()
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn('HARNESS_E2E_RUNTIME_PARENT', result.stderr)
-        self.assertFalse(self.calls.exists(), 'the launcher started something')
+        for parent, home, message in ((None, self.env['HOME'], 'HARNESS_E2E_RUNTIME_PARENT'),
+                                      (self.tmp / 'runtime', self.env['HOME'], f'inside {self.tmp}'),
+                                      (self.runtime, self.root, f'inside {self.root}')):
+            with self.subTest(parent=parent, home=home):
+                self.env.pop('HARNESS_E2E_RUNTIME_PARENT', None)
+                if parent:
+                    self.env['HARNESS_E2E_RUNTIME_PARENT'] = str(parent)
+                self.env['HOME'] = str(home)
+                result = self.launch()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(message, result.stderr)
+                self.assertFalse(self.calls.exists(), 'the launcher started something')
 
     def test_a_received_key_left_readable_stops_the_group_before_the_run(self):
         """A plaintext copy under the run's roots, where the subject's user

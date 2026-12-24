@@ -112,6 +112,17 @@ esac
 runtime_parent=${TMPDIR:-/tmp}
 if [[ -n "$subject_confinement" ]]; then
   runtime_parent=${HARNESS_E2E_RUNTIME_PARENT:?subject confinement needs HARNESS_E2E_RUNTIME_PARENT, a directory of its own outside the temp dir}
+  # A rule opens only what is below its path, so a directory above a closed
+  # one gets none: what the subject made later in its temp dir or its home
+  # would be closed to it.
+  for closed in "$repo_root" "$runtime_parent"; do
+    for open in "${TMPDIR:-/tmp}" "${HOME:-}"; do
+      if [[ -n "$open" && "$(realpath -m -- "$closed")/" == "$(realpath -m -- "$open")/"* ]]; then
+        echo "subject confinement cannot close $closed inside $open, where the subject works" >&2
+        exit 2
+      fi
+    done
+  done
 fi
 run_root=$(mktemp -d "$runtime_parent/harness-e2e-compose.XXXXXX")
 project_dir="$run_root/project"
@@ -739,9 +750,6 @@ if [[ -n "$subject_confinement" ]]; then
     --subject-allow "$project_dir/data/shell" --subject-allow "$project_dir/data/ide"
     --subject-report "$artifact_dir/stack/subject-confinement.json"
     --subject-home "$evaluation_dir/session")
-  # shortcut: a checkout or runtime parent below the temp dir or HOME closes
-  # what the subject makes there later (a rule opens only what is below its
-  # path); refuse such a layout when a host keeps its checkouts there.
   # A fixture repository the group's git is routed to (scripts/executor.sh) is
   # the task's own input: the subject's clone of it reads that checkout.
   for ((index = 0; index < ${GIT_CONFIG_COUNT:-0}; index++)); do

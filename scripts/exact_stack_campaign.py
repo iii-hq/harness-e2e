@@ -1196,7 +1196,8 @@ def project_scaffold(
         # Compose starts a package through its `scripts.run` when it has one,
         # with III_PACKAGE_DIR naming the package's folder: the one place
         # among Compose's packages the worker still has to read and execute.
-        shells = package_names.get(SUBJECT_SHELL) or []
+        # One the stack builds itself has a start of its own, which is refused.
+        shells = [name for name, container in containers.items() if package_of(container) == SUBJECT_SHELL]
         if not shells:
             raise ValueError(f"subject confinement needs the stack's {SUBJECT_SHELL} package, the subject's shell")
         for name in shells:
@@ -1208,8 +1209,9 @@ def project_scaffold(
             )}
         # A session whose test names no folder works in the project directory,
         # which the confined shell cannot read.
-        for name in package_names.get(APPLICATION) or []:
-            containers[name].setdefault("config_override", {}).setdefault("default_filesystem_root", subject_home)
+        for container in containers.values():
+            if package_of(container) == APPLICATION:
+                container.setdefault("config_override", {}).setdefault("default_filesystem_root", subject_home)
     # iii telemetry stays off in every worker, whatever the Compose daemon
     # that starts it inherited (a developer's own daemon, say).
     for container in containers.values():

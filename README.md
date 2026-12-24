@@ -3877,13 +3877,15 @@ memory and open files of every process outside the confinement. Landlock
 enforces it in the kernel (its version 2, Linux 5.19 on), with no privilege.
 The subject still reads all of `/tmp`, so the runtime tree is made under
 `/var/lib/harness-e2e` instead (`HARNESS_E2E_RUNTIME_PARENT`, which a group
-started by hand names itself). A session whose test names no folder works in
-`session` under the evaluation directory, not in the project. No group runs
-unconfined in its place: on a kernel without that Landlock `ide` does not
-start and the group fails as its stack comes up, an `ide` that started some
-other way fails it in `subject_confinement`, and a stack that builds `ide`
-from a commit or a path is refused. `stack/subject-confinement.json` records
-what was closed.
+started by hand names itself). That directory and the checkout stand outside
+the temp dir and the home, or the group is refused: closing a directory there
+would close what the subject makes beside it later. A session whose test
+names no folder works in `session` under the evaluation directory, not in the
+project. No group runs unconfined in its place: on a kernel without that
+Landlock `ide` does not start and the group fails as its stack comes up, an
+`ide` that started some other way fails it in `subject_confinement`, and a
+stack that builds `ide` from a commit or a path is refused.
+`stack/subject-confinement.json` records what was closed.
 
 It closes reading from the subject's shell, nothing more. Writing is as it
 was, but for a file moved or hard-linked out of a closed directory, which is
