@@ -446,11 +446,13 @@ def read_probes(level, domains):
 
 
 def read_public(level):
-    """The stored public cases of each area, for class `WV` of lk_break; none below L4, where they are too few."""
-    if level["id"] != "L4":
+    """The stored public cases of each area, for class `WV` of lk_break; none below L4, where they are too few,
+    and none in CI, whose store (`lk_ci.py export-store`) leaves their index out."""
+    index = Path(lk_private.PRIVATE, "cases/public-index.json")
+    if level["id"] != "L4" or (lk_stack.isolation() and not index.exists()):
         return {}
     stored, areas = {case["id"]: case for case in json.loads(PUBLIC.read_text())}, {}
-    for id, area in json.loads(Path(lk_private.PRIVATE, "cases/public-index.json").read_text()).items():
+    for id, area in json.loads(index.read_text()).items():
         areas.setdefault(area, []).append(stored[id])
     return areas
 

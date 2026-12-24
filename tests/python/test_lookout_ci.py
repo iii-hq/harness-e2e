@@ -16,6 +16,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[2]
 SAMPLE = ROOT / "tests/python/fixtures/lookout/rubric-sample.json"
 SEED = "b35d2007af149da8e22a8f25591ac1c13929b47f60cca7477c253059537734bd"
+L4_SEED = "1544a1673cf49ede330b5ff352eb03ae300093f85cda2fc5d39eb66adada13cd"
 # The Rust runner pins the same four files and the same digest.
 VECTOR = {"stack-cut.yaml": b"containers: {}\n", "stack-t0.yaml": b"containers: {}\n",
           "trial.json": b'{"work": "/runs/r1/agent", "stack_dir": "/runs/r1/stack"}', "work.tar": b"not a tar\n"}
@@ -32,6 +33,7 @@ spec = importlib.util.spec_from_file_location("lk_ci", ROOT / "scripts/lookout/l
 CI = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(CI)
 PIN = json.loads((ROOT / "scripts/lookout/ci.json").read_text())["store"]["cases"]["commit"]
+L4_PIN = "b2e3f078403bf39ec026c69bcfb99741b5854c87"
 
 
 class Case(unittest.TestCase):
@@ -51,10 +53,11 @@ class Case(unittest.TestCase):
 
 class Digests(unittest.TestCase):
     def test_the_seed_digest_is_the_contracts(self):
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            self.assertEqual(CI.main(["seed-digest"]), 0)
-        self.assertEqual(out.getvalue(), SEED + "\n")
+        for level, digest in (((), SEED), (("--level", "C2"), SEED), (("--level", "L4"), L4_SEED)):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(CI.main(["seed-digest", *level]), 0)
+            self.assertEqual(out.getvalue(), digest + "\n")
 
 
 class Watch(Case):
@@ -129,6 +132,35 @@ class Watch(Case):
         self.assertEqual(os.fstat(self.held.fileno()).st_size, 0)  # its room is free, though held open
         self.hand_in({"trial.json": b"{}"})  # a second one: the watcher is gone
         self.assertEqual((len(self.runs()), self.sleeps), (2, 1))
+
+    def test_the_level_names_the_pin_the_seed_and_the_count(self):
+        for more, level, pin, seed, of in (((), "C2", PIN, SEED, 11), (("--level", ""), "C2", PIN, SEED, 11),
+                                           (("--level", "C2"), "C2", PIN, SEED, 11),
+                                           (("--level", "L4"), "L4", L4_PIN, L4_SEED, 28)):
+            with self.subTest(more):
+                for folder in (self.out, self.work, self.result):
+                    shutil.rmtree(folder, ignore_errors=True)
+                self.out.mkdir()
+                self.result.mkdir()
+                self.commands, self.sleeps = [], 0
+                self.preflight = {"commit": pin, "error": None}
+                self.graded = None  # no result, so the count is the watcher's own
+                self.assertEqual(self.watch(*more), 0)
+                self.assertEqual(json.loads((self.result / "grader.json").read_text()),
+                                 {"schema": 1, "level": level, "store": pin, "grader": 1, "seed": seed})
+                got = self.read()
+                self.assertEqual((got["level"], got["functions"]["of"]), (level, of))
+                self.assertEqual([command[command.index("--level") + 1] for command in self.runs()], [level] * 2)
+
+    def test_a_store_of_another_level_or_an_unknown_level_writes_no_grader(self):
+        for level, commit, why in (("L4", PIN, L4_PIN), ("", L4_PIN, PIN), ("l4", L4_PIN, "none of C2, L4"),
+                                   ("L3", PIN, "none of C2, L4")):
+            with self.subTest(level):
+                shutil.rmtree(self.work, ignore_errors=True)
+                self.preflight = {"commit": commit, "error": None}
+                self.assertEqual(self.watch("--level", level), 1)
+                self.assertEqual(os.listdir(self.result), [])
+                self.assertIn(why, (self.work / "summary.txt").read_text())
 
     def test_the_container(self):
         self.watch("--uid", "1234", "--limit-minutes", "7")

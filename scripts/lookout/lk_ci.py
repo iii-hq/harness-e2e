@@ -61,15 +61,31 @@ def _write(file, value):
     os.replace(part, file)
 
 
-def seed_digest(repo):
-    """The digest of the seed with the committed cut in it."""
+def pinned(repo, level):
+    """The level ci.json knows by that name, its default for an empty one, and the commit of its answer key."""
+    config = json.loads(Path(repo, "scripts/lookout/ci.json").read_text())
+    known = {config["level"]: config["store"], **config["levels"]}
+    level = level or config["level"]
+    if level not in known:
+        raise ValueError(f"the level {level!r} is none of {', '.join(known)}")
+    return level, known[level]["cases"]["commit"]
+
+
+def cut_file(repo, level, name):
+    """One file of CUT at the level: its committed cut, or the seed's own when the level takes that whole."""
+    cut = Path(repo, f"tests/fixtures/lookout-{level.lower()}", name)
+    return cut if cut.exists() else Path(repo, "scripts/lookout/seed", name)
+
+
+def seed_digest(repo, level):
+    """The digest of the seed with the level's committed cut in it."""
     import lk_seed
     with tempfile.TemporaryDirectory() as folder:
         seed = Path(folder, "seed")
         shutil.copytree(Path(repo, "scripts/lookout/seed"), seed,
                         ignore=shutil.ignore_patterns("__pycache__", ".DS_Store"))
         for name in CUT:
-            shutil.copyfile(Path(repo, "tests/fixtures/lookout-c2", name), seed / name)
+            shutil.copyfile(cut_file(repo, level, name), seed / name)
         return lk_seed._tree_sha256(seed)
 
 
@@ -274,15 +290,14 @@ def watch(args):
     summary = args.work / "summary.txt"
     try:
         config = json.loads((args.repo / "scripts/lookout/ci.json").read_text())
-        args.level = config["level"]
-        of = len(json.loads((args.repo / "tests/fixtures/lookout-c2/contract/functions.json").read_text()))
-        seed = seed_digest(args.repo)
+        args.level, pin = pinned(args.repo, args.level)
+        of = len(json.loads(cut_file(args.repo, args.level, "contract/functions.json").read_text()))
+        seed = seed_digest(args.repo, args.level)
         args.image = args.image or _run(["bash", str(args.repo / "scripts/run_in_image.sh"), "image"], check=True,
                                         capture_output=True, text=True).stdout.strip()
         download_iii(args, args.work / "iii")
         container(args, args.work / "preflight", PREFLIGHT_S, "--preflight")
         found = json.loads((args.work / "preflight/preflight.json").read_text())
-        pin = config["store"]["cases"]["commit"]
         if found["error"]:
             raise RuntimeError(found["error"])
         if found["commit"] != pin:
@@ -406,6 +421,7 @@ def main(argv=None):
     times(sub)
 
     sub = command("watch", watch)
+    sub.add_argument("--level", help="by default, or when empty, the `level` of ci.json")
     sub.add_argument("--out", required=True, help="where the runner hands the delivery in")
     sub.add_argument("--result", required=True, help="where the runner reads the result")
     sub.add_argument("--store", required=True)
@@ -423,7 +439,8 @@ def main(argv=None):
     sub.add_argument("--control", action="store_true", help="with the reference workers of the level")
     sub.add_argument("folder", type=Path)
 
-    sub = command("seed-digest", lambda args: print(seed_digest(args.repo)) or 0)
+    sub = command("seed-digest", lambda args: print(seed_digest(args.repo, pinned(args.repo, args.level)[0])) or 0)
+    sub.add_argument("--level", help="by default the `level` of ci.json")
     sub.add_argument("--repo", default=HERE.parents[1])
     args = parser.parse_args(argv)
     return args.run(args)

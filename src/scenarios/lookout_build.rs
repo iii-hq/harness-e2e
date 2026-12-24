@@ -1,10 +1,11 @@
 //! `lookout_build` — build an observability product as iii workers, one per
 //! domain, in 90 minutes, graded on hidden cases the runner never holds.
+//! `HARNESS_E2E_LOOKOUT_LEVEL=L4` asks for the whole product, in 240 minutes.
 //!
 //! The runner and the grader meet in two folders. Setup refuses to start
 //! unless the grader's `grader.json` names the same seed, answer key and
 //! revision as this runner; it then plants the seed and starts the clock. At
-//! the 90 minutes, or when the turn ends before that, one snapshot of the
+//! the level's limit, or when the turn ends before that, one snapshot of the
 //! agent's folder goes to the out folder. `capture` waits for the grader's
 //! `result.json`; `evaluate` is a pure function of that capture.
 
@@ -40,7 +41,6 @@ pub const ID: &str = "lookout_build";
 const DELIVERABLE_ID: &str = "lookout_grade";
 const FOLDER: HostFolder = HostFolder("harness-e2e-lookout-build");
 
-const SUBJECT_TIME: Duration = Duration::from_secs(90 * 60);
 /// From the snapshot: the grader's container may run 65 of them.
 const RESULT_WAIT: Duration = Duration::from_secs(70 * 60);
 const POLL: Duration = Duration::from_secs(5);
@@ -65,19 +65,116 @@ const O_NONBLOCK: i32 = if cfg!(target_os = "linux") {
 };
 
 const CI: &str = include_str!("../../scripts/lookout/ci.json");
-const TASK: &str = include_str!("../../tests/fixtures/lookout-c2/TASK.md");
+const LEVEL_VARIABLE: &str = "HARNESS_E2E_LOOKOUT_LEVEL";
 
-/// The seed as the agent gets it: the shared files, and the three the level cuts.
-macro_rules! seed {
-    (shared: $($shared:literal,)+ cut: $($cut:literal,)+) => {
-        &[
-            $(($shared, include_bytes!(concat!("../../scripts/lookout/seed/", $shared)) as &[u8]),)+
-            $(($cut, include_bytes!(concat!("../../tests/fixtures/lookout-c2/", $cut)) as &[u8]),)+
-        ]
+/// A slice of the product: its time, and the three files of the seed it cuts.
+#[derive(Debug)]
+struct Level {
+    id: &'static str,
+    minutes: u64,
+    task: &'static str,
+    functions: &'static [u8],
+    cases: &'static [u8],
+}
+
+static C2: Level = Level {
+    id: "C2",
+    minutes: 90,
+    task: include_str!("../../tests/fixtures/lookout-c2/TASK.md"),
+    functions: include_bytes!("../../tests/fixtures/lookout-c2/contract/functions.json"),
+    cases: include_bytes!("../../tests/fixtures/lookout-c2/tests/public/cases.json"),
+};
+static L4: Level = Level {
+    id: "L4",
+    minutes: 240,
+    task: include_str!("../../tests/fixtures/lookout-l4/TASK.md"),
+    functions: include_bytes!("../../scripts/lookout/seed/contract/functions.json"),
+    cases: include_bytes!("../../scripts/lookout/seed/tests/public/cases.json"),
+};
+
+/// The level this process runs, or why its variable names none.
+static CHOSEN: LazyLock<Result<&'static Level, String>> = LazyLock::new(|| {
+    let value = std::env::var_os(LEVEL_VARIABLE).unwrap_or_default();
+    Level::named(&value.to_string_lossy()).map_err(|error| error.to_string())
+});
+
+/// The default stands in for a wrong value where no error can be returned:
+/// setup refuses it before the subject starts.
+fn chosen() -> &'static Level {
+    CHOSEN.as_ref().copied().unwrap_or(&C2)
+}
+
+impl Level {
+    fn named(value: &str) -> Result<&'static Self> {
+        match value {
+            "" | "C2" => Ok(&C2),
+            "L4" => Ok(&L4),
+            _ => bail!("{LEVEL_VARIABLE} is {value:?}: it takes C2 or L4, and C2 is the default"),
+        }
+    }
+
+    fn time(&self) -> Duration {
+        Duration::from_secs(self.minutes * 60)
+    }
+
+    /// The seed as the agent gets it.
+    fn seed(&self) -> Vec<(&'static str, &'static [u8])> {
+        let mut seed = SHARED.to_vec();
+        seed.extend([
+            ("TASK.md", self.task.as_bytes()),
+            ("contract/functions.json", self.functions),
+            ("tests/public/cases.json", self.cases),
+        ]);
+        seed
+    }
+
+    /// The commit of the answer key.
+    fn store(&self) -> Value {
+        let ci = ci();
+        if ci["level"] == self.id {
+            ci["store"]["cases"]["commit"].clone()
+        } else {
+            ci["levels"][self.id]["cases"]["commit"].clone()
+        }
+    }
+
+    fn inputs(&self) -> Value {
+        json!({
+            "task": "lookout-build",
+            "level": self.id,
+            "minutes": self.minutes,
+            "seed_sha256": seed_digest(self),
+        })
+    }
+
+    /// What the definition digest covers beside the prompt.
+    fn planted(&self) -> Value {
+        let sha256 = crate::artifact::sha256_bytes;
+        // The default level reads `ci.json` as it was before `levels`, so its
+        // definition is still the one of its earlier runs. A test holds
+        // `levels` last: a key after it would be left out too.
+        let ci = match CI.split_once(",\n  \"levels\":") {
+            Some((before, _)) if self.id == C2.id => format!("{before}\n}}\n"),
+            _ => CI.to_string(),
+        };
+        json!({
+            "seed_sha256": self
+                .seed()
+                .into_iter()
+                .map(|(path, bytes)| (path.to_string(), json!(sha256(bytes))))
+                .collect::<serde_json::Map<_, _>>(),
+            "ci_sha256": sha256(ci.as_bytes()),
+        })
+    }
+}
+
+macro_rules! shared {
+    ($($path:literal,)+) => {
+        &[$(($path, include_bytes!(concat!("../../scripts/lookout/seed/", $path)) as &[u8]),)+]
     };
 }
-const SEED: &[(&str, &[u8])] = seed! {
-    shared:
+/// The files of the seed every level gets.
+const SHARED: &[(&str, &[u8])] = shared! {
     "PRODUCT.md",
     "examples/ack_incident.json",
     "examples/check_watches.json",
@@ -111,10 +208,6 @@ const SEED: &[(&str, &[u8])] = seed! {
     "model/anomaly.joblib",
     "model/features.py",
     "run-public-tests",
-    cut:
-    "TASK.md",
-    "contract/functions.json",
-    "tests/public/cases.json",
 };
 
 const LEVEL_PASSED: AssessmentSpec = AssessmentSpec::gate_in(
@@ -194,6 +287,7 @@ enum Snapshot {
 }
 
 struct Run {
+    level: &'static Level,
     handoff: Handoff,
     work: PathBuf,
     stack_t0: Vec<u8>,
@@ -210,9 +304,10 @@ fn run_of(run_id: &str) -> Option<Arc<Run>> {
 }
 
 impl Run {
-    fn new(handoff: Handoff, work: PathBuf) -> Result<Self> {
+    fn new(level: &'static Level, handoff: Handoff, work: PathBuf) -> Result<Self> {
         let stack_t0 = read_compose(&handoff.compose)?;
         Ok(Self {
+            level,
             handoff,
             work,
             stack_t0,
@@ -274,7 +369,7 @@ impl Run {
         let mut content = match self.snapshot().await {
             Snapshot::HostFault(error) => bail!("the snapshot could not be taken: {error}"),
             Snapshot::Refused(why) => json!({
-                "result": nothing_handed_in(), "snapshot_sha256": "", "note": why,
+                "result": nothing_handed_in(self.level), "snapshot_sha256": "", "note": why,
             }),
             Snapshot::HandedIn { sha256, at } => {
                 let (result, note) =
@@ -285,7 +380,7 @@ impl Run {
                 json!({"result": result, "snapshot_sha256": sha256, "note": note})
             }
         };
-        content["measurements"] = match grade(&content) {
+        content["measurements"] = match grade(self.level, &content) {
             Ok(grade) => json!([
                 {"id": "built", "value": grade.built, "unit": "ratio"},
                 {"id": "split_score", "value": grade.split_score, "unit": "ratio"},
@@ -331,10 +426,11 @@ impl Scenario for LookoutBuild {
     }
 
     fn subject_deadline(&self, run_id: &str) -> Option<String> {
-        run_of(run_id)?.fired.load(Ordering::SeqCst).then(|| {
+        let run = run_of(run_id)?;
+        run.fired.load(Ordering::SeqCst).then(|| {
             format!(
                 "the subject did not finish within {} minutes",
-                SUBJECT_TIME.as_secs() / 60
+                run.level.minutes
             )
         })
     }
@@ -343,12 +439,7 @@ impl Scenario for LookoutBuild {
         ScenarioCase::new(
             ID,
             self.canonical_seed(),
-            json!({
-                "task": "lookout-build",
-                "level": ci()["level"],
-                "minutes": SUBJECT_TIME.as_secs() / 60,
-                "seed_sha256": seed_digest(),
-            }),
+            chosen().inputs(),
             vec![
                 Capability::E2eControlPlaneV1,
                 Capability::IiiFunctions,
@@ -384,14 +475,7 @@ impl Scenario for LookoutBuild {
     }
 
     fn planted_state(&self, _run_id: &str) -> Option<Value> {
-        let sha256 = crate::artifact::sha256_bytes;
-        Some(json!({
-            "seed_sha256": SEED
-                .iter()
-                .map(|(path, bytes)| (path.to_string(), json!(sha256(bytes))))
-                .collect::<serde_json::Map<_, _>>(),
-            "ci_sha256": sha256(CI.as_bytes()),
-        }))
+        Some(chosen().planted())
     }
 
     fn grader_revision(&self) -> u32 {
@@ -404,7 +488,7 @@ impl Scenario for LookoutBuild {
     fn spec(&self, run_id: &str) -> ScenarioSpec {
         ScenarioSpec {
             id: ID,
-            prompt: TASK.to_string(),
+            prompt: chosen().task.to_string(),
             filesystem_root: Some(FOLDER.workspace(run_id)),
             execution: ExecutionPolicy {
                 max_turns: None,
@@ -419,16 +503,17 @@ impl Scenario for LookoutBuild {
     }
 
     async fn setup(&self, context: &E2eContext, run_id: &str) -> Result<()> {
+        let level = CHOSEN.clone().map_err(anyhow::Error::msg)?;
         let handoff = Handoff::from_env()?;
-        check_grader(&handoff.result)?;
+        check_grader(level, &handoff.result)?;
         check_unused(&handoff)?;
         let work = FOLDER.workspace(run_id);
         FOLDER.remove(&work)?;
-        plant(&work).await?;
-        let run = Arc::new(Run::new(handoff, work)?);
+        plant(level, &work).await?;
+        let run = Arc::new(Run::new(level, handoff, work)?);
         let client = context.client().clone();
         let session_id = format!("e2e_{run_id}");
-        run.start_timer(SUBJECT_TIME, async move {
+        run.start_timer(level.time(), async move {
             for _ in 0..10 {
                 let stopped = client
                     .call(iii_sdk::protocol::CallRequest {
@@ -480,7 +565,7 @@ impl Scenario for LookoutBuild {
             .find(|deliverable| deliverable.id == DELIVERABLE_ID)
             .and_then(|deliverable| deliverable.content.as_json())
             .context("the grader's result was not captured")?;
-        evaluation(content)
+        evaluation(chosen(), content)
     }
 
     async fn cleanup(&self, _context: &E2eContext, run_id: &str) -> Result<()> {
@@ -497,8 +582,8 @@ fn ci() -> Value {
     serde_json::from_str(CI).expect("scripts/lookout/ci.json is JSON")
 }
 
-/// Refuses a grader of another seed, answer key or revision.
-fn check_grader(result: &Path) -> Result<()> {
+/// Refuses a grader of another level, seed, answer key or revision.
+fn check_grader(level: &Level, result: &Path) -> Result<()> {
     let path = result.join("grader.json");
     let bytes = fs::read(&path).with_context(|| {
         format!(
@@ -508,13 +593,12 @@ fn check_grader(result: &Path) -> Result<()> {
     })?;
     let found: Value =
         serde_json::from_slice(&bytes).with_context(|| format!("read {}", path.display()))?;
-    let ci = ci();
     for (key, own) in [
         ("schema", json!(1)),
-        ("level", ci["level"].clone()),
-        ("store", ci["store"]["cases"]["commit"].clone()),
-        ("grader", ci["grader"].clone()),
-        ("seed", json!(seed_digest())),
+        ("level", json!(level.id)),
+        ("store", level.store()),
+        ("grader", ci()["grader"].clone()),
+        ("seed", json!(seed_digest(level))),
     ] {
         ensure!(
             found[key] == own,
@@ -541,8 +625,8 @@ fn check_unused(handoff: &Handoff) -> Result<()> {
         .with_context(|| format!("the runner cannot write {}", handoff.out.display()))
 }
 
-async fn plant(work: &Path) -> Result<()> {
-    for (path, bytes) in SEED {
+async fn plant(level: &Level, work: &Path) -> Result<()> {
+    for (path, bytes) in level.seed() {
         let path = work.join(path);
         fs::create_dir_all(path.parent().context("a seed file has a folder")?)?;
         fs::write(&path, bytes).with_context(|| format!("write {}", path.display()))?;
@@ -571,11 +655,10 @@ fn digest(files: &BTreeMap<&str, String>) -> String {
     hex(lines.as_bytes())
 }
 
-fn seed_digest() -> String {
+fn seed_digest(level: &Level) -> String {
     digest(
-        &SEED
-            .iter()
-            .map(|(path, bytes)| (*path, hex(bytes)))
+        &(level.seed().into_iter())
+            .map(|(path, bytes)| (path, hex(bytes)))
             .collect(),
     )
 }
@@ -802,14 +885,11 @@ fn copy_hashed(source: &Path, target: &Path) -> Result<String> {
 // --- capture and evaluate ----------------------------------------------------
 
 /// The result of a delivery that could not be handed in.
-fn nothing_handed_in() -> Value {
-    let functions = SEED
-        .iter()
-        .find(|(path, _)| *path == "contract/functions.json")
-        .and_then(|(_, bytes)| serde_json::from_slice::<serde_json::Map<_, _>>(bytes).ok())
+fn nothing_handed_in(level: &Level) -> Value {
+    let functions = serde_json::from_slice::<serde_json::Map<_, _>>(level.functions)
         .map_or(0, |functions| functions.len());
     json!({
-        "schema": 1, "level": ci()["level"], "stage": "snapshot",
+        "schema": 1, "level": level.id, "stage": "snapshot",
         "functions": {"registered": 0, "of": functions}, "areas": {},
         "built": 0.0, "split_score": 0.0, "language_score": 0.0,
         "pass": false, "fail": ["start"], "breaches": 0, "snapshot_sha256": "",
@@ -868,7 +948,7 @@ struct Grader {
 
 /// The grade in a captured deliverable, all zeros when it is of a snapshot the
 /// runner did not write. An error means there is no grade.
-fn grade(content: &Value) -> Result<Grade> {
+fn grade(level: &Level, content: &Value) -> Result<Grade> {
     if content["result"].is_null() {
         bail!("no result of the grader: {}", content["note"]);
     }
@@ -876,7 +956,7 @@ fn grade(content: &Value) -> Result<Grade> {
         Grade::deserialize(&content["result"]).context("the grader's result has another schema")?;
     ensure!(
         grade.schema == 1
-            && ci()["level"] == grade.level.as_str()
+            && grade.level == level.id
             && [grade.built, grade.split_score, grade.language_score]
                 .iter()
                 .all(|share| (0.0..=1.0).contains(share)),
@@ -903,8 +983,8 @@ fn grade(content: &Value) -> Result<Grade> {
     Ok(grade)
 }
 
-fn evaluation(content: &Value) -> Result<ObjectiveEvaluation> {
-    let grade = match grade(content) {
+fn evaluation(level: &Level, content: &Value) -> Result<ObjectiveEvaluation> {
+    let grade = match grade(level, content) {
         Ok(grade) => grade,
         Err(error) => {
             let reason = format!("{error:#}");
@@ -940,6 +1020,7 @@ pub(crate) mod tests {
     use crate::report::CompletionState;
 
     const SEED_SHA256: &str = "b35d2007af149da8e22a8f25591ac1c13929b47f60cca7477c253059537734bd";
+    const L4_SEED_SHA256: &str = "1544a1673cf49ede330b5ff352eb03ae300093f85cda2fc5d39eb66adada13cd";
     const HOUR: Duration = Duration::from_secs(3_600);
     const TICK: Duration = Duration::from_millis(10);
 
@@ -963,7 +1044,7 @@ pub(crate) mod tests {
 
     fn scored(result: Value) -> (Vec<Option<u8>>, CompletionState, ObjectiveEvaluation) {
         let content = json!({"result": result, "snapshot_sha256": "mine", "note": ""});
-        let evaluation = evaluation(&content).unwrap();
+        let evaluation = evaluation(&C2, &content).unwrap();
         let awards = evaluation
             .awards
             .iter()
@@ -978,6 +1059,10 @@ pub(crate) mod tests {
 
     /// A run on temporary folders, planted with a few files of an agent.
     fn planted() -> (tempfile::TempDir, Arc<Run>) {
+        planted_at(&C2)
+    }
+
+    fn planted_at(level: &'static Level) -> (tempfile::TempDir, Arc<Run>) {
         let temporary = tempfile::tempdir().unwrap();
         let at = |name: &str| temporary.path().join(name);
         for folder in [
@@ -996,7 +1081,7 @@ pub(crate) mod tests {
             out: at("lookout"),
             compose: at("stack/compose.yaml"),
         };
-        let run = Arc::new(Run::new(handoff, at("runs/agent")).unwrap());
+        let run = Arc::new(Run::new(level, handoff, at("runs/agent")).unwrap());
         (temporary, run)
     }
 
@@ -1015,7 +1100,7 @@ pub(crate) mod tests {
         assert_eq!(awards, [Some(10), Some(60), Some(15), Some(15)]);
         assert_eq!(completion, CompletionState::Completed);
 
-        let mut empty = nothing_handed_in();
+        let mut empty = nothing_handed_in(&C2);
         empty["snapshot_sha256"] = json!("mine");
         empty["stage"] = json!("compose");
         let (awards, completion, evaluation) = scored(empty);
@@ -1095,13 +1180,157 @@ pub(crate) mod tests {
             }
         }
         on_disk.sort();
-        let mut embedded: Vec<_> = SEED.iter().map(|(path, _)| path.to_string()).collect();
-        embedded.sort();
-        assert_eq!(embedded, on_disk);
-        assert_eq!(seed_digest(), SEED_SHA256);
+        for (level, sha256) in [(&C2, SEED_SHA256), (&L4, L4_SEED_SHA256)] {
+            let mut embedded: Vec<_> = (level.seed().iter())
+                .map(|(path, _)| path.to_string())
+                .collect();
+            embedded.sort();
+            assert_eq!(embedded, on_disk);
+            assert_eq!(seed_digest(level), sha256);
+        }
         assert_eq!(LookoutBuild.spec("run").prompt.as_bytes(), {
             fs::read(root.join("tests/fixtures/lookout-c2/TASK.md")).unwrap()
         });
+    }
+
+    /// The default is the test as it was before the level was an option.
+    #[test]
+    fn the_level_is_c2_by_default_and_l4_when_named() {
+        for value in ["", "C2"] {
+            assert_eq!(Level::named(value).unwrap().id, ci()["level"]);
+        }
+        let ci = ci();
+        assert_eq!(
+            C2.inputs(),
+            json!({"task": "lookout-build", "level": "C2", "minutes": 90, "seed_sha256": SEED_SHA256})
+        );
+        assert_eq!(C2.time(), Duration::from_secs(5_400));
+        assert_eq!(C2.store(), ci["store"]["cases"]["commit"]);
+        // The digest of ci.json before it named other levels: it changes with the pins alone.
+        assert_eq!(
+            C2.planted()["ci_sha256"],
+            "sha256:179e231a588d676ce1d1adb93f4e4908bf2fe240940b6798ca78f97ca053f128"
+        );
+        let (_, levels) = CI.split_once(",\n  \"levels\":").unwrap();
+        let levels = levels.strip_suffix("\n}\n").unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(levels).expect("`levels` is the last key of ci.json"),
+            ci["levels"]
+        );
+        let case = LookoutBuild.case(0).unwrap();
+        assert_eq!(case.inputs, C2.inputs());
+
+        let l4 = Level::named("L4").unwrap();
+        assert_eq!(
+            l4.inputs(),
+            json!({"task": "lookout-build", "level": "L4", "minutes": 240, "seed_sha256": L4_SEED_SHA256})
+        );
+        assert_eq!(l4.time(), Duration::from_secs(14_400));
+        assert!(l4.task.contains("You have 240 minutes."));
+        assert_eq!(l4.store(), "b2e3f078403bf39ec026c69bcfb99741b5854c87");
+        assert_eq!(l4.store(), ci["levels"]["L4"]["cases"]["commit"]);
+        assert_eq!(nothing_handed_in(l4)["functions"]["of"], 28);
+        assert_ne!(l4.planted(), C2.planted());
+    }
+
+    #[test]
+    fn another_level_is_refused_by_name() {
+        for value in ["l4", "L3", "L4 ", "C2,L4"] {
+            let error = Level::named(value).unwrap_err().to_string();
+            for part in ["HARNESS_E2E_LOOKOUT_LEVEL", value, "C2 or L4"] {
+                assert!(error.contains(part), "{error}");
+            }
+        }
+    }
+
+    /// Reruns itself as a child per value: the level is read once per process.
+    #[tokio::test]
+    async fn the_scenario_runs_the_level_its_variable_names() {
+        const CHILD: &str = "HARNESS_E2E_LOOKOUT_LEVEL_TEST_CHILD";
+        if std::env::var_os(CHILD).is_none() {
+            for value in ["L4", "L3"] {
+                let temporary = tempfile::tempdir().unwrap();
+                let at = |name: &str| temporary.path().join(name);
+                fs::create_dir(at("result")).unwrap();
+                fs::write(at("compose.yaml"), "containers: {}\n").unwrap();
+                let output = Command::new(std::env::current_exe().unwrap())
+                    .args([
+                        "--exact",
+                        "scenarios::lookout_build::tests::the_scenario_runs_the_level_its_variable_names",
+                    ])
+                    .env(CHILD, "1")
+                    .env(LEVEL_VARIABLE, value)
+                    .env("HARNESS_E2E_RUN_DIR", at("runs"))
+                    .env("HARNESS_E2E_LOOKOUT_RESULT_DIR", at("result"))
+                    .env("HARNESS_E2E_LOOKOUT_OUT_DIR", at("lookout"))
+                    .env("HARNESS_E2E_LOOKOUT_COMPOSE_FILE", at("compose.yaml"))
+                    .output()
+                    .unwrap();
+                let text = String::from_utf8_lossy(&output.stdout);
+                assert!(output.status.success(), "{value}: {text}");
+                // A filter that matched nothing would also exit 0.
+                assert!(text.contains("1 passed"), "{value}: {text}");
+            }
+            return;
+        }
+        let run_id = "level";
+        let context = E2eContext::from_client(iii_sdk::IIIClient::new("ws://127.0.0.1:1"));
+        let result = Handoff::from_env().unwrap().result;
+        let ready = json!({
+            "schema": 1, "level": "L4", "store": L4.store(), "grader": ci()["grader"], "seed": L4_SEED_SHA256,
+        });
+        fs::write(result.join("grader.json"), ready.to_string()).unwrap();
+        let setup = LookoutBuild.setup(&context, run_id).await;
+        if std::env::var(LEVEL_VARIABLE).unwrap() != "L4" {
+            let error = setup.unwrap_err().to_string();
+            assert!(error.contains(LEVEL_VARIABLE), "{error}");
+            assert!(run_of(run_id).is_none() && !FOLDER.workspace(run_id).exists());
+            return;
+        }
+        setup.unwrap();
+        let run = run_of(run_id).unwrap();
+        assert_eq!(run.level.id, "L4");
+        assert_eq!(
+            fs::read_to_string(run.work.join("TASK.md")).unwrap(),
+            L4.task
+        );
+        assert_eq!(LookoutBuild.case(0).unwrap().inputs, L4.inputs());
+        assert_eq!(LookoutBuild.planted_state(run_id), Some(L4.planted()));
+        assert_eq!(LookoutBuild.spec(run_id).prompt, L4.task);
+        for (level, graded) in [("L4", true), ("C2", false)] {
+            let content = json!({
+                "result": varied("/level", json!(level)), "snapshot_sha256": "mine", "note": "",
+                "measurements": [],
+            });
+            let observation = ScenarioObservation::for_test(
+                crate::scenarios::ScenarioId::LookoutBuild,
+                run_id,
+                json!({}),
+                "",
+                vec![deliverable(&run.work, content)],
+            );
+            let evaluation = LookoutBuild
+                .evaluate(&context, &observation, run_id)
+                .await
+                .unwrap();
+            assert_eq!(evaluation.infrastructure_error.is_none(), graded, "{level}");
+        }
+        LookoutBuild.cleanup(&context, run_id).await.unwrap();
+    }
+
+    #[test]
+    fn a_grade_of_another_level_is_no_grade() {
+        for (level, id, graded) in [
+            (&C2, "C2", true),
+            (&C2, "L4", false),
+            (&L4, "L4", true),
+            (&L4, "C2", false),
+        ] {
+            let content = json!({
+                "result": varied("/level", json!(id)), "snapshot_sha256": "mine", "note": "",
+            });
+            assert_eq!(grade(level, &content).is_ok(), graded, "{level:?} {id}");
+        }
     }
 
     /// The test vector tests/python/test_lookout_ci.py pins too.
@@ -1126,7 +1355,7 @@ pub(crate) mod tests {
     async fn the_seed_is_planted_in_one_commit_with_its_script_executable() {
         let temporary = tempfile::tempdir().unwrap();
         let work = temporary.path().join("agent");
-        plant(&work).await.unwrap();
+        plant(&C2, &work).await.unwrap();
         let mode = fs::metadata(work.join("run-public-tests"))
             .unwrap()
             .permissions()
@@ -1142,7 +1371,7 @@ pub(crate) mod tests {
             String::from_utf8(output.stdout).unwrap()
         };
         assert_eq!(git(&["log", "--format=%s %D"]), "Start HEAD -> main\n");
-        assert_eq!(git(&["ls-files"]).lines().count(), SEED.len());
+        assert_eq!(git(&["ls-files"]).lines().count(), C2.seed().len());
         assert_eq!(git(&["status", "--porcelain"]), "");
     }
 
@@ -1150,28 +1379,36 @@ pub(crate) mod tests {
     fn setup_refuses_a_missing_or_different_grader() {
         let temporary = tempfile::tempdir().unwrap();
         let ci = ci();
-        let good = json!({
-            "schema": 1, "level": "C2", "store": ci["store"]["cases"]["commit"],
-            "grader": ci["grader"], "seed": SEED_SHA256,
-        });
-        let check = |text: &str| {
-            fs::write(temporary.path().join("grader.json"), text).unwrap();
-            check_grader(temporary.path())
+        let ready = |level: &Level| {
+            json!({
+                "schema": 1, "level": level.id, "store": level.store(),
+                "grader": ci["grader"], "seed": seed_digest(level),
+            })
         };
-        assert!(check_grader(temporary.path()).is_err());
-        check(&good.to_string()).unwrap();
-        assert!(check("{").is_err());
-        for (key, other) in [
-            ("schema", json!(2)),
-            ("level", json!("L4")),
-            ("store", json!("f".repeat(40))),
-            ("grader", json!(0)),
-            ("seed", json!("0")),
-        ] {
-            let mut different = good.clone();
-            different[key] = other;
-            let error = check(&different.to_string()).unwrap_err().to_string();
-            assert!(error.contains(&format!("the grader's {key} is")), "{error}");
+        assert!(check_grader(&C2, temporary.path()).is_err());
+        for (level, another) in [(&C2, &L4), (&L4, &C2)] {
+            let check = |text: &str| {
+                fs::write(temporary.path().join("grader.json"), text).unwrap();
+                check_grader(level, temporary.path())
+            };
+            let (good, another) = (ready(level), ready(another));
+            check(&good.to_string()).unwrap();
+            assert!(check("{").is_err());
+            assert!(check(&another.to_string()).is_err());
+            for (key, other) in [
+                ("schema", json!(2)),
+                ("level", another["level"].clone()),
+                ("store", another["store"].clone()),
+                ("store", json!("f".repeat(40))),
+                ("grader", json!(0)),
+                ("seed", another["seed"].clone()),
+                ("seed", json!("0")),
+            ] {
+                let mut different = good.clone();
+                different[key] = other;
+                let error = check(&different.to_string()).unwrap_err().to_string();
+                assert!(error.contains(&format!("the grader's {key} is")), "{error}");
+            }
         }
     }
 
@@ -1318,7 +1555,7 @@ pub(crate) mod tests {
         let case = LookoutBuild.case(0).unwrap();
         let content: Value = host_workspace::captured_back(&case, deliverable(&run.work, content));
         assert_eq!(content["measurements"].as_array().unwrap().len(), 4);
-        let evaluation = evaluation(&content).unwrap();
+        let evaluation = evaluation(&C2, &content).unwrap();
         assert!(evaluation
             .awards
             .iter()
@@ -1331,7 +1568,10 @@ pub(crate) mod tests {
         let (_temporary, run) = planted();
         let content = run.graded(Duration::ZERO, TICK).await.unwrap();
         assert_eq!(content["measurements"], json!([]));
-        assert!(evaluation(&content).unwrap().infrastructure_error.is_some());
+        assert!(evaluation(&C2, &content)
+            .unwrap()
+            .infrastructure_error
+            .is_some());
 
         let mut result = reference();
         result["snapshot_sha256"] = content["snapshot_sha256"].clone();
@@ -1390,6 +1630,15 @@ pub(crate) mod tests {
             LookoutBuild.subject_deadline(&run_id).unwrap(),
             "the subject did not finish within 90 minutes"
         );
+        let (_temporary, whole) = planted_at(&L4);
+        whole.fired.store(true, Ordering::SeqCst);
+        let whole_id = format!("{run_id}-l4");
+        RUNS.lock().unwrap().insert(whole_id.clone(), whole);
+        assert_eq!(
+            LookoutBuild.subject_deadline(&whole_id).unwrap(),
+            "the subject did not finish within 240 minutes"
+        );
+        RUNS.lock().unwrap().remove(&whole_id);
         run.start_timer(HOUR, async {});
         let context = E2eContext::from_client(iii_sdk::IIIClient::new("ws://127.0.0.1:1"));
         LookoutBuild.cleanup(&context, &run_id).await.unwrap();

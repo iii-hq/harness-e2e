@@ -27,7 +27,8 @@ def named(steps, name):
 
 class LookoutWorkflowTests(unittest.TestCase):
     def setUp(self):
-        self.groups = load("exact-stack-e2e.yml")["jobs"]["groups"]
+        self.campaign = load("exact-stack-e2e.yml")
+        self.groups = self.campaign["jobs"]["groups"]
         self.control = load("lookout-control.yml")
         self.control_job, = self.control["jobs"].values()
 
@@ -53,6 +54,30 @@ class LookoutWorkflowTests(unittest.TestCase):
     def test_only_this_group_gets_the_result_folder(self):
         self.assertEqual(self.groups["env"]["HARNESS_E2E_LOOKOUT_RESULT_DIR"],
                          "${{ " + GROUP + " && format('{0}/target/lookout-result', github.workspace) || '' }}")
+
+    def test_the_level_is_validated_and_reaches_a_script_by_the_environment_alone(self):
+        steps = self.campaign["jobs"]["prepare"]["steps"]
+        step = named(steps, "Validate the Lookout level")
+        self.assertLess(steps.index(step), steps.index(named(steps, "Resolve the dispatch")))
+        self.assertEqual((step["if"], step["env"]),
+                         ("inputs.lookout_level != ''", {"LOOKOUT_LEVEL": "${{ inputs.lookout_level }}"}))
+        for level, status in (("C2", 0), ("L4", 0), ("l4", 1), ("L3", 1), ("L4 ", 1), ("*", 1), ("$(exit 0)", 1)):
+            with self.subTest(level):
+                done = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", step["run"]],
+                                      env={"PATH": os.environ["PATH"], "LOOKOUT_LEVEL": level}, capture_output=True)
+                self.assertEqual(done.returncode, status)
+        for job in self.campaign["jobs"].values():
+            for step in job["steps"]:
+                self.assertNotIn("inputs.lookout_level", step.get("run", ""))
+        config = json.loads((ROOT / "scripts/lookout/ci.json").read_text())
+        self.assertEqual([config["level"], *config["levels"]], ["C2", "L4"])
+
+    def test_only_this_group_gets_the_level_and_only_l4_gets_more_time(self):
+        whole = "${{ " + GROUP + " && inputs.lookout_level == 'L4' && "
+        self.assertEqual(self.groups["env"]["HARNESS_E2E_LOOKOUT_LEVEL"],
+                         "${{ " + GROUP + " && inputs.lookout_level || '' }}")
+        self.assertEqual(self.groups["timeout-minutes"], whole + "360 || 240 }}")
+        self.assertEqual(self.groups["env"]["HARNESS_E2E_RUN_TIMEOUT_SECONDS"], whole + "19500 || 10800 }}")
 
     def test_the_token_reaches_the_step_that_clones_alone(self):
         for steps, clones in ((self.groups["steps"], START),
@@ -137,9 +162,13 @@ class LookoutStepsRunTests(unittest.TestCase):
         self.git("commit", "-q", "--allow-empty", "-m", "pinned")
         self.pin = self.git("rev-parse", "HEAD")
         self.git("commit", "-q", "--allow-empty", "-m", "later")
+        self.git("checkout", "-q", "-b", "cases-l4")
+        self.git("commit", "-q", "--allow-empty", "-m", "pinned at L4")
+        self.l4_pin = self.git("rev-parse", "HEAD")
 
     def step(self, name, **env):
-        config = {"store": {"repository": "example/key", "cases": {"branch": "cases", "commit": self.pin}}}
+        config = {"store": {"repository": "example/key", "cases": {"branch": "cases", "commit": self.pin}},
+                  "levels": {"L4": {"cases": {"branch": "cases-l4", "commit": self.l4_pin}}}}
         (self.checkout / "scripts/lookout/ci.json").write_text(json.dumps(config))
         script = named(load("exact-stack-e2e.yml")["jobs"]["groups"]["steps"], name)["run"]
         return subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script], cwd=self.checkout,
@@ -160,7 +189,7 @@ class LookoutStepsRunTests(unittest.TestCase):
         calls = self.calls.read_text()
         self.assertIn(f"sudo chown -R root:root {lookout}/store\n", calls)
         self.assertIn("token:\n", calls)
-        self.assertIn("python3 scripts/lookout/lk_ci.py watch ", calls)
+        self.assertIn("python3 scripts/lookout/lk_ci.py watch --level  --out ", calls)
 
         (lookout / "work/summary.txt").write_text('{"built": 1}\n')
         stopped = self.step(STOP)
@@ -169,6 +198,15 @@ class LookoutStepsRunTests(unittest.TestCase):
         self.assertNotEqual(subprocess.run(["kill", "-0", str(pid)], capture_output=True).returncode, 0)
         self.assertIn("docker rm -f harness-e2e-lookout-grade\n", self.calls.read_text())
         self.assertFalse(lookout.exists())
+
+    def test_the_level_names_the_store_and_reaches_the_watcher(self):
+        for level, pin in (("C2", self.pin), ("L4", self.l4_pin)):
+            with self.subTest(level):
+                self.assertEqual(self.step(START, HARNESS_E2E_LOOKOUT_LEVEL=level).returncode, 0)
+                self.assertEqual((self.temp / "lookout/store/.git/HEAD").read_text().strip(), pin)
+                self.assertIn(f"lk_ci.py watch --level {level} --out ", self.calls.read_text())
+                self.assertEqual(self.step(STOP).returncode, 0)
+                (self.checkout / "target/lookout-result/grader.json").unlink()  # a job has one watcher
 
     def test_a_watcher_that_ends_is_not_waited_for(self):
         started = self.step(START, BROKEN="1")

@@ -38,6 +38,10 @@ on:
         description: 'Only these slots of the suite, to run them again (optional): JSON [{"scenario_id":"timer_wake","repetition":2}], the repetition as the ledger numbers it, from 0'
         required: false
         type: string
+      lookout_level:
+        description: 'The Lookout level of lookout_build (optional): empty for the default, C2, or L4, the whole product in 240 minutes'
+        required: false
+        type: string
 
 permissions:
   actions: read
@@ -86,6 +90,19 @@ jobs:
           test "$GITHUB_ACTOR" = "$RELEASE_CONTROL_BOT_LOGIN"
           test "$GITHUB_TRIGGERING_ACTOR" = "$RELEASE_CONTROL_BOT_LOGIN"
           [[ "$EXECUTION_ID" =~ ^[0-9a-f-]{36}$ ]]
+
+      - name: Validate the Lookout level
+        if: inputs.lookout_level != ''
+        env:
+          LOOKOUT_LEVEL: ${{ inputs.lookout_level }}
+        run: |
+          case "$LOOKOUT_LEVEL" in
+            C2 | L4) ;;
+            *)
+              echo "::error::lookout_level takes C2 or L4, or nothing for the default"
+              exit 1
+              ;;
+          esac
 
       # The private fixture's head is resolved once, here, so every group
       # checks out the same commit and the reports name it. Only the resolve
@@ -287,7 +304,9 @@ jobs:
     name: ${{ matrix.campaign_id }} · ${{ matrix.group_id }}
     needs: prepare
     runs-on: ${{ matrix.runs_on }}
-    timeout-minutes: 240
+    # Lookout at L4 is 240 minutes of the subject and up to 70 of grading; 360
+    # is GitHub's limit for a hosted job.
+    timeout-minutes: ${{ matrix.group_id == 'case-lookout-build' && inputs.lookout_level == 'L4' && 360 || 240 }}
     environment: harness-e2e-trusted
     strategy:
       fail-fast: false
@@ -298,9 +317,12 @@ jobs:
       HARNESS_E2E_CAMPAIGN_GROUP_ID: ${{ matrix.group_id }}
       # Leave ten minutes for terminal polling, capture, packaging and upload.
       HARNESS_E2E_SUITE_DEADLINE_SECONDS: 10200
-      HARNESS_E2E_RUN_TIMEOUT_SECONDS: 10800
+      # At L4, 325 minutes: those 310, 10 for the snapshot and some for setup.
+      HARNESS_E2E_RUN_TIMEOUT_SECONDS: ${{ matrix.group_id == 'case-lookout-build' && inputs.lookout_level == 'L4' && 19500 || 10800 }}
       # Where the host's Lookout grader writes what the runner reads.
       HARNESS_E2E_LOOKOUT_RESULT_DIR: ${{ matrix.group_id == 'case-lookout-build' && format('{0}/target/lookout-result', github.workspace) || '' }}
+      # The level its runner and its grader take; empty for the default.
+      HARNESS_E2E_LOOKOUT_LEVEL: ${{ matrix.group_id == 'case-lookout-build' && inputs.lookout_level || '' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -397,7 +419,9 @@ jobs:
           # Nothing this step starts inherits the token, the watcher least of all.
           export -n STORE_TOKEN
           lookout=$RUNNER_TEMP/lookout
-          read -r repository branch commit < <(jq -r '.store | "\(.repository) \(.cases.branch) \(.cases.commit)"' scripts/lookout/ci.json)
+          level=${HARNESS_E2E_LOOKOUT_LEVEL:-}
+          # A level with no entry of its own is the default, whose key is .store.cases; the watcher refuses an unknown one.
+          read -r repository branch commit < <(jq -r --arg level "$level" '(.levels[$level] // .store).cases as $cases | "\(.store.repository) \($cases.branch) \($cases.commit)"' scripts/lookout/ci.json)
           GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader \
             GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$STORE_TOKEN" | base64 -w0)" \
             git clone --quiet --no-checkout --single-branch --branch "$branch" "https://github.com/$repository.git" "$lookout/store"
@@ -406,7 +430,7 @@ jobs:
           sudo chown -R root:root "$lookout/store"
           sudo chmod -R go-rwx "$lookout/store"
           mkdir -p "$lookout/work" target/lookout-result
-          nohup python3 scripts/lookout/lk_ci.py watch \
+          nohup python3 scripts/lookout/lk_ci.py watch --level "$level" \
             --out "$HARNESS_E2E_ARTIFACTS_DIR/lookout" --result target/lookout-result \
             --store "$lookout/store" --work "$lookout/work" --repo "$GITHUB_WORKSPACE" \
             --contract target/harness-e2e-exact-stack/stack-lock.json >"$lookout/work/watch.log" 2>&1 &

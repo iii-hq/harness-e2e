@@ -2,8 +2,8 @@
 
 A benchmark campaign that gives coding agents one large task, building iii workers, and grades what
 they deliver. Every trial runs on a private iii engine (ports 47100-47199) inside one Seatbelt
-profile, the wall. It runs on macOS only; the unit tests run anywhere. One level, `C2`, is also a test of
-the E2E suite: there the grading runs on Linux, with a second user in the wall's place ([In CI](#in-ci)).
+profile, the wall. It runs on macOS only; the unit tests run anywhere. Two levels, `C2` and `L4`, are also
+a test of the E2E suite: there the grading runs on Linux, with a second user in the wall's place ([In CI](#in-ci)).
 
 ## Setup
 
@@ -50,9 +50,9 @@ Write down the versions of `claude` and `codex` you installed: the reports name 
 
 ### The private store and the canaries
 
-The private store holds the answer key. It is a plain git folder that is never pushed. Only its `C2` slice may
-go into another repository, the private one that `ci.json` names ("In CI" below), and nothing else of it goes
-anywhere. One random token, the canary, sits in every place a trial must not read:
+The private store holds the answer key. It is a plain git folder that is never pushed. Only its slices for
+CI, `C2` and `L4`, may go into another repository, the private one that `ci.json` names ("In CI" below), and
+nothing else of it goes anywhere. One random token, the canary, sits in every place a trial must not read:
 
 ```bash
 mkdir "$LOOKOUT_PRIVATE" && git init "$LOOKOUT_PRIVATE"
@@ -463,10 +463,14 @@ As for `C1`, write down before the run what each outcome will mean, and write th
 ## In CI
 
 The test `lookout_build` of the suite `profile-quality` is `C2` in a campaign, `exact-stack-e2e.yml`: the iii
-harness only, one trial and one grading per job, on Linux. The wall, its probe, the canaries, the grading cache
-and the scripts that run and report trials are not used there. `built` is the folder alone, which "The scores"
-calls `delivered`: work left on a branch is not graded. CI numbers are a series of their own, not comparable with
-local trials.
+harness only, one trial and one grading per job, on Linux. The level is an option of the test: a dispatch with
+`inputs[lookout_level]=L4` and the slot of `lookout_build` in `inputs[slots]` runs the whole product, 28 functions
+in 240 minutes. It reaches the runner and the watcher as `HARNESS_E2E_LOOKOUT_LEVEL` and `--level`, and both refuse
+a level they do not know. The case, `grader.json` and `result.json` name the level of a run.
+
+The wall, its probe, the canaries, the grading cache and the scripts that run and report trials are not used
+there. `built` is the folder alone, which "The scores" calls `delivered`: work left on a branch is not graded. CI
+numbers are a series of their own, not comparable with local trials.
 
 ### What runs where
 
@@ -483,6 +487,7 @@ no `grader.json` the test fails in setup, before any model spend.
 
 The watcher grades the first delivery handed in and no other. The functions have 30 minutes to register, the
 whole grading has 60, and the container is removed after 65. The runner waits 70 minutes from the snapshot.
+These limits are the same at both levels.
 What was not reached in time keeps its 0. The step `Stop the Lookout grader` prints the result's numbers and
 codes to the job log; the watcher's own logs can quote the delivery and are deleted.
 
@@ -521,24 +526,26 @@ through `setpriv`. `lk_ci.py grade` sets the variable itself; without it nothing
 - A stop kills every process of that user, so nothing else may run as it.
 - The delivery gets the image's own tools, with no toolchain copied and no version pinned.
 - The network stays open, for packages, and no port is refused. A delivered worker can therefore send out the
-  inputs of the hidden cases it is called with. The expected answers never reach a worker, and the key holds this
-  level alone. That is accepted for this level; the other way is to cut the delivery's network once its functions
-  registered.
+  inputs of the hidden cases it is called with. The expected answers never reach a worker, and the key holds the
+  run's level alone. That is accepted for `C2`. At `L4` the exposure is wider, since that key holds the inputs of
+  `C2` too. The other way is to cut the delivery's network once its functions registered.
 
 ### The answer key's repository
 
-`ci.json` names a private repository, one commit of each of its two branches, and the grader's revision:
+`ci.json` names a private repository, one commit of each of its three branches, and the grader's revision:
 
 - `cases` holds the rubric cut to `C2` and its two domains, and the hidden cases of its three areas. A campaign
-  clones this branch only;
+  clones this branch only, or `cases-l4` at `L4`;
+- `cases-l4`, named under `levels`, holds the same for `L4`: the whole rubric's six domains and eight areas;
 - `control` holds the same and `reference.tar`, cut to the workers of the two domains. Only the control workflow
-  fetches it, so no agent runs on a machine that has it. One credential reads both branches.
+  fetches it, so no agent runs on a machine that has it. There is none for `L4`. One credential reads every branch.
 
-The owner makes both slices from `$LOOKOUT_PRIVATE`, each in a fresh folder, and pushes them:
+The owner makes the slices from `$LOOKOUT_PRIVATE`, each in a fresh folder, and pushes them:
 
 ```bash
 $PY -I scripts/lookout/lk_ci.py export-store --level C2 <fresh folder>
 $PY -I scripts/lookout/lk_ci.py export-store --level C2 --control <fresh folder>
+$PY -I scripts/lookout/lk_ci.py export-store --level L4 <fresh folder>
 ```
 
 The command fails when the rubric or a case file names a contract function of another domain; do not push that
@@ -570,10 +577,11 @@ The runner is a `harness-e2e` release, and the grader is `main`. The runner embe
 refuses a `grader.json` whose answer key, revision or seed is not its own. So a change of one of these needs a
 `harness-e2e` release right after its merge:
 
-- the pin of `cases` in `ci.json`;
+- the pin of `cases` in `ci.json`, at either level;
 - `grader` in `ci.json`, the revision. Raise it with every change of the grader that can change a score;
-- the seed: `seed/`, or the three files of `tests/fixtures/lookout-c2/` that replace its own at `C2`. This prints
-  the new digest, which one Python test and one Rust test hold:
+- the seed: `seed/`, the three files of `tests/fixtures/lookout-c2/` that replace its own at `C2`, or the one of
+  `tests/fixtures/lookout-l4/` at `L4`. This prints the new digest, which one Python test and one Rust test hold;
+  `--level L4` prints the other level's:
 
 ```bash
 $PY -I scripts/lookout/lk_ci.py seed-digest
