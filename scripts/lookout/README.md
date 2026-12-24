@@ -520,7 +520,10 @@ through `setpriv`. `lk_ci.py grade` sets the variable itself; without it nothing
   graded at the stage `copy`, with zeros.
 - A stop kills every process of that user, so nothing else may run as it.
 - The delivery gets the image's own tools, with no toolchain copied and no version pinned.
-- The network stays open, for packages, and no port is refused.
+- The network stays open, for packages, and no port is refused. A delivered worker can therefore send out the
+  inputs of the hidden cases it is called with. The expected answers never reach a worker, and the key holds this
+  level alone. That is accepted for this level; the other way is to cut the delivery's network once its functions
+  registered.
 
 ### The answer key's repository
 
