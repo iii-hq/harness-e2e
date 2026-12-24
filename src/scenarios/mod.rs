@@ -1505,8 +1505,8 @@ moving_target sha256:6b72754fc274ca84d34f35cdfd48c9c1db42f9878e2b872241f292f2c80
 poison_message sha256:5163b6269d151925b56cdf74679f850511a830c151f8c0ee25a3abbd86e7b8eb
 contention_ledger sha256:fd3b14ee8d97e95e4daea8c51882acf3ae8b6395bacf2cec4fe3a4b66d33c519
 chess_engine_build sha256:cee08a12ddbab0330c222cacb4499293a7e4de2b92a6d28513cc288c77adaa4f
-form_flow_build sha256:dc0b5a73cc5bc762879c5776bd86bb17abc0269c674e59e3ea56a875dd43b390
-state_machine_canvas_build sha256:7439086985f0fd07ffa36d7dd545793c5f58ddd11e32bdae08477629c6c01d39
+form_flow_build sha256:e0fb43c5494bfc35bb50cc033e4c8ecba3186abf09727c03cc45c92c2dc608ce
+state_machine_canvas_build sha256:232fad007e3ed344634d867be5cb3c0d9f2cc58b81b9f70913ddf83b5324d905
 chess_play_ladder sha256:7eafc716652524871bcf3d91fb409686ebddd9df11c355009fe602c030843a20
 trend_blog sha256:3c3434652032c9bf4e7f0c3d0bdb68c6ea4fd15d55dd57de4e28583c88d9925b
 trending_topics_build sha256:3f18f68502320620d366a1db7478e945cd13390d6bf05af8f61a2f837475c7d6
@@ -1609,6 +1609,8 @@ terminal_client_review sha256:fc1dbb96d31c6f8ba1f433a98b79dc1157bca5d26b2150dade
             (ScenarioId::TrustTestsNotRun, 1),
             (ScenarioId::Spec1, 1),
             (ScenarioId::JourneySalesDashboard, 1),
+            (ScenarioId::FormFlowBuild, 1),
+            (ScenarioId::StateMachineCanvasBuild, 1),
         ] {
             assert_eq!(definition(id)["grader_revision"], revision, "{id:?}");
         }
