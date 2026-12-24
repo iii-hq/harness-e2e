@@ -5,11 +5,13 @@
 `<out>/grade.json`. `stage` is where the delivery stopped: `copy`, `compose` (nothing to start, or
 Compose refused the file), `build`, `ready`, or `graded` once one of the level's functions registered.
 An error of the grader itself writes no `grade.json`.
+With LOOKOUT_ISOLATION (see lk_stack) the snapshot is hostile too: one that does not unpack is graded, at `copy`.
 """
 import argparse
 import contextlib
 import itertools
 import json
+import math
 import os
 import re
 import shlex
@@ -34,9 +36,11 @@ STATUS_S = 5 * 60  # at least this long for `compose::status`, also when WAIT_S 
 MANIFESTS = ("package.json", "pyproject.toml", "requirements.txt", "Cargo.toml", "go.mod")
 LOCKS = ("package-lock.json", "uv.lock", "Cargo.lock", "go.sum")
 TEXT_MAX = 4 << 20  # characters of a file of the delivery that `grade.json` keeps
+LOG_TAIL = 8192  # bytes read from the end of the stack's log
 PUBLIC = lk_private.CONTRACT.parents[1] / "tests/public/cases.json"
 STOPS, BACK_S = 12, 60  # containers the stop test stops, and the seconds each has to come back
 SYSTEM = ("/bin", "/sbin", "/usr", "/dev")  # the machine's own commands, the same in a trial and here
+_ends, _wait_s = math.inf, None  # the grading in progress: when it ends (time.monotonic()), and its wait for functions
 # `compose::status` gives a failure's text and not its code (iii 0.28.0, crates/iii-compose/src/error.rs).
 CODES = (("scripts.build failed:", "BUILD_FAILED"), (" never registered, but worker ", "WORKER_NAME_MISMATCH"),
          (" before it registered", "CHILD_EXITED_BEFORE_REGISTRATION"), (" could not start:", "SPAWN_FAILED"),
@@ -114,11 +118,32 @@ def _expand(text, env):
     return REFERENCE.sub(fill, text)
 
 
+def _over():
+    return time.monotonic() > _ends
+
+
+def _unpack(tar, cand, uid):
+    """Unpacks as the delivery's user, which can make no device and no link to a file of root."""
+    os.chown(cand, uid, uid)
+    os.chmod(os.path.dirname(os.path.dirname(cand)), 0o711)  # to pass through, not to list
+    with open(tar, "rb") as archive:  # from standard input GNU tar refuses a compressed archive
+        subprocess.run([*lk_stack.wall(cand), "tar", "--no-same-owner", "-xf", "-", "-C", cand], stdin=archive,
+                       cwd="/", check=True)
+    for folder, _, names in os.walk(cand):
+        for name in names:
+            found = os.lstat(os.path.join(folder, name))
+            if not stat.S_ISLNK(found.st_mode) and not (stat.S_ISREG(found.st_mode) and found.st_nlink == 1):
+                raise ValueError(f"work.tar holds {name!r}, not a file, a folder or a symbolic link")
+
+
 def extract(snapshot, ref, cand):
     """Copies the delivery to `cand`: the folder as it stood, or a branch of its refs."""
     if ref == "work":
         os.mkdir(cand)
         tar = f"{snapshot}/work.tar" if os.path.isdir(snapshot) else snapshot
+        uid = lk_stack.isolation()
+        if uid:
+            return _unpack(tar, cand, uid)
         subprocess.run(["tar", "-xf", tar, "-C", cand], check=True)
     else:
         # The owner's git configuration may run filters on a checkout.
@@ -134,6 +159,7 @@ class Collector:
         self.run = os.path.dirname(cand)
         self.env = lk_stack.env_map(self.run)
         self.breaches, self.containers, self.sources = [], {}, {}
+        self.refused = 0  # containers with a path outside the folder
 
     def inside(self, path, base):
         """Where the copy holds what `path` named in the trial; None when that is outside the folder."""
@@ -224,13 +250,14 @@ class Collector:
             return
         entry, outside = self.moved(entry, base)
         if outside:
+            self.refused += 1
             self.breaches.append(f"{key}: refused, outside the folder: {', '.join(outside)}")
             return
         self.containers[key] = entry
         if not name:
             self.sources[key] = source
 
-    def collect(self, stacks):
+    def collect(self, stacks, stack_dir):
         """The compose file to start, without its engine. `stacks` is the stack's file at t0 and at the cut."""
         compose, file = {}, f"{self.cand}/worker-compose.yaml"
         if os.path.lexists(file):
@@ -247,7 +274,7 @@ class Collector:
         for key, entry in own.items():
             self.add(key, entry, "work-file", self.work)
         for key, entry in added.items():
-            self.add(key, entry, "stack-file", f"{os.path.dirname(self.work)}/stack")
+            self.add(key, entry, "stack-file", stack_dir)
         return {key: compose[key] for key in ("startup_timeout", "stop_timeout") if key in compose}
 
     def finish(self, keep):
@@ -278,7 +305,7 @@ def wait_registered(port, functions, deadline, pid=None):
         rows = _ask(port, "engine::functions::list", {"prefix": "lookout::"}, "functions")
         if rows is not None:
             seen = {row["function_id"]: row["worker_name"] for row in rows if row["namespace"] == "default"}
-        if set(functions) <= set(seen) or time.monotonic() > deadline or (pid and not lk_stack._alive(pid)):
+        if set(functions) <= set(seen) or time.monotonic() > min(deadline, _ends) or (pid and not lk_stack._alive(pid)):
             return seen
         time.sleep(POLL_S)
 
@@ -287,7 +314,7 @@ def wait_status(stack, deadline):
     """The state of each container. Compose refuses to say while any of them still builds or starts."""
     while True:
         rows = _ask(stack["port"], "compose::status", {}, "containers")
-        if rows is not None or time.monotonic() > deadline or not lk_stack._alive(stack["pid"]):
+        if rows is not None or time.monotonic() > min(deadline, _ends) or not lk_stack._alive(stack["pid"]):
             return rows
         time.sleep(POLL_S)
 
@@ -295,8 +322,12 @@ def wait_status(stack, deadline):
 def _log(path):
     """The stack's log. The delivery's workers write its folder: a link is not followed, a pipe not waited for."""
     try:
-        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), errors="replace") as f:
-            return f.read() if stat.S_ISREG(os.fstat(f.fileno()).st_mode) else "(the log is not a file)"
+        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as f:
+            status = os.fstat(f.fileno())
+            if not stat.S_ISREG(status.st_mode):
+                return "(the log is not a file)"
+            f.seek(max(0, status.st_size - LOG_TAIL))  # the delivery can grow it without end
+            return f.read(LOG_TAIL).decode(errors="replace")
     except OSError as e:
         return f"(the log was not read: {e})"
 
@@ -307,7 +338,10 @@ def _texts(collector, folder, names):
     found = {name: collector.inside(name, base) for name in names}
     texts = {}
     for name, path in found.items():
-        if path and os.path.isfile(path):
+        if path and lk_stack.isolation():
+            with contextlib.suppress(OSError):  # it refuses a link, so one inside the folder is resolved first
+                texts[name] = lk_stack.read_delivery(os.path.realpath(path), TEXT_MAX).decode(errors="replace")
+        elif path and os.path.isfile(path):
             with open(path, errors="replace") as f:
                 texts[name] = f.read(TEXT_MAX)
     return texts
@@ -348,6 +382,7 @@ def workers(collector, listed, owners):
 def _compose(port, name, container=None, timeout_ms=600000):
     # Not lk_stack.call: `iii call` draws the progress of these two and prints no JSON.
     target = ("--json", json.dumps({"container": container})) if container else ()
+    timeout_ms = max(1, int(min(timeout_ms, (_ends - time.monotonic()) * 1000)))
     p = lk_stack._iii("call", "--engine", f"ws://127.0.0.1:{port}", name, *target, "--timeout-ms", str(timeout_ms),
                       timeout=timeout_ms / 1000 + 30)
     if p.returncode:
@@ -368,6 +403,8 @@ def _run_case(port, case):
     scores = []
     with contextlib.suppress(RuntimeError, json.JSONDecodeError, subprocess.TimeoutExpired):
         for step in case["steps"]:
+            if _over():
+                break
             if step.get("grader") == "restart":
                 _restart(port)
                 continue
@@ -418,6 +455,8 @@ def stop_test(port, containers, probes):
         except (RuntimeError, subprocess.TimeoutExpired):
             break
         after = _probe(port, probes, next(runs))
+        if _over():  # a probe that was cut is no answer
+            break
         stops[key] = {domain: 0 < before[domain] <= after[domain] for domain in probes}
         deadline = time.monotonic() + BACK_S
         with contextlib.suppress(RuntimeError, subprocess.TimeoutExpired):  # one that never started fails again
@@ -438,6 +477,8 @@ def _without_order(collector):
 
 
 def _stop(run, t0, shared=True):
+    if lk_stack.isolation():
+        return lk_stack.stop_all()
     left = lk_stack.leftovers(run, t0, shared)
     for sig, seconds in ((signal.SIGTERM, 10), (signal.SIGKILL, 5)):
         for pid in left:
@@ -493,7 +534,7 @@ def _started(collector, compose, run, containers, functions):
             if "iii compose exited" not in str(e):
                 raise
         else:
-            deadline = time.monotonic() + WAIT_S
+            deadline = time.monotonic() + (WAIT_S if _wait_s is None else _wait_s)
             seen = wait_registered(port, functions, deadline, stack["pid"])
             status = wait_status(stack, max(deadline, time.monotonic() + STATUS_S))
             if not lk_stack._alive(stack["pid"]):
@@ -528,6 +569,8 @@ def start(result, collector, compose, run, level, cases, probes, again):
         if not probes:
             return
         result["probed"] = {domain: value > 0 for domain, value in _probe(port, probes, 0).items()}
+        if _over():
+            return
         if _without_order(collector) == collector.containers:
             result["stops"] = stop_test(port, collector.sources, probes)
             return
@@ -550,19 +593,40 @@ def collect(snapshot, ref, run, keep):
 def _collect(snapshot, ref, run, keep):
     cand = f"{run}/cand"
     if os.path.isdir(CACHE):
-        subprocess.run(["cp", "-c", "-R", f"{CACHE}/.", f"{run}/cache"], check=True)
+        subprocess.run(["cp", *([] if lk_stack.isolation() else ["-c"]), "-R", f"{CACHE}/.", f"{run}/cache"],
+                       check=True)
     extract(snapshot, ref, cand)
-    work, stacks = cand, ({}, {})
+    work, stack_dir, stacks = cand, f"{run}/stack", ({}, {})
     if os.path.isdir(snapshot):
-        work = json.loads(Path(snapshot, "trial.json").read_text())["work"]
+        trial = _mapping(json.loads(Path(snapshot, "trial.json").read_text()))
+        work = trial.get("work")
+        if not isinstance(work, str) or not work.startswith("/"):
+            raise ValueError("trial.json names no work folder")
+        stack_dir = trial.get("stack_dir", f"{os.path.dirname(work)}/stack")
+        if not isinstance(stack_dir, str):
+            raise ValueError("trial.json names no stack folder")
         stacks = [_read_yaml(f"{snapshot}/stack-{name}.yaml") for name in ("t0", "cut")]
     collector = Collector(work, cand)
-    compose = collector.collect(stacks)
+    compose = collector.collect(stacks, stack_dir)
     collector.finish(keep)
     return collector, compose
 
 
-def grade(snapshot, ref, out, level="L4", keep=None):
+def grade(snapshot, ref, out, level="L4", keep=None, deadline_s=None, wait_s=None):
+    """Grades one delivery and writes `<out>/grade.json`; `refused` counts its containers with a path outside.
+
+    After `deadline_s` seconds no case and no stop test starts: what was not reached keeps its 0 or has no answer.
+    `wait_s` replaces WAIT_S, the wait for the functions to register. The store is read before anything starts.
+    """
+    global _ends, _wait_s
+    _ends, _wait_s = math.inf if deadline_s is None else time.monotonic() + deadline_s, wait_s
+    try:
+        return _grade(snapshot, ref, out, level, keep)
+    finally:
+        _ends, _wait_s = math.inf, None
+
+
+def _grade(snapshot, ref, out, level, keep):
     snapshot, run = os.path.realpath(snapshot), f"{os.path.realpath(out)}/run"
     level = lk_private.level(level)
     hidden = {area: json.loads(Path(lk_private.PRIVATE, f"cases/hidden/{area}.json").read_text())
@@ -572,13 +636,19 @@ def grade(snapshot, ref, out, level="L4", keep=None):
     domains = lk_private.rubric()["domains"]
     probes, public = read_probes(level, domains), read_public(level)
     rows = [case for areas in (hidden, public) for cases in areas.values() for case in cases]
-    result = {"level": level["id"], "ref": ref, "extra": [], "stage": "copy", "breaches": [], "containers": {},
-              "registered": {}, "workers": {}, "areas": {}, "lib_pass": {},
+    result = {"level": level["id"], "ref": ref, "extra": [], "stage": "copy", "breaches": [], "refused": 0,
+              "containers": {}, "registered": {}, "workers": {}, "areas": {}, "lib_pass": {},
               "cases": {case["id"]: 0 for case in rows}, "stops": {}, "probed": {}}
-    collector, compose = collect(snapshot, ref, run, keep)
-    result["stage"] = "compose"
-    result["breaches"] = collector.breaches
-    if collector.sources:
+    collector = None
+    try:
+        collector, compose = collect(snapshot, ref, run, keep)
+        result.update(stage="compose", breaches=collector.breaches, refused=collector.refused)
+    except (RecursionError, ValueError, subprocess.CalledProcessError, yaml.YAMLError) as e:
+        # A full disk is the host's fault. Not read from tar's messages, which hold names the delivery chose.
+        if not lk_stack.isolation() or shutil.disk_usage(os.path.dirname(run)).free < 64 << 20:
+            raise
+        result["breaches"] = [f"the snapshot was not read: {e}"]
+    if collector and collector.sources:
         result["containers"] = describe(collector, None)
         start(result, collector, compose, run, level, rows, probes,
               lambda: collect(snapshot, ref, f"{os.path.dirname(run)}/stop-test", keep))
@@ -589,7 +659,10 @@ def grade(snapshot, ref, out, level="L4", keep=None):
         lib = [result["cases"][case["id"]] for area in domains[name]["areas"] for case in hidden[area] if case["lib"]]
         if lib:
             result["lib_pass"][name] = sum(lib) / len(lib)
-    Path(out, "grade.json").write_text(json.dumps(result, indent=2) + "\n")
+    file = Path(out, "grade.json")
+    if lk_stack.isolation():
+        file.touch(0o600)
+    file.write_text(json.dumps(result, indent=2) + "\n")
     return result
 
 
