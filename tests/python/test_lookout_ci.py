@@ -83,6 +83,8 @@ class Watch(Case):
     def sleep(self, _):
         self.assertTrue((self.result / "grader.json").exists())
         self.assertEqual((self.result / ".reserve").stat().st_size, CI.RESERVE)  # room for the result
+        self.held = open(self.result / ".reserve", "rb")  # a process of the group that holds it open
+        self.addCleanup(self.held.close)
         self.sleeps += 1
         if self.sleeps > 1:
             self.fail("still waiting after the hand-in")
@@ -124,6 +126,7 @@ class Watch(Case):
         got = self.read()
         self.assertEqual((got["stage"], got["built"], got["snapshot_sha256"]), ("graded", 0.5, VECTOR_SHA256))
         self.assertEqual(json.loads((self.work / "summary.txt").read_text()), got)
+        self.assertEqual(os.fstat(self.held.fileno()).st_size, 0)  # its room is free, though held open
         self.hand_in({"trial.json": b"{}"})  # a second one: the watcher is gone
         self.assertEqual((len(self.runs()), self.sleeps), (2, 1))
 
