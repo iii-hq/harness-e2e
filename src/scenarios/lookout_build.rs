@@ -526,13 +526,19 @@ fn check_grader(result: &Path) -> Result<()> {
 }
 
 /// The grader takes one delivery per job: a second attempt in the same job
-/// would be scored from the first one's result.
+/// would be scored from the first one's result. The runner also proves that
+/// it can write the out folder while the subject has not run: a hand-in that
+/// cannot be written later is then the subject's doing, and its zero.
 fn check_unused(handoff: &Handoff) -> Result<()> {
     ensure!(
         !handoff.out.join("ready").exists() && !handoff.result.join("result.json").exists(),
         "the grader of this job already has a delivery: `{ID}` runs once per job"
     );
-    Ok(())
+    let probe = handoff.out.join(".probe");
+    fs::create_dir_all(&handoff.out)
+        .and_then(|()| fs::write(&probe, b""))
+        .and_then(|()| fs::remove_file(&probe))
+        .with_context(|| format!("the runner cannot write {}", handoff.out.display()))
 }
 
 async fn plant(work: &Path) -> Result<()> {
@@ -1180,6 +1186,15 @@ pub(crate) mod tests {
         fs::create_dir_all(&handoff.result).unwrap();
         fs::create_dir_all(&handoff.out).unwrap();
         check_unused(&handoff).unwrap();
+        // An out folder the runner cannot make is the host's fault, not a zero.
+        let blocked = Handoff {
+            result: handoff.result.clone(),
+            out: temporary.path().join("a-file/lookout"),
+            compose: handoff.compose.clone(),
+        };
+        fs::write(temporary.path().join("a-file"), "").unwrap();
+        let error = format!("{:#}", check_unused(&blocked).unwrap_err());
+        assert!(error.contains("the runner cannot write"), "{error}");
         // Handed in, and the grading may still be running.
         fs::write(handoff.out.join("ready"), "").unwrap();
         assert!(check_unused(&handoff).is_err());
