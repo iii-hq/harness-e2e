@@ -900,7 +900,7 @@ fn tokens_per_completion(scenarios: impl Iterator<Item = (Option<u64>, u32)>) ->
         tokens = tokens.checked_add(scenario_tokens?)?;
         completed = completed.saturating_add(scenario_completed);
     }
-    (completed > 0).then(|| tokens as f64 / completed as f64)
+    (completed > 0).then_some(tokens as f64 / completed as f64)
 }
 
 fn sum_complete(values: &[Option<f64>]) -> Option<f64> {
