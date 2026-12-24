@@ -2844,17 +2844,17 @@ async fn execute(
         if exchange == 0 && armed.resends_first_send() {
             armed.resend(context, &response.turn_id, request).await;
         }
-        let waited = context
-            .wait_for_turn(
-                spec.id,
-                session_id,
-                &response.turn_id,
-                module.expected_root_outcome(),
-                stuck_timeout,
-                progress_interval.is_some(),
-                control.map(|control| &control.cancellation),
-                subject.foreign(),
-            )
+        let wait = context.wait_for_turn(
+            spec.id,
+            session_id,
+            &response.turn_id,
+            module.expected_root_outcome(),
+            stuck_timeout,
+            progress_interval.is_some(),
+            control.map(|control| &control.cancellation),
+            subject.foreign(),
+        );
+        let waited = wait_past_deadline(module, run_id, control, DEADLINE_GRACE, wait)
             .await
             .map_err(|error| error.to_string());
         metrics = Some(
@@ -2876,6 +2876,7 @@ async fn execute(
                         output,
                         control,
                         subject.foreign(),
+                        SETTLED_TREE_GRACE,
                         report,
                     )
                     .await;
@@ -3560,6 +3561,98 @@ async fn wait_for_stopped_turn(context: &E2eContext, session_id: &str) {
 
 const STOPPED_TURN_GRACE: Duration = Duration::from_secs(60);
 
+/// How long a turn wait outlives the deadline of a scenario that grades cut
+/// subjects.
+const DEADLINE_GRACE: Duration = Duration::from_secs(60);
+
+/// How long the session tree of a cut subject may take to settle before it is
+/// graded as it is.
+const SETTLED_TREE_GRACE: Duration = Duration::from_secs(300);
+
+/// The turn wait, ended `grace` after the scenario's deadline when the
+/// scenario grades cut subjects: a session parked on a wake or an observer
+/// ignores the stop, and its wait would run to the no-progress timeout.
+async fn wait_past_deadline<T>(
+    module: &dyn Scenario,
+    run_id: &str,
+    control: Option<&SuiteControl>,
+    grace: Duration,
+    wait: impl std::future::Future<Output = Result<T>>,
+) -> Result<T> {
+    if !module.grades_cut_subjects() {
+        return wait.await;
+    }
+    let overdue = async {
+        while module.subject_deadline(run_id).is_none() {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+        tokio::time::sleep(grace).await;
+    };
+    tokio::select! {
+        biased;
+        waited = wait => waited,
+        () = overdue => {
+            ensure_not_cancelled(control)?;
+            bail!("the session was still open {}s after its deadline", grace.as_secs())
+        }
+    }
+}
+
+/// Waits, for at most `grace`, until the root turn ended, no function call is
+/// pending and the session tree reads complete. A read that fails is repeated.
+async fn wait_for_settled_tree(
+    context: &E2eContext,
+    session_id: &str,
+    control: Option<&SuiteControl>,
+    grace: Duration,
+) {
+    let settled = async {
+        while ensure_not_cancelled(control).is_ok() {
+            let status = context
+                .trigger::<_, Option<StatusReport>>(
+                    "harness::status",
+                    json!({ "session_id": session_id, "verbose": true }),
+                )
+                .await;
+            let ended = matches!(status, Ok(Some(status))
+                if !matches!(status.status, TurnStatus::Running | TurnStatus::AwaitingFunctions)
+                    && status.pending_function_calls.is_empty());
+            if ended
+                && context
+                    .metrics(session_id)
+                    .await
+                    .is_ok_and(|metrics| metrics.complete)
+            {
+                return;
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+    };
+    if tokio::time::timeout(grace, settled).await.is_err() {
+        tracing::warn!(
+            session_id,
+            ?grace,
+            "the session tree of a cut subject did not settle"
+        );
+    }
+}
+
+/// A cut subject the runner could not grade leaves the means instead of
+/// scoring zero. Recorded before the subject's own failure, it is the run's
+/// status. Without the switch the reason is only logged.
+fn record_ungraded_subject(module: &dyn Scenario, report: &mut E2eRunReport, reason: &str) {
+    if module.grades_cut_subjects() {
+        report.push_failure(
+            RunStatus::InfrastructureError,
+            FailurePhase::Evaluate,
+            format!(
+                "scenario '{}': the cut subject could not be graded: {reason}",
+                module.id()
+            ),
+        );
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn capture_failed_subject_assets(
     context: &E2eContext,
@@ -3570,10 +3663,20 @@ async fn capture_failed_subject_assets(
     output: &Path,
     control: Option<&SuiteControl>,
     foreign: bool,
+    settle_grace: Duration,
     report: &mut E2eRunReport,
 ) {
     if control.is_some_and(|control| *control.cancellation.borrow()) {
         return;
+    }
+    if module.grades_cut_subjects() {
+        // The scenario stopped the root alone; a child would run on, and spend, through the grading.
+        context.stop_session_tree(session_id).await;
+        wait_for_settled_tree(context, session_id, control, settle_grace).await;
+        if ensure_not_cancelled(control).is_err() {
+            return;
+        }
+        capture_partial_observation(context, session_id, report).await;
     }
     let status = match context
         .trigger::<_, Option<StatusReport>>(
@@ -3583,13 +3686,17 @@ async fn capture_failed_subject_assets(
         .await
     {
         Ok(Some(status)) => status,
-        Ok(None) => return,
+        Ok(None) => {
+            record_ungraded_subject(module, report, "harness::status returned no session");
+            return;
+        }
         Err(error) => {
             tracing::warn!(
                 session_id,
                 %error,
                 "could not confirm failed E2E subject was quiescent before asset capture"
             );
+            record_ungraded_subject(module, report, &format!("read the status: {error:#}"));
             return;
         }
     };
@@ -3619,9 +3726,16 @@ async fn capture_confirmed_failed_subject_assets(
     output: &Path,
     report: &mut E2eRunReport,
 ) {
-    let Some(mut observation) =
+    let graded = module.grades_cut_subjects();
+    let observation = if graded && !cancelled {
+        partial_observation(case, report)
+    } else {
         failed_subject_observation(case, report, status, cancelled, foreign)
-    else {
+    };
+    let Some(mut observation) = observation else {
+        if !cancelled {
+            record_ungraded_subject(module, report, "its metrics or transcript are missing");
+        }
         return;
     };
     report.terminal_status = Some(status.clone());
@@ -3647,10 +3761,19 @@ async fn capture_confirmed_failed_subject_assets(
                 error = %error.message,
                 "could not preserve assets from failed E2E subject"
             );
+            record_ungraded_subject(module, report, &error.message);
             return;
         }
     };
-    if !module.evaluates_failed_subjects() {
+    if graded {
+        match captured_measurements(&captured) {
+            Ok(measurements) => report.scenario_measurements = measurements,
+            Err(error) => {
+                let reason = format!("invalid longitudinal measurements: {error:#}");
+                return record_ungraded_subject(module, report, &reason);
+            }
+        }
+    } else if !module.evaluates_failed_subjects() {
         return;
     }
     observation.deliverables = captured;
@@ -3672,6 +3795,7 @@ async fn capture_confirmed_failed_subject_assets(
             %error,
             "could not evaluate failed E2E subject"
         );
+        record_ungraded_subject(module, report, &error);
     }
 }
 
@@ -3683,7 +3807,6 @@ fn failed_subject_observation(
     foreign: bool,
 ) -> Option<ScenarioObservation> {
     let metrics = report.metrics.as_ref()?;
-    let transcript = report.transcript.as_ref()?;
     if cancelled
         || !case.deliverable_contract.capture_before_cleanup
         // shortcut: a harness older than the MOT-6289 fix never reports another
@@ -3700,6 +3823,13 @@ fn failed_subject_observation(
     {
         return None;
     }
+    partial_observation(case, report)
+}
+
+/// What a subject that did not end by itself left, whatever its session's state.
+fn partial_observation(case: &ScenarioCase, report: &E2eRunReport) -> Option<ScenarioObservation> {
+    let metrics = report.metrics.as_ref()?;
+    let transcript = report.transcript.as_ref()?;
     let mut incomplete_metrics = serde_json::to_value(metrics).ok()?;
     incomplete_metrics["complete"] = false.into();
     let metrics = serde_json::from_value(incomplete_metrics).ok()?;
@@ -4497,6 +4627,457 @@ mod tests {
         assert!(report.deliverables.is_empty());
         assert_eq!(report.evidence.len(), 1);
         report.evidence[0].verify(output.path()).unwrap();
+    }
+
+    /// A scenario stopped at its deadline, with and without the switch.
+    struct CutSubject {
+        graded: bool,
+        /// The hook that fails: `capture`, `measurements`, `evaluate`,
+        /// `environment` or none.
+        broken: &'static str,
+    }
+
+    #[async_trait]
+    impl Scenario for CutSubject {
+        fn id(&self) -> &'static str {
+            "failed_capture"
+        }
+
+        fn case(&self, _seed: u64) -> anyhow::Result<ScenarioCase> {
+            unreachable!("the capture tests never materialize the case")
+        }
+
+        fn spec(&self, _run_id: &str) -> crate::scenarios::ScenarioSpec {
+            unreachable!("the capture tests pass the spec explicitly")
+        }
+
+        fn evaluates_failed_subjects(&self) -> bool {
+            !self.graded
+        }
+
+        fn grades_cut_subjects(&self) -> bool {
+            self.graded
+        }
+
+        fn subject_deadline(&self, _run_id: &str) -> Option<String> {
+            Some(SUBJECT_DEADLINE.into())
+        }
+
+        async fn capture(
+            &self,
+            context: &E2eContext,
+            observation: &ScenarioObservation,
+            attempt_id: &str,
+        ) -> anyhow::Result<Vec<CapturedDeliverable>> {
+            if self.broken == "capture" {
+                anyhow::bail!("no result in time");
+            }
+            let mut captured = PartialAssetCapture
+                .capture(context, observation, attempt_id)
+                .await?;
+            let unit = if self.broken == "measurements" {
+                ""
+            } else {
+                "ratio"
+            };
+            captured[0].content =
+                json!({"measurements": [{"id": "built", "value": 0.97, "unit": unit}]}).into();
+            Ok(captured)
+        }
+
+        async fn evaluate(
+            &self,
+            context: &E2eContext,
+            observation: &ScenarioObservation,
+            run_id: &str,
+        ) -> anyhow::Result<ObjectiveEvaluation> {
+            if self.broken == "evaluate" {
+                anyhow::bail!("a result of another schema");
+            }
+            let mut objective = EvaluatedFailedCapture
+                .evaluate(context, observation, run_id)
+                .await?;
+            if self.broken == "environment" {
+                objective.infrastructure_error = Some("the grader timed out".into());
+            }
+            Ok(objective)
+        }
+    }
+
+    /// An engine whose session tree reads as settled from the `settles_at`-th
+    /// status or metrics read on, and that answers `null` to every other function.
+    async fn session_engine(settles_at: Option<usize>) -> E2eContext {
+        counted_session_engine(settles_at).await.0
+    }
+
+    /// The same engine, with the number of `harness::stop` calls it received.
+    async fn counted_session_engine(
+        settles_at: Option<usize>,
+    ) -> (E2eContext, Arc<std::sync::atomic::AtomicUsize>) {
+        use futures_util::{SinkExt, StreamExt};
+        use tokio_tungstenite::tungstenite::Message;
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}", listener.local_addr().unwrap());
+        let stops = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = stops.clone();
+        tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut socket = tokio_tungstenite::accept_async(socket).await.unwrap();
+            let mut reads = 0;
+            while let Some(Ok(frame)) = socket.next().await {
+                let Message::Text(message) = frame else {
+                    continue;
+                };
+                let message: Value = serde_json::from_str(&message).unwrap();
+                if message["type"] != "invokefunction" || message["invocation_id"].is_null() {
+                    continue;
+                }
+                let function = message["function_id"].as_str().unwrap();
+                reads += usize::from(matches!(function, "harness::metrics" | "harness::status"));
+                if function == "harness::stop" {
+                    counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                }
+                let settled = settles_at.is_some_and(|at| reads >= at);
+                let result = match function {
+                    "harness::metrics" => serde_json::to_value(terminal_metrics(settled)).unwrap(),
+                    "harness::status" if settled => {
+                        serde_json::to_value(terminal_status(TurnStatus::Completed, Vec::new()))
+                            .unwrap()
+                    }
+                    "harness::status" => serde_json::to_value(terminal_status(
+                        TurnStatus::Running,
+                        vec!["shell::exec".into()],
+                    ))
+                    .unwrap(),
+                    "session::messages" => json!({"messages": []}),
+                    _ => Value::Null,
+                };
+                socket
+                    .send(Message::Text(
+                        json!({
+                            "type": "invocationresult", "invocation_id": message["invocation_id"],
+                            "function_id": message["function_id"], "result": result,
+                        })
+                        .to_string(),
+                    ))
+                    .await
+                    .unwrap();
+            }
+        });
+        let client = iii_sdk::register_worker(&url, iii_sdk::InitOptions::default());
+        while client.get_connection_state() != iii_sdk::runtime::IIIConnectionState::Connected {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        (E2eContext::from_client(client), stops)
+    }
+
+    /// What `execute` and `run_once` do once the turn wait of a run failed.
+    async fn finish_cut_run(
+        context: &E2eContext,
+        module: &'static dyn Scenario,
+        deadline: Option<String>,
+        control: Option<&SuiteControl>,
+    ) -> E2eRunReport {
+        let spec = failed_capture_spec();
+        let output = tempfile::tempdir().unwrap();
+        let mut report = test_run_report();
+        let failure = turn_wait_outcome(
+            spec.id,
+            Err::<(), _>("turn ended as Failed: the agent gave up".into()),
+            deadline,
+        )
+        .unwrap_err();
+        capture_partial_observation(context, "session", &mut report).await;
+        capture_failed_subject_assets(
+            context,
+            module,
+            &spec,
+            &failed_capture_case(),
+            "session",
+            output.path(),
+            control,
+            false,
+            Duration::from_millis(1500),
+            &mut report,
+        )
+        .await;
+        report.push_typed_failure(
+            failure.status,
+            failure.phase,
+            failure.code,
+            failure.retry_scope,
+            failure.contamination,
+            failure.message,
+        );
+        finish_native_assessment(&spec, &mut report);
+        report
+    }
+
+    #[tokio::test]
+    async fn a_cut_subject_whose_tree_never_settles_keeps_its_score() {
+        let (context, stops) = counted_session_engine(None).await;
+        let stops = || stops.load(std::sync::atomic::Ordering::SeqCst);
+        let graded = &CutSubject {
+            graded: true,
+            broken: "",
+        };
+
+        let report = finish_cut_run(&context, graded, Some(SUBJECT_DEADLINE.into()), None).await;
+        // The scenario stopped the root alone: the suite stops the tree before it grades.
+        assert_eq!(stops(), 1);
+        assert_eq!(report.status, RunStatus::ResourceLimit);
+        assert_eq!(report.failures.len(), 1);
+        assert_eq!(report.failures[0].code, "subject_deadline_exceeded");
+        assert_eq!(report.technical, crate::report::TechnicalState::Valid);
+        assert_eq!(report.score, Some(60));
+        assert_eq!(report.scenario_measurements.len(), 1);
+        assert_eq!(report.scenario_measurements[0].id, "built");
+        assert!(!report.metrics.as_ref().unwrap().complete);
+
+        // The subject failed by itself.
+        let report = finish_cut_run(&context, graded, None, None).await;
+        assert_eq!(report.status, RunStatus::SubjectError);
+        assert_eq!(report.failures.len(), 1);
+        assert_eq!(report.technical, crate::report::TechnicalState::Valid);
+        assert_eq!(report.score, Some(60));
+
+        // Without the switch nothing is captured and the criteria are zeroed.
+        let plain = &CutSubject {
+            graded: false,
+            broken: "",
+        };
+        let graded_stops = stops();
+        for deadline in [Some(SUBJECT_DEADLINE.into()), None] {
+            let report = finish_cut_run(&context, plain, deadline, None).await;
+            assert_eq!(report.score, Some(0));
+            assert_eq!(report.failures.len(), 1);
+            assert!(report.deliverables.is_empty());
+            assert!(report.scenario_measurements.is_empty());
+            assert!(report.terminal_status.is_none());
+        }
+        assert_eq!(stops(), graded_stops);
+    }
+
+    #[tokio::test]
+    async fn a_cut_subject_is_read_again_once_its_tree_settled() {
+        // The first read is the one before the wait.
+        let context = session_engine(Some(3)).await;
+        let graded = &CutSubject {
+            graded: true,
+            broken: "",
+        };
+        let report = finish_cut_run(&context, graded, None, None).await;
+        assert!(report.metrics.as_ref().unwrap().complete);
+        assert_eq!(
+            report.terminal_status.as_ref().map(|status| status.status),
+            Some(TurnStatus::Completed)
+        );
+        assert_eq!(report.score, Some(60));
+    }
+
+    #[tokio::test]
+    async fn a_cut_subject_that_cannot_be_graded_is_an_infrastructure_error() {
+        let ungraded = |report: E2eRunReport, reason: &str| {
+            assert_eq!(report.status, RunStatus::InfrastructureError, "{reason}");
+            assert_eq!(report.failures[0].phase, FailurePhase::Evaluate);
+            assert!(
+                report.failures[0].message.contains(reason),
+                "{}",
+                report.failures[0].message
+            );
+            assert_eq!(report.failures[1].code, "subject_deadline_exceeded");
+            assert_eq!(
+                report.technical,
+                crate::report::TechnicalState::TechnicalInvalid
+            );
+            assert_eq!(report.completion, CompletionState::Undetermined);
+            assert_eq!(report.score, None);
+            assert!(report.criteria.is_empty());
+        };
+        let context = session_engine(None).await;
+        let deadline = || Some(SUBJECT_DEADLINE.to_string());
+        for (module, reason) in [
+            (
+                &CutSubject {
+                    graded: true,
+                    broken: "capture",
+                },
+                "no result in time",
+            ),
+            (
+                &CutSubject {
+                    graded: true,
+                    broken: "measurements",
+                },
+                "measurement unit",
+            ),
+            (
+                &CutSubject {
+                    graded: true,
+                    broken: "evaluate",
+                },
+                "another schema",
+            ),
+            (
+                &CutSubject {
+                    graded: true,
+                    broken: "environment",
+                },
+                "the grader timed out",
+            ),
+        ] {
+            ungraded(
+                finish_cut_run(&context, module, deadline(), None).await,
+                reason,
+            );
+        }
+
+        // An engine nobody can reach: no status, metrics or transcript.
+        let unreachable = E2eContext::from_client(iii_sdk::IIIClient::new("ws://127.0.0.1:1"));
+        let graded = &CutSubject {
+            graded: true,
+            broken: "",
+        };
+        ungraded(
+            finish_cut_run(&unreachable, graded, deadline(), None).await,
+            "status",
+        );
+
+        // Without the switch, on a settled tree, a failed capture stays a warning.
+        let settled = session_engine(Some(1)).await;
+        let plain = &CutSubject {
+            graded: false,
+            broken: "capture",
+        };
+        for context in [&settled, &unreachable] {
+            let report = finish_cut_run(context, plain, deadline(), None).await;
+            assert_eq!(report.status, RunStatus::ResourceLimit);
+            assert_eq!(report.failures.len(), 1);
+            assert_eq!(report.score, Some(0));
+        }
+    }
+
+    #[tokio::test]
+    async fn missing_observations_of_a_cut_subject_are_an_infrastructure_error() {
+        let context = E2eContext::from_client(iii_sdk::IIIClient::new("ws://127.0.0.1:1"));
+        let output = tempfile::tempdir().unwrap();
+        for graded in [true, false] {
+            let mut report = test_run_report();
+            report.metrics = Some(terminal_metrics(true));
+            let module: &'static dyn Scenario = if graded {
+                &CutSubject {
+                    graded: true,
+                    broken: "",
+                }
+            } else {
+                &EvaluatedFailedCapture
+            };
+            capture_confirmed_failed_subject_assets(
+                &context,
+                module,
+                &failed_capture_spec(),
+                &failed_capture_case(),
+                &terminal_status(TurnStatus::Failed, Vec::new()),
+                false,
+                false,
+                output.path(),
+                &mut report,
+            )
+            .await;
+            assert_eq!(report.failures.len(), usize::from(graded));
+        }
+    }
+
+    #[tokio::test]
+    async fn an_operator_cancellation_grades_no_cut_subject() {
+        let context = session_engine(None).await;
+        let (events, _events) = mpsc::channel(1);
+        let (_cancel, cancellation) = watch::channel(true);
+        let control = SuiteControl {
+            execution_id: "execution".into(),
+            lane: "local".into(),
+            events,
+            cancellation,
+        };
+        let graded = &CutSubject {
+            graded: true,
+            broken: "capture",
+        };
+        let report = finish_cut_run(&context, graded, None, Some(&control)).await;
+        assert_eq!(report.failures.len(), 1);
+        assert!(report.deliverables.is_empty());
+
+        let waited = wait_past_deadline(
+            graded,
+            "attempt",
+            Some(&control),
+            Duration::ZERO,
+            std::future::pending::<Result<()>>(),
+        );
+        let failure = turn_wait_outcome(
+            "failed_capture",
+            tokio::time::timeout(Duration::from_secs(5), waited)
+                .await
+                .expect("the wait ends at the deadline")
+                .map_err(|error| error.to_string()),
+            Some(SUBJECT_DEADLINE.into()),
+        )
+        .unwrap_err();
+        assert_eq!(failure.code, "execution_cancelled");
+    }
+
+    #[tokio::test]
+    async fn the_turn_wait_of_a_cut_subject_ends_after_its_deadline() {
+        let grace = Duration::from_millis(100);
+        let graded = &CutSubject {
+            graded: true,
+            broken: "",
+        };
+        let parked = wait_past_deadline(
+            graded,
+            "attempt",
+            None,
+            grace,
+            std::future::pending::<Result<()>>(),
+        );
+        let waited = tokio::time::timeout(Duration::from_secs(5), parked)
+            .await
+            .expect("the wait ends at the deadline");
+        let failure = turn_wait_outcome(
+            "failed_capture",
+            waited.map_err(|error| error.to_string()),
+            graded.subject_deadline("attempt"),
+        )
+        .unwrap_err();
+        assert_eq!(failure.status, RunStatus::ResourceLimit);
+        assert_eq!(failure.code, "subject_deadline_exceeded");
+
+        // A turn that ends by itself inside the grace ended in time.
+        let ends = async {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            anyhow::Ok(7)
+        };
+        let waited = wait_past_deadline(graded, "attempt", None, Duration::from_secs(5), ends);
+        assert_eq!(waited.await.unwrap(), 7);
+
+        // Without the switch, or before the deadline, the wait goes on.
+        let plain = &CutSubject {
+            graded: false,
+            broken: "",
+        };
+        for module in [plain as &dyn Scenario, &EvaluatedFailedCapture] {
+            let parked = wait_past_deadline(
+                module,
+                "attempt",
+                None,
+                Duration::ZERO,
+                std::future::pending::<Result<()>>(),
+            );
+            assert!(tokio::time::timeout(Duration::from_millis(1300), parked)
+                .await
+                .is_err());
+        }
     }
 
     /// The whole list, written out: a scenario joins or leaves it on purpose.

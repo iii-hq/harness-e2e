@@ -233,7 +233,7 @@ impl ScenarioId {
                 Self::TodoWorkerSimple => (&[W::Compose], A::AppBuilding, &[D::Backend, D::Infra]),
                 // Unlike the other Console builds, the subject writes its own
                 // worker-compose.yaml.
-                Self::ChessEngineBuild => (
+                Self::ChessEngineBuild | Self::LookoutBuild => (
                     &[W::Ade, W::Compose, W::Ide],
                     A::AppBuilding,
                     &[D::Frontend, D::Backend, D::Infra],

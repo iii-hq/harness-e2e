@@ -168,6 +168,11 @@
    "max": 8,
    "why": "scan 600 short notes for the last change of a code"
   },
+  "lookout_build": {
+   "min": 480,
+   "max": 960,
+   "why": "an observability product as one worker per domain, two domains and eleven functions, graded on exact answers"
+  },
   "mechanical_reaction": {
    "min": 2,
    "max": 5,

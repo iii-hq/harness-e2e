@@ -172,7 +172,8 @@ pub struct UncoveredTag {
 /// trend blog may spend 600,000 to 800,000 tokens a run and are scheduled
 /// only to compare agent profiles, and Linkly, the onboarding tour, the memory tests
 /// and the approval round trip need a stack of their own (`pending_board` one
-/// with a kanban worker).
+/// with a kanban worker). `lookout_build` runs 90 minutes, and only where the
+/// campaign starts its grader.
 // ponytail: a fixed list; a ceiling from run durations belongs where the
 // durations are (Release Control's deploy check).
 const IMPACT_EXCLUDED: &[ScenarioId] = &[
@@ -242,6 +243,7 @@ const IMPACT_EXCLUDED: &[ScenarioId] = &[
     ScenarioId::PendingBoard,
     ScenarioId::ProjectDays,
     ScenarioId::TerminalClientReview,
+    ScenarioId::LookoutBuild,
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -807,7 +809,7 @@ mod tests {
     #[test]
     fn profile_samples_preserve_independent_execution_and_retry_boundaries() {
         let plan = embedded().unwrap();
-        assert_eq!(plan.suites.len(), 31);
+        assert_eq!(plan.suites.len(), 32);
         for (id, cases, runs) in [
             ("regression", 22, 242),
             ("null-canary", 16, 16),
@@ -833,6 +835,7 @@ mod tests {
             ("harness-weekly", 1, 1),
             ("context-thinking", 1, 1),
             ("large-work", 3, 9),
+            ("profile-quality", 17, 17),
         ] {
             let snapshot = plan.materialize(id).unwrap();
             assert_eq!(snapshot.scenario_ids.len(), cases);
@@ -1046,7 +1049,7 @@ mod tests {
     fn the_plan_digest_is_pinned() {
         assert_eq!(
             embedded().unwrap().digest().unwrap(),
-            "sha256:4bba8b9498905123f6f6d3968ce09301289af7be665a121cd907c929ad554424"
+            "sha256:589af6a05f07e9fd935a1c506a6b738cb450a3298747244bf7fb453e357337fb"
         );
     }
 
@@ -1288,6 +1291,23 @@ mod tests {
             ]
         );
         assert_eq!(workflow.campaigns.len(), 1);
+    }
+
+    /// `profile-quality` compares profiles on the ladder and one product
+    /// build: a test added to `workflow` is added here too.
+    #[test]
+    fn profile_quality_is_the_workflow_ladder_plus_the_product_build() {
+        let plan = embedded().unwrap();
+        let mut expected = plan.materialize("workflow").unwrap().scenario_ids;
+        expected.push("lookout_build".into());
+        let suite = plan.materialize("profile-quality").unwrap();
+        assert_eq!(suite.scenario_ids, expected);
+        for id in suite.scenario_ids {
+            let scenario = id.parse::<ScenarioId>().unwrap();
+            let case = scenario.materialize("attempt", 4404).unwrap();
+            assert!(case.module.allowed_functions("attempt").is_none(), "{id}");
+            assert!(scenario.module().agent_profile().is_none(), "{id}");
+        }
     }
 
     #[test]
@@ -1653,6 +1673,18 @@ mod tests {
              the untouched crate, three fixes and the reference fix; no CI control",
             &[],
         ),
+        (
+            ScenarioId::LookoutBuild,
+            "the campaign grades the snapshot in a container of its own, on cases the runner \
+             never holds; the scenario's unit tests score the reference's result, an empty \
+             one and a broken one, CI runs the grader's own tests, and \
+             .github/workflows/lookout-control.yml, started by hand, grades the reference",
+            &[
+                "tests/python/test_lookout_ci.py",
+                "tests/python/test_lookout_grade_ci.py",
+                "tests/python/test_lookout_isolation.py",
+            ],
+        ),
         (ScenarioId::FormFlowBuild, VISUAL_LIVE, VISUAL_CI),
         (ScenarioId::StateMachineCanvasBuild, VISUAL_LIVE, VISUAL_CI),
         (
@@ -1945,7 +1977,8 @@ mod tests {
     }
 
     /// Cases whose fixture scripts/run_in_image.sh mounts by group id, and a
-    /// group's id names only its first case.
+    /// group's id names only its first case. `lookout_build` gets its result
+    /// folder, its grader and its unprivileged container the same way.
     fn grouped_cases_with_mounted_fixtures(plan: &MasterPlan) -> Vec<String> {
         let mounted = [
             "chess_engine_build",
@@ -1954,6 +1987,7 @@ mod tests {
             "trending_topics_build",
             "release_train_recovery",
             "cross_repo_contract_migration",
+            "lookout_build",
         ];
         plan.suites
             .iter()

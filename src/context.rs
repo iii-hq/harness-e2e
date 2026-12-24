@@ -520,7 +520,7 @@ impl E2eContext {
         Ok(())
     }
 
-    async fn stop_session_tree(&self, root_session_id: &str) {
+    pub(crate) async fn stop_session_tree(&self, root_session_id: &str) {
         let tree = tokio::time::timeout(
             Duration::from_secs(5),
             self.trigger::<_, SessionTreeResponse>(

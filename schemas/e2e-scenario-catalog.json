@@ -580,6 +580,7 @@
         "autonomy_recoverable_error",
         "autonomy_persistent_error",
         "terminal_client_review",
+        "lookout_build",
         "spec_1",
         "spec_2",
         "spec_3",
