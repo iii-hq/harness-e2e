@@ -3620,7 +3620,24 @@ bytes copied are not the size it was listed with. The score has four criteria:
 A domain counts for `split` or `language` only when its areas average at
 least 0.3.
 
-A run cut at 90 minutes is graded on what it left and keeps its score, with
+That is the level `C2`, the default. The level is an option of the test: `L4`
+is the whole product, six domains and 28 functions in 240 minutes, graded on
+704 hidden cases. There `level_passed` asks for a mean pass rate of 0.7 over
+its eight areas, and `split` and `language` are shares of the domains they
+apply to. Dispatch it with the slot of `lookout_build` alone:
+
+```bash
+gh api repos/iii-hq/harness-e2e/actions/workflows/exact-stack-e2e.yml/dispatches -f ref=main \
+  -f 'inputs[suite]=profile-quality' -f 'inputs[stack]=workflow-base-kit' -f 'inputs[model]=deepseek/deepseek-flash' \
+  -f 'inputs[slots]=[{"scenario_id":"lookout_build","repetition":0}]' -f 'inputs[lookout_level]=L4'
+```
+
+The job may take up to six hours. A result names its level: `level` in the
+case's inputs and in the grade. The two levels are two definitions of the
+test and are never compared as one. The title, the summary and the criteria's
+questions describe `C2` at either level.
+
+A run cut at its limit is graded on what it left and keeps its score, with
 the status `resource_limit`. A turn that ends by itself in the minute after
 the cut is reported as a run that ended in time; its score is the same, the
 snapshot being the cut's. A run the operator cancels before its grade was

@@ -306,7 +306,7 @@ class WorkflowBoundaryTests(unittest.TestCase):
         inputs = yaml.safe_load(workflow)[True]["workflow_dispatch"]["inputs"]
         self.assertEqual(
             list(inputs),
-            ["suite", "stack", "model", "profile", "execution_id", "request", "slots"],
+            ["suite", "stack", "model", "profile", "execution_id", "request", "slots", "lookout_level"],
         )
         self.assertFalse(any(spec["required"] for spec in inputs.values()))
         # Every input reaches a shell through the environment, never

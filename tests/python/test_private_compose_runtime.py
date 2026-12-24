@@ -369,15 +369,17 @@ class PrivateComposeRuntimeTests(unittest.TestCase):
         docker = self.tools / 'docker'
         docker.write_text('#!/bin/sh\necho docker >>"$FAKE_CALLS.docker"\nexit 1\n')
         docker.chmod(0o755)
-        for result_dir in (None, '', str(self.repo / 'target/lookout-result')):
-            with self.subTest(result_dir=result_dir):
+        folder = str(self.repo / 'target/lookout-result')
+        for result_dir, level in ((None, None), ('', ''), (folder, None), (folder, ''), (folder, 'L4')):
+            with self.subTest(result_dir=result_dir, level=level):
                 self.calls.unlink(missing_ok=True)
                 shutil.rmtree(self.artifacts)
                 (self.artifacts / 'lookout').mkdir(parents=True)
                 (self.artifacts / 'lookout/work.tar').write_bytes(b'delivery')
-                self.env.pop('HARNESS_E2E_LOOKOUT_RESULT_DIR', None)
-                if result_dir is not None:
-                    self.env['HARNESS_E2E_LOOKOUT_RESULT_DIR'] = result_dir
+                for name, value in (('RESULT_DIR', result_dir), ('LEVEL', level)):
+                    self.env.pop(f'HARNESS_E2E_LOOKOUT_{name}', None)
+                    if value is not None:
+                        self.env[f'HARNESS_E2E_LOOKOUT_{name}'] = value
                 result = self.launch()
                 self.assertEqual(result.returncode, 0, result.stderr)
                 up = next(row for row in self.observed() if row['kind'] == 'compose::up')
@@ -387,6 +389,7 @@ class PrivateComposeRuntimeTests(unittest.TestCase):
                     ('harness-e2e', 'HARNESS_E2E_LOOKOUT_RESULT_DIR'): result_dir,
                     ('harness-e2e', 'HARNESS_E2E_LOOKOUT_OUT_DIR'): str(self.artifacts.resolve() / 'lookout'),
                     ('harness-e2e', 'HARNESS_E2E_LOOKOUT_COMPOSE_FILE'): up['file'],
+                    **({('harness-e2e', 'HARNESS_E2E_LOOKOUT_LEVEL'): level} if level else {}),
                 } if result_dir else {})
                 # What the runner handed out is kept and packaged as evidence.
                 bundle = MODULE.package_bundle(self.artifacts, self.contract, {}, {})

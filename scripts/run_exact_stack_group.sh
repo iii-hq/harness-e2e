@@ -709,6 +709,9 @@ if [[ -n "${HARNESS_E2E_LOOKOUT_RESULT_DIR:-}" ]]; then
   project_args+=(--environment "harness-e2e.HARNESS_E2E_LOOKOUT_RESULT_DIR=$HARNESS_E2E_LOOKOUT_RESULT_DIR"
     --environment "harness-e2e.HARNESS_E2E_LOOKOUT_OUT_DIR=$artifact_dir/lookout"
     --environment "harness-e2e.HARNESS_E2E_LOOKOUT_COMPOSE_FILE=$compose_file")
+  if [[ -n "${HARNESS_E2E_LOOKOUT_LEVEL:-}" ]]; then
+    project_args+=(--environment "harness-e2e.HARNESS_E2E_LOOKOUT_LEVEL=$HARNESS_E2E_LOOKOUT_LEVEL")
+  fi
 fi
 # A subscription provider (openai-codex, claude-code) signs in with the
 # access token the group received and nothing else, never a refresh or id
