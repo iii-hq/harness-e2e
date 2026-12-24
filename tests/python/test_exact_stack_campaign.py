@@ -696,6 +696,11 @@ class ReleaseControlCampaignTest(unittest.TestCase):
         templated = MODULE.project_scaffold(contract, "project-one", Path("/data"), None, {}, template)
         self.assertEqual(templated["containers"]["canvas"]["version"], "0.2.5")
         del contract["runtime"]["lock"]
+        # A Canvas the template declares is not the executor's: as any other
+        # template worker it runs the newest release until a lock names one.
+        template["containers"]["canvas"] = {"worker": "package://canvas", "version": "1.0.0"}
+        own = MODULE.project_scaffold(contract, "project-one", Path("/data"), None, {}, template)
+        self.assertEqual(own["containers"]["canvas"]["version"], "latest")
         ordinary = MODULE.project_scaffold(
             contract, "project-one", Path("/data"), None, {}, group_id="daily-core",
         )

@@ -1045,12 +1045,14 @@ def project_scaffold(
     # stack assembled for the whole suite carries it when any group needs it; a
     # group that does not leaves it out again, with what only it brought in.
     needed = {package for package, tests in TEST_WORKERS.items() if tests & group_scenarios}
+    test_added = set()
     for package in sorted(needed):
         if not declares(package):
             if package in containers:
                 raise ValueError(f"container {package} is already used by another worker")
             version = TEST_WORKER_VERSIONS.get(package, DEFAULT_SELECTOR)
             containers[package] = {"worker": f"package://{package}", "version": version}
+            test_added.add(package)
     if template is None and runtime.get("lock"):
         graphs = runtime["lock"].get("graphs") or {}
         # Only what preparation added: one the stack declares stays.
@@ -1086,9 +1088,10 @@ def project_scaffold(
         if template is not None:
             # A template's own pin is its author's, not ours: a fixture checked
             # out at an old commit would otherwise downgrade the very
-            # application under test. It runs what the execution locked, and
-            # before there is a lock what the executor itself would add.
-            container["version"] = locked.get(package, TEST_WORKER_VERSIONS.get(package, DEFAULT_SELECTOR))
+            # application under test. It runs what the execution locked. A
+            # test worker added above keeps its version until there is a lock.
+            unlocked = container["version"] if name in test_added else DEFAULT_SELECTOR
+            container["version"] = locked.get(package, unlocked)
         package_names.setdefault(package, []).append(name)
     if template is not None:
         # A worker the stack built from a commit runs that build, not the
