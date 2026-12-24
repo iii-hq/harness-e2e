@@ -3701,17 +3701,20 @@ async fn capture_failed_subject_assets(
         }
     };
     capture_confirmed_failed_subject_assets(
-        context,
-        module,
-        spec,
-        case,
-        &status,
-        control.is_some_and(|control| *control.cancellation.borrow()),
-        foreign,
-        output,
-        report,
+        context, module, spec, case, &status, control, foreign, output, report,
     )
     .await;
+}
+
+/// Returns once the operator cancels the execution.
+async fn cancelled_by_operator(control: Option<&SuiteControl>) {
+    let Some(control) = control else {
+        return std::future::pending().await;
+    };
+    let mut cancellation = control.cancellation.clone();
+    if cancellation.wait_for(|cancelled| *cancelled).await.is_err() {
+        std::future::pending::<()>().await; // nobody is left to cancel
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -3721,11 +3724,12 @@ async fn capture_confirmed_failed_subject_assets(
     spec: &ScenarioSpec,
     case: &ScenarioCase,
     status: &StatusReport,
-    cancelled: bool,
+    control: Option<&SuiteControl>,
     foreign: bool,
     output: &Path,
     report: &mut E2eRunReport,
 ) {
+    let cancelled = control.is_some_and(|control| *control.cancellation.borrow());
     let graded = module.grades_cut_subjects();
     let observation = if graded && !cancelled {
         partial_observation(case, report)
@@ -3743,7 +3747,12 @@ async fn capture_confirmed_failed_subject_assets(
         return;
     }
     let attempt_id = report.attempt_id.clone();
-    let captured = module.capture(context, &observation, &attempt_id).await;
+    let captured = tokio::select! {
+        captured = module.capture(context, &observation, &attempt_id) => captured,
+        // An operator's cancellation grades nothing, whenever it comes: a cut
+        // subject's capture can be the wait for its grade.
+        () = cancelled_by_operator(control), if graded => return,
+    };
     let captured = match capture_assets_before_cleanup(
         captured,
         &observation,
@@ -3766,6 +3775,9 @@ async fn capture_confirmed_failed_subject_assets(
         }
     };
     if graded {
+        if ensure_not_cancelled(control).is_err() {
+            return;
+        }
         match captured_measurements(&captured) {
             Ok(measurements) => report.scenario_measurements = measurements,
             Err(error) => {
@@ -4536,7 +4548,7 @@ mod tests {
             &failed_capture_spec(),
             &failed_capture_case(),
             &terminal_status(TurnStatus::Failed, Vec::new()),
-            false,
+            None,
             false,
             output.path(),
             &mut report,
@@ -4574,7 +4586,7 @@ mod tests {
             &failed_capture_spec(),
             &failed_capture_case(),
             &terminal_status(TurnStatus::Cancelled, Vec::new()),
-            false,
+            None,
             false,
             output.path(),
             &mut report,
@@ -4604,7 +4616,7 @@ mod tests {
             &failed_capture_spec(),
             &failed_capture_case(),
             &terminal_status(TurnStatus::Failed, Vec::new()),
-            false,
+            None,
             false,
             output.path(),
             &mut report,
@@ -4633,7 +4645,7 @@ mod tests {
     struct CutSubject {
         graded: bool,
         /// The hook that fails: `capture`, `measurements`, `evaluate`,
-        /// `environment` or none.
+        /// `environment` or none; `wait` is a capture that never returns.
         broken: &'static str,
     }
 
@@ -4671,6 +4683,9 @@ mod tests {
         ) -> anyhow::Result<Vec<CapturedDeliverable>> {
             if self.broken == "capture" {
                 anyhow::bail!("no result in time");
+            }
+            if self.broken == "wait" {
+                std::future::pending::<()>().await;
             }
             let mut captured = PartialAssetCapture
                 .capture(context, observation, attempt_id)
@@ -4979,7 +4994,7 @@ mod tests {
                 &failed_capture_spec(),
                 &failed_capture_case(),
                 &terminal_status(TurnStatus::Failed, Vec::new()),
-                false,
+                None,
                 false,
                 output.path(),
                 &mut report,
@@ -5025,6 +5040,48 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(failure.code, "execution_cancelled");
+    }
+
+    #[tokio::test]
+    async fn an_operator_cancellation_ends_the_wait_for_a_cut_subjects_grade() {
+        let context = E2eContext::from_client(iii_sdk::IIIClient::new("ws://127.0.0.1:1"));
+        let output = tempfile::tempdir().unwrap();
+        let (events, _events) = mpsc::channel(1);
+        let (cancel, cancellation) = watch::channel(false);
+        let control = SuiteControl {
+            execution_id: "execution".into(),
+            lane: "local".into(),
+            events,
+            cancellation,
+        };
+        let mut report = resource_limited_report();
+        let (spec, case) = (failed_capture_spec(), failed_capture_case());
+        let status = terminal_status(TurnStatus::Failed, Vec::new());
+        let grading = capture_confirmed_failed_subject_assets(
+            &context,
+            &CutSubject {
+                graded: true,
+                broken: "wait",
+            },
+            &spec,
+            &case,
+            &status,
+            Some(&control),
+            false,
+            output.path(),
+            &mut report,
+        );
+        let cancelling = async {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            cancel.send(true).unwrap();
+        };
+        tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::join!(grading, cancelling)
+        })
+        .await
+        .expect("the wait ends with the cancellation");
+        assert!(report.deliverables.is_empty() && report.scenario_measurements.is_empty());
+        assert_eq!((report.score, report.failures.len()), (Some(17), 0));
     }
 
     #[tokio::test]

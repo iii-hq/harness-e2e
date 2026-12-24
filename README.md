@@ -3533,9 +3533,11 @@ that:
 
 - **Versions.** Each dispatch resolves the stack's `latest` again. Dispatch
   the arms of one comparison together and check that their results name the
-  same versions (`system_under_test.stack.stack_versions` in each
-  `results.json`). For arms run apart, give every
-  arm the same stack as YAML, with the versions of the first dispatch pinned.
+  same versions: the engine's (`system_under_test.engine_version` in each
+  `results.json`) and the workers'
+  (`system_under_test.stack.stack_versions`). For arms run apart, give every
+  arm the same stack as YAML, with the versions of the first dispatch pinned,
+  the engine's `iii` included.
 - **Model.** A profile that names a model replaces the dispatched one. Compare
   a profile that names none, or read the result as profile plus model.
 - **Effort.** A profile may set its own reasoning effort. Two profiles with
@@ -3594,7 +3596,9 @@ functions in all. The agent gets sample calls with their answers, any function
 of the stack and 90 minutes, with no turn or token limit. The runner then
 takes one snapshot of the agent's folder, and the campaign grades it in a
 container of its own on 320 hidden cases that never enter the agent's
-container:
+container. At the 90th minute the snapshot starts with the stop, not after
+the session settled, so that no profile gains from work that outlives the
+stop; a file still being written then is graded as it was copied:
 
 - `level_passed` (10, gate): the level's pass mark. All 11 functions
   registered, each of the three areas of cases at 0.7 or more, and both
