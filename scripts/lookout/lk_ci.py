@@ -36,6 +36,7 @@ CUT = ("TASK.md", "contract/functions.json", "tests/public/cases.json")
 FILES = {"work.tar": 1 << 30, "trial.json": 1 << 20, "stack-t0.yaml": 1 << 20, "stack-cut.yaml": 1 << 20}
 LIMITS = ("--pids-limit", "4096", "--memory", "10g", "--cpus", "3")  # the group's container still runs beside it
 PREFLIGHT_S, BASE_WAIT_S, POLL_S = 15 * 60, 10 * 60, 5
+RESERVE = 1 << 20  # bytes held for the result: what a delivery writes while it is graded is on the same disk
 
 
 class Refused(Exception):
@@ -286,6 +287,7 @@ def watch(args):
             raise RuntimeError(found["error"])
         if found["commit"] != pin:
             raise RuntimeError(f"the store is at {found['commit']} and ci.json names {pin}")
+        (args.result / ".reserve").write_bytes(bytes(RESERVE))
     except Exception as e:
         message = json.dumps({"preflight": f"{type(e).__name__}: {e}"})  # on one line
         summary.write_text(message + "\n")
@@ -305,6 +307,7 @@ def watch(args):
     except OSError as e:  # the host's fault, such as a full disk
         result, where = blank(args.level, of, error="failed"), f"the copy of the hand-in: {type(e).__name__}"
     result["snapshot_sha256"] = digest
+    (args.result / ".reserve").unlink()  # a delivery that filled the disk still gets its result, not a silence
     _write(args.result / "result.json", result)
     summary.write_text(json.dumps({**result, **({"where": where} if where else {})}) + "\n")
     return 0

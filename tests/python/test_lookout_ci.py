@@ -82,6 +82,7 @@ class Watch(Case):
 
     def sleep(self, _):
         self.assertTrue((self.result / "grader.json").exists())
+        self.assertEqual((self.result / ".reserve").stat().st_size, CI.RESERVE)  # room for the result
         self.sleeps += 1
         if self.sleeps > 1:
             self.fail("still waiting after the hand-in")

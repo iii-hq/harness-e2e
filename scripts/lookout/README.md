@@ -506,7 +506,8 @@ The watcher writes `target/lookout-result/`, which the group container mounts re
 | `result.json` | the stage, the scores, the areas, `pass`, the codes in `fail`, `breaches` (containers refused for a path outside the folder), the digest of the four files graded, and the grader's seconds and error. No text of the delivery |
 
 Files the watcher refuses score 0, at the stage `snapshot`. A `grader.error` of `timeout` or `failed` is an
-infrastructure error, not a score.
+infrastructure error, not a score. The agent can write the out folder too, so the runner takes the same digest
+of the four files it wrote and compares: a result for other files, such as ones changed after `ready`, scores 0.
 
 ### A second user in place of the wall
 

@@ -37,6 +37,7 @@ MANIFESTS = ("package.json", "pyproject.toml", "requirements.txt", "Cargo.toml",
 LOCKS = ("package-lock.json", "uv.lock", "Cargo.lock", "go.sum")
 TEXT_MAX = 4 << 20  # characters of a file of the delivery that `grade.json` keeps
 LOG_TAIL = 8192  # bytes read from the end of the stack's log
+YAML_VALUES = 1 << 20  # values a YAML file of the delivery may hold, more than a megabyte without aliases can
 PUBLIC = lk_private.CONTRACT.parents[1] / "tests/public/cases.json"
 STOPS, BACK_S = 12, 60  # containers the stop test stops, and the seconds each has to come back
 SYSTEM = ("/bin", "/sbin", "/usr", "/dev")  # the machine's own commands, the same in a trial and here
@@ -84,10 +85,25 @@ def _mapping(value):
     return value if isinstance(value, dict) else {}
 
 
+def _values(value, seen):
+    """How many values `value` holds once every alias is written out; ValueError past YAML_VALUES."""
+    if not isinstance(value, (dict, list)):
+        return 1
+    if id(value) not in seen:
+        seen[id(value)] = 0  # an alias that holds itself: JSON refuses it
+        items = [*value, *value.values()] if isinstance(value, dict) else value
+        seen[id(value)] = 1 + sum(_values(item, seen) for item in items)
+        if seen[id(value)] > YAML_VALUES:
+            raise ValueError("it holds too many values once its aliases are written out")
+    return seen[id(value)]
+
+
 def _read_yaml(path):
     try:
+        loaded = yaml.load(Path(path).read_text(), _Yaml)
+        _values(loaded, {})  # an alias is one object here and a copy at each use in JSON
         # Through JSON: a file that JSON cannot hold, such as one whose alias holds itself, does not load.
-        return _mapping(json.loads(json.dumps(yaml.load(Path(path).read_text(), _Yaml), default=str)))
+        return _mapping(json.loads(json.dumps(loaded, default=str)))
     except (RecursionError, TypeError) as e:
         raise ValueError(str(e)) from e
 
