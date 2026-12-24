@@ -1086,8 +1086,9 @@ def project_scaffold(
         if template is not None:
             # A template's own pin is its author's, not ours: a fixture checked
             # out at an old commit would otherwise downgrade the very
-            # application under test. It runs what the execution locked.
-            container["version"] = locked.get(package, DEFAULT_SELECTOR)
+            # application under test. It runs what the execution locked, and
+            # before there is a lock what the executor itself would add.
+            container["version"] = locked.get(package, TEST_WORKER_VERSIONS.get(package, DEFAULT_SELECTOR))
         package_names.setdefault(package, []).append(name)
     if template is not None:
         # A worker the stack built from a commit runs that build, not the

@@ -686,6 +686,16 @@ class ReleaseControlCampaignTest(unittest.TestCase):
         self.assertEqual(shared["containers"]["canvas"], {"worker": "package://canvas", "version": "0.2.6",
                                                           "environment": {"III_TELEMETRY_ENABLED": "false"}})
         self.assertEqual(shared["containers"]["ade"]["version"], "latest")
+        # A template project is scaffolded before any lock exists: Canvas is
+        # the whiteboard there too, and what the execution locked afterwards.
+        template = {"containers": {"harness": {"worker": "package://harness", "version": "1.8.17"}}}
+        templated = MODULE.project_scaffold(contract, "project-one", Path("/data"), None, {}, template)
+        self.assertEqual(templated["containers"]["canvas"]["version"], "0.2.6")
+        self.assertEqual(templated["containers"]["harness"]["version"], "latest")
+        contract["runtime"]["lock"] = lock_of({"harness": "1.9.3", "canvas": "0.2.5"})
+        templated = MODULE.project_scaffold(contract, "project-one", Path("/data"), None, {}, template)
+        self.assertEqual(templated["containers"]["canvas"]["version"], "0.2.5")
+        del contract["runtime"]["lock"]
         ordinary = MODULE.project_scaffold(
             contract, "project-one", Path("/data"), None, {}, group_id="daily-core",
         )
