@@ -40,7 +40,8 @@
 #             run_in_image.sh does, privileged), it first starts a Docker
 #             daemon of its own, with the pull-through caches
 #             HARNESS_E2E_REGISTRY_MIRRORS names, and runs the group as that
-#             user.
+#             user. The group case-lookout-build, which has no privilege,
+#             runs as that user with no daemon.
 #   package WORKFLOW ROOT...
 #             check that each ROOT (below target/, its contract in
 #             stack-lock.json) holds nothing unsafe and hash it into its
@@ -275,6 +276,13 @@ group() {
   route_fixtures
   if [[ -z "${HARNESS_E2E_EXECUTOR_USER:-}" ]]; then
     exec bash scripts/run_exact_stack_group.sh
+  fi
+  # No daemon where run_in_image.sh gave no privilege. Root started this
+  # container only so that the environment it received, which init keeps,
+  # is not the group's user's to read.
+  if [[ "${HARNESS_E2E_CAMPAIGN_GROUP_ID:-}" == case-lookout-build ]]; then
+    exec setpriv --reuid "${user%:*}" --regid "${user#*:}" --clear-groups \
+      bash scripts/run_exact_stack_group.sh
   fi
   # cgroup v2: dockerd hands the controllers down only from a cgroup that
   # holds no process, so this container's move into a leaf first, as

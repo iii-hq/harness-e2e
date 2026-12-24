@@ -253,8 +253,9 @@ class WrapperTests(unittest.TestCase):
         self.assertNotIn("secret-value", "\n".join(run))
         self.assertNotIn("not published", result.stderr)
 
-    def test_the_lookout_group_alone_starts_as_the_caller_with_no_route_to_root(self):
-        """The host keeps that test's answer key: its agent must not reach the host."""
+    def test_the_lookout_group_alone_has_no_privilege_and_no_docker_daemon(self):
+        """The host keeps that test's answer key: its agent must not reach the host. Root starts it as it
+        starts every group, so the credentials in the container's environment are not its user's to read."""
         root = self.root.resolve()
         result_dir = f"{root}/target/lookout-result"
         mounted = ("--volume", f"{result_dir}:{result_dir}:ro")
@@ -273,13 +274,12 @@ class WrapperTests(unittest.TestCase):
                     self.assertEqual(mounted in options, unprivileged and exists)
                     self.assertIn(("--env", "HARNESS_E2E_LOOKOUT_RESULT_DIR"), options)
                     self.assertIn(("--security-opt", "no-new-privileges"), options)
-                    user = f"{os.getuid()}:{os.getgid()}"
-                    self.assertEqual([value for flag, value in zip(run, run[1:]) if flag == "--user"],
-                                     [user if unprivileged else "0:0"])
+                    self.assertEqual([value for flag, value in zip(run, run[1:]) if flag == "--user"], ["0:0"])
+                    self.assertIn(("--env", f"HARNESS_E2E_EXECUTOR_USER={os.getuid()}:{os.getgid()}"), options)
                     for flag in ("--privileged", "--cgroupns"):
                         self.assertEqual(flag in run, not unprivileged, flag)
-                    for part in ("/var/lib/docker", "HARNESS_E2E_EXECUTOR_USER"):
-                        self.assertEqual(any(part in value for value in run), not unprivileged, part)
+                    self.assertEqual(any("/var/lib/docker" in value for value in run), not unprivileged)
+                    self.assertFalse(any(value.startswith(("--cap-add", "--device", "--pid")) for value in run))
                     self.assertFalse(any("docker.sock" in value for value in run))
 
     def test_the_env_files_names_tell_the_phase_which_variables_are_credentials(self):
@@ -825,10 +825,18 @@ class ExecutorTests(unittest.TestCase):
             "dockerd stopped",
         ])
 
+    def test_the_lookout_group_runs_as_the_user_without_a_docker_daemon(self):
+        env = self.daemon_fakes('echo "group ran own docker=${HARNESS_E2E_OWN_DOCKER:-}" >>"$FAKE_LOG"; exit 3\n')
+        result = self.executor("group", env={**env, "HARNESS_E2E_CAMPAIGN_GROUP_ID": "case-lookout-build"})
+        self.assertEqual(result.returncode, 3, result.stderr)
+        self.assertEqual(self.log.read_text().splitlines(), [
+            "setpriv --reuid 4321 --regid 1234 --clear-groups bash scripts/run_exact_stack_group.sh",
+            "group ran own docker=",
+        ])
+
     def test_a_group_started_as_the_caller_runs_without_a_docker_daemon(self):
         env = self.daemon_fakes('echo "group ran own docker=${HARNESS_E2E_OWN_DOCKER:-}" >>"$FAKE_LOG"; exit 3\n')
-        result = self.executor("group", env={**env, "HARNESS_E2E_EXECUTOR_USER": "",
-                                             "HARNESS_E2E_CAMPAIGN_GROUP_ID": "case-lookout-build"})
+        result = self.executor("group", env={**env, "HARNESS_E2E_EXECUTOR_USER": ""})
         self.assertEqual(result.returncode, 3, result.stderr)
         self.assertEqual(self.log.read_text().splitlines(), ["group ran own docker="])
 

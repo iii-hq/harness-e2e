@@ -472,7 +472,7 @@ local trials.
 
 | Place | What runs there | The answer key |
 | --- | --- | --- |
-| The group container | the stack, the test's runner and the agent. For this one test it starts as the calling user, with no privilege and no Docker daemon, so no command there leads to root on the machine | never there |
+| The group container | the stack, the test's runner and the agent. For this one test it has no privilege and no Docker daemon and runs as the calling user, so no command there leads to root on the machine | never there |
 | The runner machine | `lk_ci.py watch`, in the background beside the group | in `$RUNNER_TEMP/lookout/store`, which only root can read; deleted at the end of the job |
 | The grading container | `lk_ci.py grade`, in a fresh container of the same image | mounted read-only, readable by root alone |
 
