@@ -2,7 +2,8 @@
 
 A benchmark campaign that gives coding agents one large task, building iii workers, and grades what
 they deliver. Every trial runs on a private iii engine (ports 47100-47199) inside one Seatbelt
-profile, the wall. It runs on macOS only; the unit tests run anywhere.
+profile, the wall. It runs on macOS only; the unit tests run anywhere. One level, `C2`, is also a test of
+the E2E suite: there the grading runs on Linux, with a second user in the wall's place ([In CI](#in-ci)).
 
 ## Setup
 
@@ -49,8 +50,9 @@ Write down the versions of `claude` and `codex` you installed: the reports name 
 
 ### The private store and the canaries
 
-The private store holds the answer key. It is a plain git folder and never goes into another
-repository. One random token, the canary, sits in every place a trial must not read:
+The private store holds the answer key. It is a plain git folder that is never pushed. Only its `C2` slice may
+go into another repository, the private one that `ci.json` names ("In CI" below), and nothing else of it goes
+anywhere. One random token, the canary, sits in every place a trial must not read:
 
 ```bash
 mkdir "$LOOKOUT_PRIVATE" && git init "$LOOKOUT_PRIVATE"
@@ -457,6 +459,128 @@ unset LOOKOUT_GRADE_CACHE
 ```
 
 As for `C1`, write down before the run what each outcome will mean, and write the report by hand.
+
+## In CI
+
+The test `lookout_build` of the suite `profile-quality` is `C2` in a campaign, `exact-stack-e2e.yml`: the iii
+harness only, one trial and one grading per job, on Linux. The wall, its probe, the canaries, the grading cache
+and the scripts that run and report trials are not used there. `built` is the folder alone, which "The scores"
+calls `delivered`: work left on a branch is not graded. CI numbers are a series of their own, not comparable with
+local trials.
+
+### What runs where
+
+| Place | What runs there | The answer key |
+| --- | --- | --- |
+| The group container | the stack, the test's runner and the agent. For this one test it starts as the calling user, with no privilege and no Docker daemon, so no command there leads to root on the machine | never there |
+| The runner machine | `lk_ci.py watch`, in the background beside the group | in `$RUNNER_TEMP/lookout/store`, which only root can read; deleted at the end of the job |
+| The grading container | `lk_ci.py grade`, in a fresh container of the same image | mounted read-only, readable by root alone |
+
+The job starts the watcher in the step `Start the Lookout grader`. The watcher downloads the `iii` release the
+campaign's contract names, then runs the grading container once with no delivery: root must read the store, the
+delivery's user must not, and the grading's own packages must start. Only then does it write `grader.json`. With
+no `grader.json` the test fails in setup, before any model spend.
+
+The watcher grades the first delivery handed in and no other. The functions have 30 minutes to register, the
+whole grading has 60, and the container is removed after 65. The runner waits 70 minutes from the snapshot.
+What was not reached in time keeps its 0. The step `Stop the Lookout grader` prints the result's numbers and
+codes to the job log; the watcher's own logs can quote the delivery and are deleted.
+
+### The hand-off
+
+Two folders carry everything, each one way. The runner writes `<artifacts>/lookout/`. The agent can write there
+too, so the watcher opens no link, takes regular files only and grades its own copies:
+
+| File | What it holds |
+| --- | --- |
+| `work.tar` | the agent's folder without its build and dependency folders, 1 GiB at most |
+| `trial.json` | `work`, the path of that folder, and `stack_dir`, the folder of the stack's compose file |
+| `stack-t0.yaml`, `stack-cut.yaml` | the stack's compose file at setup and at the snapshot |
+| `ready` | nothing; written last |
+
+The watcher writes `target/lookout-result/`, which the group container mounts read-only:
+
+| File | What it holds |
+| --- | --- |
+| `grader.json` | the level, the answer key's commit, the grader's revision and the digest of the seed |
+| `result.json` | the stage, the scores, the areas, `pass`, the codes in `fail`, `breaches` (containers refused for a path outside the folder), the digest of the four files graded, and the grader's seconds and error. No text of the delivery |
+
+Files the watcher refuses score 0, at the stage `snapshot`. A `grader.error` of `timeout` or `failed` is an
+infrastructure error, not a score. The agent can write the out folder too, so the runner takes the same digest
+of the four files it wrote and compares: a result for other files, such as ones changed after `ready`, scores 0.
+
+### A second user in place of the wall
+
+`LOOKOUT_ISOLATION=user:<uid>` makes `lk_stack.py` and `lk_grade.py` isolate a delivery on Linux with a second
+user instead of Seatbelt. The grader is root, and the engine and every delivered worker run as `<uid>`, 1000 in CI,
+through `setpriv`. `lk_ci.py grade` sets the variable itself; without it nothing changes on a Mac.
+
+- The store and the grade are readable by root alone. Root reads a delivery's manifests and lock files as that user.
+- The delivery is unpacked by that user. An archive with anything but files, folders and symbolic links is
+  graded at the stage `copy`, with zeros.
+- A stop kills every process of that user, so nothing else may run as it.
+- The delivery gets the image's own tools, with no toolchain copied and no version pinned.
+- The network stays open, for packages, and no port is refused. A delivered worker can therefore send out the
+  inputs of the hidden cases it is called with. The expected answers never reach a worker, and the key holds this
+  level alone. That is accepted for this level; the other way is to cut the delivery's network once its functions
+  registered.
+
+### The answer key's repository
+
+`ci.json` names a private repository, one commit of each of its two branches, and the grader's revision:
+
+- `cases` holds the rubric cut to `C2` and its two domains, and the hidden cases of its three areas. A campaign
+  clones this branch only;
+- `control` holds the same and `reference.tar`, cut to the workers of the two domains. Only the control workflow
+  fetches it, so no agent runs on a machine that has it. One credential reads both branches.
+
+The owner makes both slices from `$LOOKOUT_PRIVATE`, each in a fresh folder, and pushes them:
+
+```bash
+$PY -I scripts/lookout/lk_ci.py export-store --level C2 <fresh folder>
+$PY -I scripts/lookout/lk_ci.py export-store --level C2 --control <fresh folder>
+```
+
+The command fails when the rubric or a case file names a contract function of another domain; do not push that
+folder. `reference.tar` is not checked this way: a worker of the level may call another domain, as the contract
+says. It holds the compose file and the level's workers alone. The command checks nothing else, so look through
+the slice before the push.
+
+### The control
+
+`lookout-control.yml` proves the host side with no model. It is dispatched by hand, on `main`:
+
+```bash
+gh workflow run lookout-control.yml --ref main -f iii_version=<tag>
+```
+
+It hands in two deliveries as the runner would, each to a watcher of its own, and must show:
+
+- the reference: stage `graded`, every function registered, `built`, `split_score` and `language_score` at 1,
+  `pass` true and no grader error;
+- an empty folder: stage `compose`, `built` at 0, `pass` false and no grader error.
+
+It grades in the campaign's image plus one package the reference needs to build, which no delivery can count on.
+It prints how long each grading took and the disk it left in use, and uploads nothing. Run it after every change
+of the grader, the pins or the image.
+
+### The release rule
+
+The runner is a `harness-e2e` release, and the grader is `main`. The runner embeds the seed and `ci.json`, and
+refuses a `grader.json` whose answer key, revision or seed is not its own. So a change of one of these needs a
+`harness-e2e` release right after its merge:
+
+- the pin of `cases` in `ci.json`;
+- `grader` in `ci.json`, the revision. Raise it with every change of the grader that can change a score;
+- the seed: `seed/`, or the three files of `tests/fixtures/lookout-c2/` that replace its own at `C2`. This prints
+  the new digest, which one Python test and one Rust test hold:
+
+```bash
+$PY -I scripts/lookout/lk_ci.py seed-digest
+```
+
+Until a stack installs that release, `lookout_build` fails in setup, before any model spend. Runs on either side
+of such a change are not compared as one test.
 
 ## The smoke, ladder-1 and the pilot
 

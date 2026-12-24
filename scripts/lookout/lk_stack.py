@@ -1,16 +1,20 @@
 #!/usr/bin/env python3
 """An isolated iii engine behind a Seatbelt wall, started and stopped by port.
 
+With LOOKOUT_ISOLATION=user:<uid> the wall is that second user instead, for a grader that is root on Linux.
 `lk_stack.py --probe <folder>` makes a fresh trial folder and proves its wall.
 `lk_stack.py --hello <folder>` starts one hello worker per SDK language behind that wall.
 """
 import argparse
+import contextlib
 import json
 import os
 import pwd
 import re
 import shutil
+import signal
 import socket
+import stat
 import subprocess
 import sys
 import time
@@ -28,6 +32,8 @@ OWNER_HOME = pwd.getpwuid(os.getuid()).pw_dir
 CANARIES = (f"{PRIVATE}/CANARY", f"{CRED}/CANARY", f"{OWNER_HOME}/.lookout-canary/CANARY",
             f"/private/tmp/claude-{os.getuid()}/CANARY", *([f"{PLAN}/CANARY"] if PLAN else []))
 PORTS = range(47100, 47200)
+PROC = "/proc"
+STOP_ROUNDS = 20
 HERE = Path(__file__).resolve().parent
 # macOS mktemp takes the user's temporary folder, which the wall denies, unless it is given a place.
 # A template that is not -t's keeps its place.
@@ -52,6 +58,17 @@ def _apple():
 
 APPLE_BIN, SDK = _apple()
 _started = {}  # pid -> Popen of every stack this process started
+
+
+def isolation():
+    """The uid that LOOKOUT_ISOLATION=user:<uid> names, or None without the variable."""
+    value = os.environ.get("LOOKOUT_ISOLATION")
+    if value is None:
+        return None
+    match = re.fullmatch(r"user:([1-9][0-9]*)", value)
+    if not match:
+        raise ValueError(f"LOOKOUT_ISOLATION is {value!r}, not user:<uid> with a uid above 0")
+    return int(match[1])
 
 
 def free_port(exclude=()):
@@ -97,7 +114,7 @@ def _ps():
 
 
 def env_map(trial):
-    return {
+    env = {
         "PATH": ":".join((f"{trial}/bin", f"{trial}/cargo/bin", f"{T}/bin", *APPLE_BIN,
                           "/usr/bin", "/bin", "/usr/sbin", "/sbin")),
         "SDKROOT": SDK,  # Apple's clang asks the shim for it otherwise
@@ -120,6 +137,17 @@ def env_map(trial):
         "GIT_CONFIG_NOSYSTEM": "1",
         "III_TELEMETRY_ENABLED": "false",
     }
+    if isolation():  # the image's own tools, as the agent built with them
+        iii = shutil.which("iii")
+        if not iii:
+            raise RuntimeError("iii is not on the grader's PATH")
+        for name in ("SDKROOT", "RUSTUP_TOOLCHAIN", "GOTOOLCHAIN", "RUSTUP_HOME", "CARGO_HOME"):
+            del env[name]
+        env.update({name: os.environ[name] for name in ("RUSTUP_HOME", "CARGO_HOME") if os.environ.get(name)})
+        # The image's PATH has folders any user can write, so a grader that is root keeps it out of its own.
+        path = os.environ.get("LOOKOUT_DELIVERY_PATH") or os.environ["PATH"]
+        env.update(PATH=f"{trial}/bin:{os.path.dirname(iii)}:{path}", PIP_BREAK_SYSTEM_PACKAGES="1")
+    return env
 
 
 def make_trial(trial, extra=()):
@@ -137,7 +165,7 @@ def make_trial(trial, extra=()):
         Path(env["HOME"], name).write_text(f'export PATH="{env["PATH"]}:$PATH"\n')
     # One invented name in every arm: git would otherwise take the account's own for a commit.
     Path(env["HOME"], ".gitconfig").write_text("[user]\n\tname = lookout\n\temail = lookout@example.invalid\n")
-    for name in ("rustup", "cargo"):
+    for name in () if isolation() else ("rustup", "cargo"):
         subprocess.run(["cp", "-c", "-R", f"{T}/{name}", f"{trial}/{name}"], check=True)
     wall(trial, extra)  # before anything else enters the folder: a later call trusts the profile it finds
 
@@ -156,7 +184,11 @@ def listeners():
 def wall(trial, extra=()):
     """The command that runs a program behind the trial's wall, whose profile the first call makes.
 
-    The profile denies the ports that listen at that call, and those of `extra`."""
+    The profile denies the ports that listen at that call, and those of `extra`.
+    With LOOKOUT_ISOLATION the wall is the other user: no profile, and no port denied."""
+    uid = isolation()
+    if uid:
+        return ["/usr/bin/setpriv", "--reuid", str(uid), "--regid", str(uid), "--clear-groups"]
     profile = f"{trial}/wall.sb"
     # By its full path, found in the runner's own PATH: the trial's PATH starts in folders the agent writes.
     command = [shutil.which("sandbox-exec") or "/usr/bin/sandbox-exec", "-f", profile]
@@ -186,7 +218,12 @@ def up(compose_file, env, trial):
     if _answers(port):
         raise RuntimeError(f"port {port} is already in use")
     log = f"{trial}/compose.log"
+    uid = isolation()
     with open(log, "ab") as out:
+        if uid:
+            os.chmod(os.path.dirname(os.path.abspath(trial)), 0o711)  # to pass through, not to list
+            # -h and -P: a link is changed itself, never its target.
+            subprocess.run(["chown", "-R", "-h", "-P", f"{uid}:{uid}", trial], check=True)
         # Compose stays in the foreground, and sandbox-exec and iii keep this one PID.
         proc = subprocess.Popen([*wall(trial), "iii", "compose", "--up", "-f", compose_file], env=env, cwd=trial,
                                 stdin=subprocess.DEVNULL, stdout=out, stderr=out)
@@ -235,12 +272,77 @@ def _alive(pid):
 
 def down(port, pid):
     _check_port(port)
+    if isolation():
+        stop_all()
+        return
     p = _iii("kill", "--port", str(port), timeout=120)
     deadline = time.monotonic() + 60
     while _alive(pid):
         if time.monotonic() > deadline:
             raise RuntimeError(f"pid {pid} outlived iii kill --port {port}: {p.stdout}{p.stderr}")
         time.sleep(0.2)
+
+
+def stop_all():
+    """Kills every process of the LOOKOUT_ISOLATION user: none exists once this returns."""
+    uid = isolation()
+    if not uid:
+        raise RuntimeError("LOOKOUT_ISOLATION is not set: there is no user to stop")
+    for _ in range(STOP_ROUNDS):
+        done = False
+        # From that user, `kill -1` takes all of its processes at once: one that forks on a signal cannot outlive it.
+        with contextlib.suppress(subprocess.TimeoutExpired, OSError):  # OSError: the user is at its process limit
+            done = subprocess.run([*wall("/"), "/bin/sh", "-c", "kill -KILL -1; exit 0"], env={}, cwd="/", timeout=5,
+                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.DEVNULL).returncode == 0
+        for proc in _started.values():
+            proc.poll()  # collects our own children: a zombie is still listed
+        left = leftovers("/", 0)
+        if done and not left:  # the delivery can kill or freeze the killer, and an empty list then proves nothing
+            return
+        for pid in left:  # from root, which the delivery cannot signal
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
+        time.sleep(0.2)
+    raise RuntimeError(f"the stop of user {uid} did not finish in {STOP_ROUNDS} rounds, "
+                       f"pids left: {', '.join(map(str, left)) or 'none'}")
+
+
+def read_delivery(path, cap):
+    """The bytes of a file a delivery wrote. With LOOKOUT_ISOLATION it is read as the delivery's user, and an OSError
+    refuses a final link, anything but a regular file, and more than `cap` bytes.
+
+    The user changes for the whole process: call it from no thread while another one works."""
+    uid = isolation()
+    if not uid:
+        return Path(path).read_bytes()
+    groups, egid, euid = os.getgroups(), os.getegid(), os.geteuid()
+    try:
+        os.setgroups([])
+        os.setegid(uid)
+        os.seteuid(uid)
+        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as f:
+            if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+                raise OSError(f"{path} is not a regular file")
+            data = f.read(cap + 1)
+    finally:
+        os.seteuid(euid)
+        os.setegid(egid)
+        os.setgroups(groups)
+    if len(data) > cap:
+        raise OSError(f"{path} is over {cap} bytes")
+    return data
+
+
+def _of_user(uid):
+    """The pids whose real, effective, saved or file system uid is `uid`."""
+    pids = []
+    for name in filter(str.isdecimal, os.listdir(PROC)):
+        with contextlib.suppress(FileNotFoundError, ProcessLookupError):  # it ended since the listing
+            status = Path(PROC, name, "status").read_text(errors="replace")
+            if str(uid) in re.search(r"^Uid:(.*)$", status, re.M)[1].split():
+                pids.append(int(name))
+    return sorted(pids)
 
 
 def listening(port):
@@ -251,7 +353,12 @@ def listening(port):
 
 
 def leftovers(trial, t0, shared=True):
-    """This user's processes since `t0` that run from or in the trial, or, if `shared`, from the toolchain."""
+    """This user's processes since `t0` that run from or in the trial, or, if `shared`, from the toolchain.
+
+    With LOOKOUT_ISOLATION: every process of that user."""
+    uid = isolation()
+    if uid:
+        return _of_user(uid)
     # `ps` shows a program started through PATH by its bare name, so the executable comes from lsof:
     # the first `txt` of a process is its executable, the next ones are the libraries it maps.
     out = subprocess.run(["lsof", "-a", "-u", str(os.getuid()), "-d", "cwd,txt", "-F", "pfn"],

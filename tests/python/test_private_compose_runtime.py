@@ -8,6 +8,7 @@ from pathlib import Path
 import shutil
 import signal
 import subprocess
+import sys
 import tarfile
 import tempfile
 import time
@@ -361,6 +362,36 @@ class PrivateComposeRuntimeTests(unittest.TestCase):
         self.assertIn('native/execution-1/.workflow-state/state.json', paths)
         for name in ('results.json', 'manifest.json', 'observation.json'):
             self.assertEqual((native / name).read_bytes(), (self.artifacts / name).read_bytes())
+
+    @unittest.skipUnless(sys.platform == 'linux', 'the launcher needs GNU tools, setsid and /proc')
+    def test_the_runner_alone_is_told_where_the_lookout_hand_off_is_when_the_group_has_one(self):
+        # A docker that fails: a group with no daemon of its own must never call it.
+        docker = self.tools / 'docker'
+        docker.write_text('#!/bin/sh\necho docker >>"$FAKE_CALLS.docker"\nexit 1\n')
+        docker.chmod(0o755)
+        for result_dir in (None, '', str(self.repo / 'target/lookout-result')):
+            with self.subTest(result_dir=result_dir):
+                self.calls.unlink(missing_ok=True)
+                shutil.rmtree(self.artifacts)
+                (self.artifacts / 'lookout').mkdir(parents=True)
+                (self.artifacts / 'lookout/work.tar').write_bytes(b'delivery')
+                self.env.pop('HARNESS_E2E_LOOKOUT_RESULT_DIR', None)
+                if result_dir is not None:
+                    self.env['HARNESS_E2E_LOOKOUT_RESULT_DIR'] = result_dir
+                result = self.launch()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                up = next(row for row in self.observed() if row['kind'] == 'compose::up')
+                given = {(name, key): value for name, container in yaml.safe_load(up['manifest'])['containers'].items()
+                         for key, value in (container.get('environment') or {}).items() if 'LOOKOUT' in key}
+                self.assertEqual(given, {
+                    ('harness-e2e', 'HARNESS_E2E_LOOKOUT_RESULT_DIR'): result_dir,
+                    ('harness-e2e', 'HARNESS_E2E_LOOKOUT_OUT_DIR'): str(self.artifacts.resolve() / 'lookout'),
+                    ('harness-e2e', 'HARNESS_E2E_LOOKOUT_COMPOSE_FILE'): up['file'],
+                } if result_dir else {})
+                # What the runner handed out is kept and packaged as evidence.
+                bundle = MODULE.package_bundle(self.artifacts, self.contract, {}, {})
+                self.assertIn('lookout/work.tar', {entry['path'] for entry in bundle['files']})
+        self.assertFalse(Path(f'{self.calls}.docker').exists())
 
     def test_an_import_carries_the_manager_token_the_vault_names(self):
         token = self.tmp / 'manager.token'

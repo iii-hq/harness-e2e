@@ -299,6 +299,8 @@ jobs:
       # Leave ten minutes for terminal polling, capture, packaging and upload.
       HARNESS_E2E_SUITE_DEADLINE_SECONDS: 10200
       HARNESS_E2E_RUN_TIMEOUT_SECONDS: 10800
+      # Where the host's Lookout grader writes what the runner reads.
+      HARNESS_E2E_LOOKOUT_RESULT_DIR: ${{ matrix.group_id == 'case-lookout-build' && format('{0}/target/lookout-result', github.workspace) || '' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -366,6 +368,63 @@ jobs:
           CODEX_ACCESS_TOKEN: ${{ secrets.CODEX_ACCESS_TOKEN }}
         run: python3 scripts/exact_stack_campaign.py credentials-file --output "$RUNNER_TEMP/provider-credentials.env"
 
+      # lookout_build is graded on hidden cases. They stay on this machine,
+      # below RUNNER_TEMP, which no container of the group mounts and no step
+      # uploads. Without the token or the grader the group still runs: its
+      # test finds no grader.json and fails in setup, before any model spend.
+      - name: Mint the answer key's token
+        id: lookout_token
+        if: matrix.group_id == 'case-lookout-build'
+        continue-on-error: true
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ secrets.III_CI_APP_ID }}
+          private-key: ${{ secrets.III_CI_APP_PRIVATE_KEY }}
+          owner: iii-hq
+          repositories: e2e-lookout-key
+          permission-contents: read
+
+      # The watcher proves the grader, writes grader.json, then grades the one
+      # delivery in a container of its own while the group waits.
+      - name: Start the Lookout grader
+        if: matrix.group_id == 'case-lookout-build'
+        continue-on-error: true
+        timeout-minutes: 20
+        env:
+          STORE_TOKEN: ${{ steps.lookout_token.outputs.token }}
+        run: |
+          set -euo pipefail
+          # Nothing this step starts inherits the token, the watcher least of all.
+          export -n STORE_TOKEN
+          lookout=$RUNNER_TEMP/lookout
+          read -r repository branch commit < <(jq -r '.store | "\(.repository) \(.cases.branch) \(.cases.commit)"' scripts/lookout/ci.json)
+          GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader \
+            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$STORE_TOKEN" | base64 -w0)" \
+            git clone --quiet --no-checkout --single-branch --branch "$branch" "https://github.com/$repository.git" "$lookout/store"
+          git -C "$lookout/store" checkout --quiet --detach "$commit"
+          test "$(git -C "$lookout/store" rev-parse HEAD)" = "$commit"
+          sudo chown -R root:root "$lookout/store"
+          sudo chmod -R go-rwx "$lookout/store"
+          mkdir -p "$lookout/work" target/lookout-result
+          nohup python3 scripts/lookout/lk_ci.py watch \
+            --out "$HARNESS_E2E_ARTIFACTS_DIR/lookout" --result target/lookout-result \
+            --store "$lookout/store" --work "$lookout/work" --repo "$GITHUB_WORKSPACE" \
+            --contract target/harness-e2e-exact-stack/stack-lock.json >"$lookout/work/watch.log" 2>&1 &
+          pid=$!
+          echo "$pid" >"$lookout/watch.pid"
+          # Sixteen minutes, one more than the preflight's own limit. It takes far
+          # less: the image is here, and the preflight starts a few packages.
+          for _ in $(seq 192); do
+            [[ ! -e target/lookout-result/grader.json ]] || break
+            kill -0 "$pid" 2>/dev/null || break
+            sleep 5
+          done
+          if [[ -e target/lookout-result/grader.json ]]; then
+            echo "the Lookout grader is ready"
+          else
+            echo "::warning::the Lookout grader is not ready: no grader.json"
+          fi
+
       # The workers run in the executor image, so the subject's shell and the
       # scenario runner share its tools: Node and pnpm, Go 1.25 for
       # alertmanager_route_match, Chromium for the browser worker, and a
@@ -379,6 +438,26 @@ jobs:
           CODEX_ACCOUNT_ID: ${{ vars.CODEX_ACCOUNT_ID }}
           CLAUDE_CODE_EXPIRES_AT: ${{ vars.CLAUDE_CODE_EXPIRES_AT }}
         run: scripts/run_in_image.sh --env-file "$RUNNER_TEMP/provider-credentials.env" group
+
+      # The watcher's summary holds numbers and codes only; its logs, which can
+      # quote the delivery, go with the answer key.
+      - name: Stop the Lookout grader
+        if: always() && matrix.group_id == 'case-lookout-build'
+        run: |
+          set -euo pipefail
+          lookout=$RUNNER_TEMP/lookout
+          if [[ -s "$lookout/watch.pid" ]]; then
+            pid=$(<"$lookout/watch.pid")
+            kill "$pid" 2>/dev/null || true
+            # It removes its container on the way out.
+            for _ in $(seq 30); do
+              kill -0 "$pid" 2>/dev/null || break
+              sleep 1
+            done
+          fi
+          docker rm -f harness-e2e-lookout-grade >/dev/null 2>&1 || true
+          [[ ! -e "$lookout/work/summary.txt" ]] || cat "$lookout/work/summary.txt"
+          sudo rm -rf "$RUNNER_TEMP/lookout"
 
       # Cancelled or timed out, the group's executor container may still be
       # running: it goes before anything is reported or packaged, so what is

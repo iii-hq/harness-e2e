@@ -1,0 +1,187 @@
+"""The Lookout grader's steps in the campaign's workflow, and its control workflow."""
+import json
+import os
+import re
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+WORKFLOWS = ROOT / ".github/workflows"
+GROUP = "matrix.group_id == 'case-lookout-build'"
+MINT, START, STOP = "Mint the answer key's token", "Start the Lookout grader", "Stop the Lookout grader"
+
+
+def load(name):
+    # BaseLoader: YAML 1.1 reads the key `on` as true.
+    return yaml.load((WORKFLOWS / name).read_text(encoding="utf-8"), yaml.BaseLoader)
+
+
+def named(steps, name):
+    found, = (step for step in steps if step.get("name") == name)
+    return found
+
+
+class LookoutWorkflowTests(unittest.TestCase):
+    def setUp(self):
+        self.groups = load("exact-stack-e2e.yml")["jobs"]["groups"]
+        self.control = load("lookout-control.yml")
+        self.control_job, = self.control["jobs"].values()
+
+    def check_token(self, steps):
+        step = named(steps, MINT)
+        fixture = named(self.groups["steps"], "Mint private fixture token")
+        self.assertEqual(step["uses"], fixture["uses"])
+        self.assertEqual({key: value for key, value in step["with"].items() if not key.startswith(("app", "private"))},
+                         {"owner": "iii-hq", "repositories": "e2e-lookout-key", "permission-contents": "read"})
+        self.assertEqual(step["id"], "lookout_token")
+
+    def test_the_three_steps_surround_the_group_and_run_for_it_alone(self):
+        steps = self.groups["steps"]
+        names = [step.get("name") for step in steps]
+        order = ["Restore this campaign's contract", "Check out the group's fixtures", MINT, START,
+                 "Execute common campaign group", STOP, "Package factual group evidence"]
+        self.assertEqual(sorted(order, key=names.index), order)
+        mint, start, stop = (named(steps, name) for name in (MINT, START, STOP))
+        self.assertEqual([mint["if"], start["if"], stop["if"]], [GROUP, GROUP, f"always() && {GROUP}"])
+        self.assertEqual([mint["continue-on-error"], start["continue-on-error"]], ["true", "true"])
+        self.check_token(steps)
+
+    def test_only_this_group_gets_the_result_folder(self):
+        self.assertEqual(self.groups["env"]["HARNESS_E2E_LOOKOUT_RESULT_DIR"],
+                         "${{ " + GROUP + " && format('{0}/target/lookout-result', github.workspace) || '' }}")
+
+    def test_the_token_reaches_the_step_that_clones_alone(self):
+        for steps, clones in ((self.groups["steps"], START),
+                              (self.control_job["steps"], "Fetch the answer key and the reference")):
+            holders = [step["name"] for step in steps if "steps.lookout_token.outputs.token" in json.dumps(step)]
+            self.assertEqual(holders, [clones])
+
+    def test_no_step_uploads_the_graders_folders(self):
+        for job in (self.groups, self.control_job):
+            for step in job["steps"]:
+                if "upload" in step.get("uses", ""):
+                    self.assertNotRegex(step["with"]["path"], r"(?i)runner[._]temp|lookout")
+        self.assertNotIn("upload", (WORKFLOWS / "lookout-control.yml").read_text(encoding="utf-8").replace(
+            "uploaded", ""))
+
+    def test_the_control_is_dispatched_by_hand_in_the_trusted_environment(self):
+        self.assertEqual(list(self.control["on"]), ["workflow_dispatch"])
+        self.assertEqual(list(self.control["on"]["workflow_dispatch"]["inputs"]), ["iii_version"])
+        self.assertEqual(self.control["permissions"], {"contents": "read"})
+        self.assertEqual((self.control_job["environment"], self.control_job["runs-on"],
+                          self.control_job["timeout-minutes"]), ("harness-e2e-trusted", "ubuntu-latest", "120"))
+        self.check_token(self.control_job["steps"])
+        secrets = set(re.findall(r"secrets\.(\w+)", json.dumps(self.control_job)))
+        self.assertEqual(secrets, {"III_CI_APP_ID", "III_CI_APP_PRIVATE_KEY"})
+        last = self.control_job["steps"][-1]
+        self.assertEqual(last["if"], "always()")
+        self.assertIn('sudo rm -rf "$RUNNER_TEMP/lookout"', last["run"])
+
+    def test_the_control_accepts_only_the_two_results_it_names(self):
+        full = {"stage": "graded", "functions": {"registered": 11, "of": 11}, "built": 1.0, "split_score": 1.0,
+                "language_score": 1.0, "pass": True, "grader": {"seconds": 5, "error": None}}
+        none = {**full, "stage": "compose", "built": 0, "pass": False}
+        for name, good, broken in (
+                ("Hand in the reference", full,
+                 [{"stage": "ready"}, {"functions": {"registered": 10, "of": 11}}, {"built": 0.99},
+                  {"split_score": 0.5}, {"language_score": 0.5}, {"pass": False}, {"grader": {"error": "failed"}}]),
+                ("Hand in an empty folder", none,
+                 [{"stage": "snapshot"}, {"built": 0.1}, {"pass": True}, {"grader": {"error": "timeout"}}])):
+            expected = named(self.control_job["steps"], name)["env"]["EXPECTED"]
+            for change, status in [({}, 0), *((change, 1) for change in broken)]:
+                with self.subTest(name, change=change):
+                    done = subprocess.run(["jq", "-e", expected], input=json.dumps({**good, **change}), text=True,
+                                          capture_output=True)
+                    self.assertEqual(done.returncode, status, done.stderr)
+
+
+class LookoutStepsRunTests(unittest.TestCase):
+    """The steps' own scripts, with git on a local repository and stand-ins for sudo, docker and the grader."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name).resolve()
+        self.temp, self.checkout, self.bin = (self.root / name for name in ("temp", "checkout", "bin"))
+        for path in (self.temp, self.checkout / "scripts/lookout", self.bin):
+            path.mkdir(parents=True)
+        for name, text in {
+                "sudo": 'echo "sudo $*" >>"$CALLS"\n[[ "$1" == chown ]] || exec "$@"',
+                "docker": 'echo "docker $*" >>"$CALLS"',
+                "sleep": "exec /bin/sleep 0.1",
+                "base64": "openssl base64 -A",  # macOS may not know -w0
+                # Stays, as the watcher does, once the grader is announced.
+                "python3": 'echo "python3 $*" >>"$CALLS"\necho "token:${STORE_TOKEN+set}${GIT_CONFIG_VALUE_0+set}" '
+                           '>>"$CALLS"\n[[ -n "${BROKEN:-}" ]] && exit 1\n'
+                           'echo {} >target/lookout-result/grader.json\nexec /bin/sleep 60'}.items():
+            (self.bin / name).write_text(f"#!/usr/bin/env bash\n{text}\n")
+            (self.bin / name).chmod(0o755)
+        self.calls = self.root / "calls"
+        self.calls.touch()
+        remote = self.root / "remote/example/key.git"
+        remote.mkdir(parents=True)
+        config = self.root / "gitconfig"
+        config.write_text(f'[url "file://{self.root}/remote/"]\n\tinsteadOf = https://github.com/\n'
+                          "[user]\n\tname = t\n\temail = t@example.com\n")
+        self.env = {"PATH": f"{self.bin}:{os.environ['PATH']}", "HOME": str(self.root), "CALLS": str(self.calls),
+                    "GIT_CONFIG_GLOBAL": str(config), "GIT_CONFIG_NOSYSTEM": "1", "RUNNER_TEMP": str(self.temp),
+                    "GITHUB_WORKSPACE": str(self.checkout), "STORE_TOKEN": "a-token",
+                    "HARNESS_E2E_ARTIFACTS_DIR": str(self.checkout / "target/harness-e2e-exact-stack")}
+        self.git = lambda *args: subprocess.run(["git", "-C", str(remote), *args], env=self.env, check=True,
+                                                capture_output=True, text=True).stdout.strip()
+        self.git("init", "-q", "-b", "cases")
+        self.git("commit", "-q", "--allow-empty", "-m", "pinned")
+        self.pin = self.git("rev-parse", "HEAD")
+        self.git("commit", "-q", "--allow-empty", "-m", "later")
+
+    def step(self, name, **env):
+        config = {"store": {"repository": "example/key", "cases": {"branch": "cases", "commit": self.pin}}}
+        (self.checkout / "scripts/lookout/ci.json").write_text(json.dumps(config))
+        script = named(load("exact-stack-e2e.yml")["jobs"]["groups"]["steps"], name)["run"]
+        return subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script], cwd=self.checkout,
+                              env={**self.env, **env}, capture_output=True, text=True, timeout=60)
+
+    def test_the_grader_starts_on_the_pinned_store_and_is_stopped(self):
+        started = self.step(START)
+        lookout = self.temp / "lookout"
+        pid = int((lookout / "watch.pid").read_text())
+        self.addCleanup(lambda: subprocess.run(["kill", str(pid)], capture_output=True))
+        self.assertEqual(started.returncode, 0, started.stderr)
+        self.assertIn("the Lookout grader is ready", started.stdout)
+        self.assertEqual((lookout / "store/.git/HEAD").read_text().strip(), self.pin)
+        config = (lookout / "store/.git/config").read_text()
+        self.assertNotIn("a-token", config)
+        self.assertNotIn("extraheader", config)
+        self.assertEqual((lookout / "store").stat().st_mode & 0o077, 0)
+        calls = self.calls.read_text()
+        self.assertIn(f"sudo chown -R root:root {lookout}/store\n", calls)
+        self.assertIn("token:\n", calls)
+        self.assertIn("python3 scripts/lookout/lk_ci.py watch ", calls)
+
+        (lookout / "work/summary.txt").write_text('{"built": 1}\n')
+        stopped = self.step(STOP)
+        self.assertEqual(stopped.returncode, 0, stopped.stderr)
+        self.assertIn('{"built": 1}', stopped.stdout)
+        self.assertNotEqual(subprocess.run(["kill", "-0", str(pid)], capture_output=True).returncode, 0)
+        self.assertIn("docker rm -f harness-e2e-lookout-grade\n", self.calls.read_text())
+        self.assertFalse(lookout.exists())
+
+    def test_a_watcher_that_ends_is_not_waited_for(self):
+        started = self.step(START, BROKEN="1")
+        self.assertEqual(started.returncode, 0, started.stderr)
+        self.assertIn("::warning::the Lookout grader is not ready", started.stdout)
+
+    def test_a_commit_the_store_does_not_hold_starts_nothing(self):
+        self.pin = "0" * 40
+        self.assertNotEqual(self.step(START).returncode, 0)
+        self.assertNotIn("python3", self.calls.read_text())
+        self.assertEqual(self.step(STOP).returncode, 0)
+        self.assertFalse((self.temp / "lookout").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

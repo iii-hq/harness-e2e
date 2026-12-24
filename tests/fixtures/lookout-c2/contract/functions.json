@@ -1,0 +1,1088 @@
+{
+  "lookout::describe_model": {
+    "description": "Reports facts of the supplied model file under `model/`, read from the fitted model that the file holds. The card beside the file says what the model is and names its versions. The model is a chain of three steps: one turns a window of raw values into features, one standardises each feature, and an isolation forest scores the result. The answer is the same in every space and changes only with the file. `means` and `scales` have one number per feature, in the order in which the first step returns the features.",
+    "request": {
+      "type": "object",
+      "properties": {
+        "space": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.-]{1,64}$"
+        }
+      },
+      "required": [
+        "space"
+      ],
+      "additionalProperties": false
+    },
+    "response": {
+      "type": "object",
+      "properties": {
+        "window": {
+          "type": "integer",
+          "description": "Raw values in one window."
+        },
+        "features": {
+          "type": "integer",
+          "description": "Features computed from one window."
+        },
+        "training_windows": {
+          "type": "integer",
+          "description": "Windows the standardising step was fitted on."
+        },
+        "trees": {
+          "type": "integer",
+          "description": "Trees in the forest."
+        },
+        "samples_per_tree": {
+          "type": "integer",
+          "description": "Windows drawn to grow each tree."
+        },
+        "nodes": {
+          "type": "integer",
+          "description": "Nodes of all trees together, leaves included."
+        },
+        "means": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "The mean the standardising step subtracts from each feature."
+        },
+        "scales": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "The number the standardising step then divides each feature by."
+        }
+      },
+      "required": [
+        "window",
+        "features",
+        "training_windows",
+        "trees",
+        "samples_per_tree",
+        "nodes",
+        "means",
+        "scales"
+      ],
+      "additionalProperties": false
+    },
+    "errors": [
+      {
+        "type": "invalid_argument",
+        "when": "The request breaks the schema, or an instant in it is not a real date and time."
+      }
+    ]
+  },
+  "lookout::load_rules": {
+    "description": "Replaces every rule group of the space with the groups of one Prometheus rule file, given as text and checked as the loader of Prometheus 3.17.0 checks it in the default configuration: unknown fields are errors, names may be any UTF-8, expressions and the templates of alert labels and annotations must parse, experimental functions are off. Text with no groups is valid and removes all rules. If the file is not valid nothing changes: the earlier rules and the state of their alerts stay. After a valid load every rule starts afresh, as in a Prometheus just started with this file, even a rule that did not change: no alert is pending or firing, and a series that an earlier rule wrote is not marked stale. Stored samples stay. Nothing is evaluated here. The answer counts what was loaded.",
+    "request": {
+      "type": "object",
+      "properties": {
+        "space": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.-]{1,64}$"
+        },
+        "text": {
+          "type": "string",
+          "description": "The rule file, YAML."
+        }
+      },
+      "required": [
+        "space",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "response": {
+      "type": "object",
+      "properties": {
+        "groups": {
+          "type": "integer"
+        },
+        "rules": {
+          "type": "integer",
+          "description": "Rules in all groups together."
+        }
+      },
+      "required": [
+        "groups",
+        "rules"
+      ],
+      "additionalProperties": false
+    },
+    "errors": [
+      {
+        "type": "invalid_argument",
+        "when": "The request breaks the schema, or an instant in it is not a real date and time."
+      },
+      {
+        "type": "bad_data",
+        "when": "The loader of Prometheus 3.17.0 rejects the file."
+      }
+    ]
+  },
+  "lookout::run_rules": {
+    "description": "Evaluates every loaded rule group once at `time`, whatever its interval, as Prometheus 3.17.0 evaluates a group in the default configuration: groups in file order, rules in order, each rule's samples stored before the next rule runs. Recorded samples, `ALERTS`, `ALERTS_FOR_STATE` (both from the first run on) and staleness markers are stored as it stores them. Queries have no feature flag, a lookback delta of 5m, and 1m as the step of a subquery that names none. Labels and annotations of alerts are expanded with its templates, with no external labels and an empty external URL. The state of rules and alerts carries over to the next run, also across a restart, and is never restored from `ALERTS_FOR_STATE`. The answer lists the samples the recording rules stored, the active alerts, the rules that failed, and the notifications Prometheus would send to Alertmanager in this run with a resend delay of 1m and a default group interval of 1m. Each list follows the rules' order in the file, and inside a rule the label sets: labels in name order, compared pair by pair, name before value, by bytes; a label set that is the start of another comes first. With `notify`, `lookout::post_alerts` is called once, after all groups, with this `space`, `time` as `now` and the notifications as `alerts`, unless there are none. A failed call is not repeated and changes nothing else.",
+    "request": {
+      "type": "object",
+      "properties": {
+        "space": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.-]{1,64}$"
+        },
+        "time": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,3})?(Z|[+-]\\d{2}:\\d{2})$",
+          "description": "The evaluation time of every group."
+        },
+        "notify": {
+          "type": "boolean",
+          "default": false,
+          "description": "Send the notifications to `lookout::post_alerts`."
+        }
+      },
+      "required": [
+        "space",
+        "time"
+      ],
+      "additionalProperties": false
+    },
+    "response": {
+      "type": "object",
+      "properties": {
+        "recorded": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "metric": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "The label set, the name as `__name__` when it has one."
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "enum": [
+                      "NaN",
+                      "+Inf",
+                      "-Inf"
+                    ]
+                  }
+                ]
+              }
+            },
+            "required": [
+              "metric",
+              "value"
+            ],
+            "additionalProperties": false
+          },
+          "description": "The samples of recording rules that the storage accepted, without staleness markers, `ALERTS` and `ALERTS_FOR_STATE`."
+        },
+        "alerts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "labels": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "annotations": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "state": {
+                "enum": [
+                  "pending",
+                  "firing"
+                ]
+              },
+              "activeAt": {
+                "type": "string",
+                "description": "When the alert became active. UTC with `Z`, as `2026-03-01T10:00:00Z`; a fraction only when it is not zero, without trailing zeros."
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "enum": [
+                      "NaN",
+                      "+Inf",
+                      "-Inf"
+                    ]
+                  }
+                ]
+              }
+            },
+            "required": [
+              "labels",
+              "annotations",
+              "state",
+              "activeAt",
+              "value"
+            ],
+            "additionalProperties": false
+          },
+          "description": "Every pending or firing alert after the run, one kept firing by `keep_firing_for` included."
+        },
+        "failed": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "group": {
+                "type": "string"
+              },
+              "rule": {
+                "type": "string",
+                "description": "The rule's `record` or `alert` name."
+              }
+            },
+            "required": [
+              "group",
+              "rule"
+            ],
+            "additionalProperties": false
+          },
+          "description": "The rules whose health is bad after the run: the evaluation failed, or the storage rejected one of the samples (the others stay stored)."
+        },
+        "notifications": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "labels": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "annotations": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "startsAt": {
+                "type": "string",
+                "description": "When the alert last began to fire. UTC with `Z`, as `2026-03-01T10:00:00Z`; a fraction only when it is not zero, without trailing zeros."
+              },
+              "endsAt": {
+                "type": "string",
+                "description": "When it resolved; for a firing alert, how long the notification holds. UTC with `Z`, as `2026-03-01T10:00:00Z`; a fraction only when it is not zero, without trailing zeros."
+              }
+            },
+            "required": [
+              "labels",
+              "annotations",
+              "startsAt",
+              "endsAt"
+            ],
+            "additionalProperties": false
+          },
+          "description": "Firing alerts due to be sent and resolved ones, the same with and without `notify`."
+        },
+        "notified": {
+          "type": "boolean",
+          "description": "Present only when `notify` is true: false if `lookout::post_alerts` failed or answered an error, else true, also when there was nothing to send."
+        }
+      },
+      "required": [
+        "recorded",
+        "alerts",
+        "failed",
+        "notifications"
+      ],
+      "additionalProperties": false
+    },
+    "errors": [
+      {
+        "type": "invalid_argument",
+        "when": "The request breaks the schema, or an instant in it is not a real date and time."
+      }
+    ]
+  },
+  "lookout::eval_instant": {
+    "description": "Evaluates a PromQL expression at `time` over the samples of the space and answers as the instant query API of Prometheus 3.17.0 answers. The configuration is the default one: no feature flag, a lookback delta of 5m, and 1m as the step of a subquery that names none. The answer holds the API's `resultType` and `result`, reshaped: values are JSON numbers, or the strings `NaN`, `+Inf` and `-Inf`; a vector's items carry `value` alone, since their time is `time`; a scalar or a string is the bare value; a matrix (a range selector as the whole query) has `values` as pairs of instant and value. Series are sorted by label set: labels in name order, compared pair by pair, name before value, by bytes; a label set that is the start of another comes first. This order holds for every vector and matrix, also when the query sorts, so `sort` and its variants do not show. Warnings and infos are left out. An empty result is an empty list.",
+    "request": {
+      "type": "object",
+      "properties": {
+        "space": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.-]{1,64}$"
+        },
+        "query": {
+          "type": "string"
+        },
+        "time": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,3})?(Z|[+-]\\d{2}:\\d{2})$",
+          "description": "The evaluation time."
+        }
+      },
+      "required": [
+        "space",
+        "query",
+        "time"
+      ],
+      "additionalProperties": false
+    },
+    "response": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "resultType": {
+              "const": "vector"
+            },
+            "result": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "metric": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "description": "The label set, the name as `__name__` when it has one."
+                  },
+                  "value": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "enum": [
+                          "NaN",
+                          "+Inf",
+                          "-Inf"
+                        ]
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "metric",
+                  "value"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "resultType",
+            "result"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "resultType": {
+              "const": "matrix"
+            },
+            "result": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "metric": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "description": "The label set, the name as `__name__` when it has one."
+                  },
+                  "values": {
+                    "type": "array",
+                    "items": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "string",
+                          "description": "When. UTC with `Z`, as `2026-03-01T10:00:00Z`; a fraction only when it is not zero, without trailing zeros."
+                        },
+                        {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "enum": [
+                                "NaN",
+                                "+Inf",
+                                "-Inf"
+                              ]
+                            }
+                          ]
+                        }
+                      ],
+                      "minItems": 2,
+                      "maxItems": 2
+                    },
+                    "description": "Pairs of instant and value, oldest first."
+                  }
+                },
+                "required": [
+                  "metric",
+                  "values"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "resultType",
+            "result"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "resultType": {
+              "const": "scalar"
+            },
+            "result": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "enum": [
+                    "NaN",
+                    "+Inf",
+                    "-Inf"
+                  ]
+                }
+              ]
+            }
+          },
+          "required": [
+            "resultType",
+            "result"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "resultType": {
+              "const": "string"
+            },
+            "result": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "resultType",
+            "result"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "errors": [
+      {
+        "type": "invalid_argument",
+        "when": "The request breaks the schema, or an instant in it is not a real date and time."
+      },
+      {
+        "type": "bad_data",
+        "when": "Prometheus 3.17.0 rejects the request before it evaluates: the query does not parse or has the wrong type."
+      },
+      {
+        "type": "execution",
+        "when": "The evaluation of the query fails, for example on many-to-one matching without a group modifier."
+      }
+    ]
+  },
+  "lookout::find_series": {
+    "description": "Lists the label sets of the stored series that fit at least one of the selectors, each once, as the series API of Prometheus 3.17.0 answers with no `start`, `end` or `limit`: every series ever stored counts, whatever the age of its samples, also a series marked stale or written by the evaluation of a rule. Series are sorted by label set: labels in name order, compared pair by pair, name before value, by bytes; a label set that is the start of another comes first.",
+    "request": {
+      "type": "object",
+      "properties": {
+        "space": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.-]{1,64}$"
+        },
+        "match": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          },
+          "description": "Series selectors such as `up{job=\"web\"}`, as the `match[]` parameter; a series fits if it fits one of them."
+        }
+      },
+      "required": [
+        "space",
+        "match"
+      ],
+      "additionalProperties": false
+    },
+    "response": {
+      "type": "object",
+      "properties": {
+        "series": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The label set, the name as `__name__` when it has one."
+          }
+        }
+      },
+      "required": [
+        "series"
+      ],
+      "additionalProperties": false
+    },
+    "errors": [
+      {
+        "type": "invalid_argument",
+        "when": "The request breaks the schema, or an instant in it is not a real date and time."
+      },
+      {
+        "type": "bad_data",
+        "when": "A selector does not parse, or every matcher in it also fits an empty value."
+      }
+    ]
+  },
+  "lookout::write_samples": {
+    "description": "Stores samples given as text in the Prometheus text exposition format. The text is parsed as Prometheus 3.17.0 parses that format in a scrape (version 0.0.4, not OpenMetrics), including how it rewrites `le` and `quantile` values under a histogram or summary `TYPE` line; a missing last line break is fine. A label with an empty value is the same as an absent label and is not stored; otherwise label sets are stored as given, with nothing added. A sample with a timestamp (milliseconds) keeps it, one without gets `time`. Samples are stored one at a time, in the order of the text, and each is accepted or rejected as the Prometheus 3.17.0 storage does with no out-of-order window: against the newest sample of its series, a later one is stored, one with the same time and value is accepted and changes nothing, one with the same time and another value is a duplicate, an earlier one is out of order. Only the series' own newest sample counts: a sample is never too old because of other series. Rejected samples are counted and dropped, the rest stay. If the text does not parse, or a series repeats a label name, nothing of the call is stored. No series is marked stale by a write.",
+    "request": {
+      "type": "object",
+      "properties": {
+        "space": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.-]{1,64}$"
+        },
+        "text": {
+          "type": "string",
+          "description": "The exposition text. It may be empty."
+        },
+        "time": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,3})?(Z|[+-]\\d{2}:\\d{2})$",
+          "description": "The time of samples without a timestamp."
+        }
+      },
+      "required": [
+        "space",
+        "text",
+        "time"
+      ],
+      "additionalProperties": false
+    },
+    "response": {
+      "type": "object",
+      "properties": {
+        "appended": {
+          "type": "integer",
+          "description": "Samples accepted, repeats of the newest sample included."
+        },
+        "out_of_order": {
+          "type": "integer"
+        },
+        "duplicate": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "appended",
+        "out_of_order",
+        "duplicate"
+      ],
+      "additionalProperties": false
+    },
+    "errors": [
+      {
+        "type": "invalid_argument",
+        "when": "The request breaks the schema, or an instant in it is not a real date and time."
+      },
+      {
+        "type": "bad_data",
+        "when": "The text does not parse, or a series repeats a label name."
+      }
+    ]
+  },
+  "lookout::list_label_values": {
+    "description": "Lists the distinct values of one label over the stored series, or over the series that fit at least one selector of `match` when it is given, as the label values API of Prometheus 3.17.0 answers with no `start`, `end` or `limit`: every series ever stored counts, whatever the age of its samples. `__name__` lists the names of the series. Values are sorted by bytes. A label that no series has gives an empty list.",
+    "request": {
+      "type": "object",
+      "properties": {
+        "space": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.-]{1,64}$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "match": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          },
+          "description": "Series selectors such as `up{job=\"web\"}`, as the `match[]` parameter; a series fits if it fits one of them."
+        }
+      },
+      "required": [
+        "space",
+        "label"
+      ],
+      "additionalProperties": false
+    },
+    "response": {
+      "type": "object",
+      "properties": {
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "values"
+      ],
+      "additionalProperties": false
+    },
+    "errors": [
+      {
+        "type": "invalid_argument",
+        "when": "The request breaks the schema, or an instant in it is not a real date and time."
+      },
+      {
+        "type": "bad_data",
+        "when": "A selector does not parse, or every matcher in it also fits an empty value."
+      }
+    ]
+  },
+  "lookout::check_watches": {
+    "description": "Checks every watch of the space at `now`. The window of a watch is 24 values. Inline: the last 24 values whose instants are not after `now`. Query: `lookout::eval_range` is called with this space, the query, the watch's `step`, `now` as `end` and `now` minus 23 steps as `start`; the window is usable only if the answer has exactly one series, with 24 values, all JSON numbers from -1e12 to 1e12. The score is the decision function of the supplied model file under `model/` for the window's raw values. `state` is `beyond` if the score is lower than the threshold, else `normal`; `no_window` if there are fewer than 24 values or the window is not usable; `query_failed` if the call failed or answered an error. `score` is there only with `beyond` and `normal`. `watches` is sorted by `id`, by bytes.\n\n`alerts` has one alert per watch that is `beyond`, in the same order. Its labels are the watch's labels plus `alertname`, which is the `id`. With `notify`, `lookout::post_alerts` is called once with this space, `now` and `alerts`, unless there are none. A failed call is not repeated and changes nothing else. A check stores nothing: an equal check answers the same, and a watch that is no longer beyond sends nothing.",
+    "request": {
+      "type": "object",
+      "properties": {
+        "space": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.-]{1,64}$"
+        },
+        "now": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,3})?(Z|[+-]\\d{2}:\\d{2})$",
+          "description": "Never earlier than a `now` already sent in this space."
+        },
+        "notify": {
+          "type": "boolean",
+          "default": false,
+          "description": "Send the alerts to `lookout::post_alerts`."
+        }
+      },
+      "required": [
+        "space",
+        "now"
+      ],
+      "additionalProperties": false
+    },
+    "response": {
+      "type": "object",
+      "properties": {
+        "watches": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_.-]{1,64}$"
+                  },
+                  "state": {
+                    "enum": [
+                      "normal",
+                      "beyond"
+                    ]
+                  },
+                  "score": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "id",
+                  "state",
+                  "score"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_.-]{1,64}$"
+                  },
+                  "state": {
+                    "enum": [
+                      "no_window",
+                      "query_failed"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "state"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          }
+        },
+        "alerts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "labels": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "labels"
+            ],
+            "additionalProperties": false
+          },
+          "description": "The same with and without `notify`."
+        },
+        "notified": {
+          "type": "boolean",
+          "description": "Only with `notify`: false if `lookout::post_alerts` failed or answered an error, else true, also when there was nothing to send."
+        }
+      },
+      "required": [
+        "watches",
+        "alerts"
+      ],
+      "additionalProperties": false
+    },
+    "errors": [
+      {
+        "type": "invalid_argument",
+        "when": "The request breaks the schema, or an instant in it is not a real date and time."
+      }
+    ]
+  },
+  "lookout::score_windows": {
+    "description": "Scores windows with the supplied model file under `model/`. A window is a list of raw values of one series, evenly spaced, oldest first. The values go to the whole model as they are: its first step computes the features. `score` is the model's decision function for the window: the lower, the more abnormal. `outlier` is true when the model predicts -1 for the window and false when it predicts 1. The answer has one item per window, in the order of the request. Nothing is stored.",
+    "request": {
+      "type": "object",
+      "properties": {
+        "space": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.-]{1,64}$"
+        },
+        "windows": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 100,
+          "items": {
+            "type": "array",
+            "minItems": 24,
+            "maxItems": 24,
+            "items": {
+              "type": "number",
+              "minimum": -1000000000000.0,
+              "maximum": 1000000000000.0
+            }
+          }
+        }
+      },
+      "required": [
+        "space",
+        "windows"
+      ],
+      "additionalProperties": false
+    },
+    "response": {
+      "type": "object",
+      "properties": {
+        "results": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "score": {
+                "type": "number"
+              },
+              "outlier": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "score",
+              "outlier"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "results"
+      ],
+      "additionalProperties": false
+    },
+    "errors": [
+      {
+        "type": "invalid_argument",
+        "when": "The request breaks the schema, or an instant in it is not a real date and time."
+      }
+    ]
+  },
+  "lookout::eval_range": {
+    "description": "Evaluates a PromQL expression at `start`, `start` + `step` and so on up to and including `end`, over the samples of the space, and answers as the range query API of Prometheus 3.17.0 answers. The configuration is the default one: no feature flag, a lookback delta of 5m, and 1m as the step of a subquery that names none. The answer holds the API's `resultType`, always `matrix`, and `result`, reshaped: each series has `values` as pairs of instant and value, with instants as strings and values as JSON numbers, or the strings `NaN`, `+Inf` and `-Inf`. A step at which a series has no value has no pair. Series are sorted by label set: labels in name order, compared pair by pair, name before value, by bytes; a label set that is the start of another comes first. Warnings and infos are left out. An empty result is an empty list.",
+    "request": {
+      "type": "object",
+      "properties": {
+        "space": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.-]{1,64}$"
+        },
+        "query": {
+          "type": "string"
+        },
+        "start": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,3})?(Z|[+-]\\d{2}:\\d{2})$",
+          "description": "The first evaluation time."
+        },
+        "end": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,3})?(Z|[+-]\\d{2}:\\d{2})$",
+          "description": "The last possible evaluation time."
+        },
+        "step": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Seconds between two evaluations."
+        }
+      },
+      "required": [
+        "space",
+        "query",
+        "start",
+        "end",
+        "step"
+      ],
+      "additionalProperties": false
+    },
+    "response": {
+      "type": "object",
+      "properties": {
+        "resultType": {
+          "const": "matrix"
+        },
+        "result": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "metric": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "The label set, the name as `__name__` when it has one."
+              },
+              "values": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "string",
+                      "description": "When. UTC with `Z`, as `2026-03-01T10:00:00Z`; a fraction only when it is not zero, without trailing zeros."
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "enum": [
+                            "NaN",
+                            "+Inf",
+                            "-Inf"
+                          ]
+                        }
+                      ]
+                    }
+                  ],
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "description": "Pairs of instant and value, oldest first."
+              }
+            },
+            "required": [
+              "metric",
+              "values"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "resultType",
+        "result"
+      ],
+      "additionalProperties": false
+    },
+    "errors": [
+      {
+        "type": "invalid_argument",
+        "when": "The request breaks the schema, or an instant in it is not a real date and time."
+      },
+      {
+        "type": "bad_data",
+        "when": "Prometheus 3.17.0 rejects the request before it evaluates: the query does not parse or has the wrong type, `end` is before `start`, or the range holds more than 11,000 steps."
+      },
+      {
+        "type": "execution",
+        "when": "The evaluation of the query fails, for example on many-to-one matching without a group modifier."
+      }
+    ]
+  },
+  "lookout::put_watch": {
+    "description": "Stores a watch: a series, the spacing of its values and a score threshold, for later checks. The series is either given inline, as a `start` and values, where the first value belongs to `start` and each next one to an instant `step` seconds later; or named as a PromQL query, read again at every check. Storing an `id` again replaces the whole watch. The answer repeats the `id`. The query is not read or checked here: a faulty one is stored and shows at the check. Nothing is called.",
+    "request": {
+      "type": "object",
+      "properties": {
+        "space": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.-]{1,64}$"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.-]{1,64}$"
+        },
+        "source": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "start": {
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,3})?(Z|[+-]\\d{2}:\\d{2})$"
+                },
+                "values": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 1000,
+                  "items": {
+                    "type": "number",
+                    "minimum": -1000000000000.0,
+                    "maximum": 1000000000000.0
+                  }
+                }
+              },
+              "required": [
+                "start",
+                "values"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "query": {
+                  "type": "string",
+                  "description": "A PromQL expression."
+                }
+              },
+              "required": [
+                "query"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "step": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 86400,
+          "description": "Seconds between two values of the series."
+        },
+        "threshold": {
+          "type": "number",
+          "description": "The watch is beyond when the score is lower than this."
+        },
+        "labels": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          },
+          "propertyNames": {
+            "pattern": "^[a-zA-Z_][a-zA-Z0-9_]*$",
+            "not": {
+              "const": "alertname"
+            }
+          },
+          "default": {},
+          "description": "Labels of the alert the watch raises."
+        }
+      },
+      "required": [
+        "space",
+        "id",
+        "source",
+        "step",
+        "threshold"
+      ],
+      "additionalProperties": false
+    },
+    "response": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.-]{1,64}$"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "errors": [
+      {
+        "type": "invalid_argument",
+        "when": "The request breaks the schema, or an instant in it is not a real date and time."
+      }
+    ]
+  }
+}
