@@ -134,6 +134,10 @@ TEST_WORKERS = {
     "canvas": {"form_flow_build", "state_machine_canvas_build"},
     "ade": {"chess_engine_build", "form_flow_build", "state_machine_canvas_build", "onboarding_tour"},
 }
+# shortcut: Canvas at its last whiteboard release, which the two tests are
+# built on: 1.0.0 is another product, with no `canvas::validate` (MOT-6305).
+# Drop the entry when the tests are rebuilt for it.
+TEST_WORKER_VERSIONS = {"canvas": "0.2.6"}
 
 
 def declared_base() -> dict[str, Any]:
@@ -1045,7 +1049,8 @@ def project_scaffold(
         if not declares(package):
             if package in containers:
                 raise ValueError(f"container {package} is already used by another worker")
-            containers[package] = {"worker": f"package://{package}", "version": DEFAULT_SELECTOR}
+            version = TEST_WORKER_VERSIONS.get(package, DEFAULT_SELECTOR)
+            containers[package] = {"worker": f"package://{package}", "version": version}
     if template is None and runtime.get("lock"):
         graphs = runtime["lock"].get("graphs") or {}
         # Only what preparation added: one the stack declares stays.

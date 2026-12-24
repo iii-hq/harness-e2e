@@ -680,10 +680,12 @@ class ReleaseControlCampaignTest(unittest.TestCase):
             {"id": "case-form-flow-build", "scenarios": ["form_flow_build"], **visual},
             {"id": "case-state-machine-canvas-build", "scenarios": ["state_machine_canvas_build"], **visual},
         ])
-        # The stack the execution assembles once carries Canvas for the suite.
+        # The stack the execution assembles once carries Canvas for the suite,
+        # at the whiteboard release the two tests are built on: not `latest`.
         shared = MODULE.project_scaffold(contract, "project-one", Path("/data"), None, {})
-        self.assertEqual(shared["containers"]["canvas"], {"worker": "package://canvas", "version": "latest",
+        self.assertEqual(shared["containers"]["canvas"], {"worker": "package://canvas", "version": "0.2.6",
                                                           "environment": {"III_TELEMETRY_ENABLED": "false"}})
+        self.assertEqual(shared["containers"]["ade"]["version"], "latest")
         ordinary = MODULE.project_scaffold(
             contract, "project-one", Path("/data"), None, {}, group_id="daily-core",
         )
