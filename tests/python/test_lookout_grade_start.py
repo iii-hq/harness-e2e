@@ -207,15 +207,6 @@ class LookoutGradeStart(unittest.TestCase):
         self.assertEqual((got["public_areas"], got["areas"]["amber"]), ({"amber": 0.5}, 0))
         self.assertEqual(self.grade(snapshot, level="L3")[0]["public_areas"], {})
 
-    def test_only_a_store_cut_for_ci_may_lack_the_index_of_the_public_cases(self):
-        level = GRADE.lk_private.level("L4")
-        with mock.patch.dict(os.environ, LOOKOUT_ISOLATION="user:4242"):
-            self.assertEqual(list(GRADE.read_public(level)), ["amber"])
-            Path(GRADE.lk_private.PRIVATE, "cases/public-index.json").unlink()
-            self.assertEqual(GRADE.read_public(level), {})
-        with self.assertRaisesRegex(FileNotFoundError, "cases/public-index.json"):
-            GRADE.read_public(level)
-
     def test_containers_added_to_the_stack_file_are_graded_with_their_source(self):
         self.answer([functions(self.contract)], containers=[
             {"container": "api", "state": "ready"},

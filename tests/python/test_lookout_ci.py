@@ -33,7 +33,7 @@ spec = importlib.util.spec_from_file_location("lk_ci", ROOT / "scripts/lookout/l
 CI = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(CI)
 PIN = json.loads((ROOT / "scripts/lookout/ci.json").read_text())["store"]["cases"]["commit"]
-L4_PIN = "b2e3f078403bf39ec026c69bcfb99741b5854c87"
+L4_PIN = "2c01ff47376e4116fc7fd1d1ad18441e4b2e8c53"
 
 
 class Case(unittest.TestCase):
@@ -441,8 +441,8 @@ class ExportStore(Case):
     def test_the_slice_names_nothing_of_the_other_domain(self):
         self.reference()
         self.export("--control")
-        self.assertEqual(self.names(), ["cases/hidden/elm_area.json", "cases/hidden/oak_area.json", "reference.tar",
-                                        "rubric.json"])
+        self.assertEqual(self.names(), ["cases/hidden/elm_area.json", "cases/hidden/oak_area.json",
+                                        "cases/public-index.json", "reference.tar", "rubric.json"])
         for path in filter(Path.is_file, self.slice.rglob("*")):
             for word in (b"yew", b"bark", b"root\"", b"lookout::root", b"L4", b"canary"):
                 self.assertNotIn(word, path.read_bytes(), path)
@@ -462,6 +462,15 @@ class ExportStore(Case):
                 mock.patch.object(lk_grade, "CACHE", str(self.tmp / "none")):
             got = lk_grade.grade(str(self.tmp / "work.tar"), "work", str(self.tmp / "graded"), "C2")
         self.assertEqual((got["areas"], got["cases"]), ({"oak_area": 0, "elm_area": 0}, {"oak-1": 0, "elm-1": 0}))
+
+    def test_the_slice_of_the_whole_product_has_no_public_case_to_grade(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            CI.main(["export-store", "--level", "L4", str(self.slice)])
+        with mock.patch.object(lk_private, "PRIVATE", str(self.slice)):
+            self.assertEqual(lk_grade.read_public(lk_private.level("L4")), {})
+        (self.slice / "cases/public-index.json").unlink()  # a store without the index is still refused
+        with mock.patch.object(lk_private, "PRIVATE", str(self.slice)), self.assertRaises(FileNotFoundError):
+            lk_grade.read_public(lk_private.level("L4"))
 
     def test_a_reference_it_cannot_cut_is_refused(self):
         self.sources["elm"] = "knot leaf twig"  # two workers name all of oak's functions

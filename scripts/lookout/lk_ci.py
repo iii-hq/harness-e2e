@@ -345,6 +345,8 @@ def export_store(args):
         {"levels": {args.level: rubric["levels"][args.level]}, "domains": domains}, indent=2) + "\n")
     for area in level["areas"]:
         shutil.copyfile(store / f"cases/hidden/{area}.json", args.folder / f"cases/hidden/{area}.json")
+    # The public cases are graded on the owner's machine alone. The grader reads their index at L4: here it is empty.
+    (args.folder / "cases/public-index.json").write_text("{}\n")
     if args.control:
         _cut_reference(store / "reference.tar", args.folder / "reference.tar", domains)
     others = set(json.loads(lk_private.CONTRACT.read_text())) - set(level["functions"])

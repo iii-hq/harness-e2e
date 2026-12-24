@@ -1227,7 +1227,7 @@ pub(crate) mod tests {
         );
         assert_eq!(l4.time(), Duration::from_secs(14_400));
         assert!(l4.task.contains("You have 240 minutes."));
-        assert_eq!(l4.store(), "b2e3f078403bf39ec026c69bcfb99741b5854c87");
+        assert_eq!(l4.store(), "2c01ff47376e4116fc7fd1d1ad18441e4b2e8c53");
         assert_eq!(l4.store(), ci["levels"]["L4"]["cases"]["commit"]);
         assert_eq!(nothing_handed_in(l4)["functions"]["of"], 28);
         assert_ne!(l4.planted(), C2.planted());

@@ -548,6 +548,9 @@ $PY -I scripts/lookout/lk_ci.py export-store --level C2 --control <fresh folder>
 $PY -I scripts/lookout/lk_ci.py export-store --level L4 <fresh folder>
 ```
 
+A slice holds an empty index of the public cases: they are graded on the owner's machine alone, and the grader,
+which reads the index at `L4`, finds none there.
+
 The command fails when the rubric or a case file names a contract function of another domain; do not push that
 folder. `reference.tar` is not checked this way: a worker of the level may call another domain, as the contract
 says. It holds the compose file and the level's workers alone. The command checks nothing else, so look through
