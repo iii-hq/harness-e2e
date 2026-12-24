@@ -680,10 +680,27 @@ class ReleaseControlCampaignTest(unittest.TestCase):
             {"id": "case-form-flow-build", "scenarios": ["form_flow_build"], **visual},
             {"id": "case-state-machine-canvas-build", "scenarios": ["state_machine_canvas_build"], **visual},
         ])
-        # The stack the execution assembles once carries Canvas for the suite.
+        # The stack the execution assembles once carries Canvas for the suite,
+        # at the whiteboard release the two tests are built on: not `latest`.
         shared = MODULE.project_scaffold(contract, "project-one", Path("/data"), None, {})
-        self.assertEqual(shared["containers"]["canvas"], {"worker": "package://canvas", "version": "latest",
+        self.assertEqual(shared["containers"]["canvas"], {"worker": "package://canvas", "version": "0.2.6",
                                                           "environment": {"III_TELEMETRY_ENABLED": "false"}})
+        self.assertEqual(shared["containers"]["ade"]["version"], "latest")
+        # A template project is scaffolded before any lock exists: Canvas is
+        # the whiteboard there too, and what the execution locked afterwards.
+        template = {"containers": {"harness": {"worker": "package://harness", "version": "1.8.17"}}}
+        templated = MODULE.project_scaffold(contract, "project-one", Path("/data"), None, {}, template)
+        self.assertEqual(templated["containers"]["canvas"]["version"], "0.2.6")
+        self.assertEqual(templated["containers"]["harness"]["version"], "latest")
+        contract["runtime"]["lock"] = lock_of({"harness": "1.9.3", "canvas": "0.2.5"})
+        templated = MODULE.project_scaffold(contract, "project-one", Path("/data"), None, {}, template)
+        self.assertEqual(templated["containers"]["canvas"]["version"], "0.2.5")
+        del contract["runtime"]["lock"]
+        # A Canvas the template declares is not the executor's: as any other
+        # template worker it runs the newest release until a lock names one.
+        template["containers"]["canvas"] = {"worker": "package://canvas", "version": "1.0.0"}
+        own = MODULE.project_scaffold(contract, "project-one", Path("/data"), None, {}, template)
+        self.assertEqual(own["containers"]["canvas"]["version"], "latest")
         ordinary = MODULE.project_scaffold(
             contract, "project-one", Path("/data"), None, {}, group_id="daily-core",
         )
