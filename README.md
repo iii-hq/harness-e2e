@@ -3632,10 +3632,22 @@ gh api repos/iii-hq/harness-e2e/actions/workflows/exact-stack-e2e.yml/dispatches
   -f 'inputs[slots]=[{"scenario_id":"lookout_build","repetition":0}]' -f 'inputs[lookout_level]=L4'
 ```
 
-The job may take up to six hours. A result names its level: `level` in the
-case's inputs and in the grade. The two levels are two definitions of the
-test and are never compared as one. The title, the summary and the criteria's
-questions describe `C2` at either level.
+At `L4` the job may take up to six hours.
+
+`R2` is the repair level: the agent gets a working product of the two domains
+of `C2` with planted defects, and 60 minutes to find and repair them. The
+delivery is graded as at `C2`, on the same cases, and scored on what it
+repairs: `built`, the mean pass rate of the three areas, as a share of the way
+from what the seed itself passes to 1. `repair_mark` (10, gate) asks for 0.7
+of that way, and `repaired` (90) gives points for the share. The seed handed
+back unchanged scores 0. The text of `repaired` says how much of the seed's
+source is still there, with the word `REWRITE` under a half; it changes no
+point.
+
+A result names its level: `level` in the case's inputs and in the grade. The
+levels are separate definitions of the test and are never compared as one.
+The title and the summary describe `C2` at every level, and so do the
+questions of the criteria at `L4`.
 
 A run cut at its limit is graded on what it left and keeps its score, with
 the status `resource_limit`. A turn that ends by itself in the minute after

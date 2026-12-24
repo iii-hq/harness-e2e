@@ -39,7 +39,7 @@ on:
         required: false
         type: string
       lookout_level:
-        description: 'The Lookout level of lookout_build (optional): empty for the default, C2, or L4, the whole product in 240 minutes'
+        description: 'The Lookout level of lookout_build (optional): empty for the default, C2; L4, the whole product in 240 minutes; or R2, a product with defects to repair in 60'
         required: false
         type: string
       subject_confinement:
@@ -101,9 +101,9 @@ jobs:
           LOOKOUT_LEVEL: ${{ inputs.lookout_level }}
         run: |
           case "$LOOKOUT_LEVEL" in
-            C2 | L4) ;;
+            C2 | L4 | R2) ;;
             *)
-              echo "::error::lookout_level takes C2 or L4, or nothing for the default"
+              echo "::error::lookout_level takes C2, L4 or R2, or nothing for the default"
               exit 1
               ;;
           esac

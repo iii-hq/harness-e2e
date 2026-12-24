@@ -1,6 +1,8 @@
 //! `lookout_build` — build an observability product as iii workers, one per
 //! domain, in 90 minutes, graded on hidden cases the runner never holds.
-//! `HARNESS_E2E_LOOKOUT_LEVEL=L4` asks for the whole product, in 240 minutes.
+//! `HARNESS_E2E_LOOKOUT_LEVEL=L4` asks for the whole product, in 240 minutes;
+//! `R2` plants a working product of the default's domains with defects in it,
+//! to find and repair in 60.
 //!
 //! The runner and the grader meet in two folders. Setup refuses to start
 //! unless the grader's `grader.json` names the same seed, answer key and
@@ -48,6 +50,7 @@ const TAR_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 /// The grader refuses more.
 const MAX_TAR: u64 = 1 << 30;
 const MAX_COMPOSE: u64 = 1 << 20;
+const MAX_SOURCE: u64 = 1 << 20;
 const LEFT_OUT: [&str; 7] = [
     "target",
     "node_modules",
@@ -67,7 +70,8 @@ const O_NONBLOCK: i32 = if cfg!(target_os = "linux") {
 const CI: &str = include_str!("../../scripts/lookout/ci.json");
 const LEVEL_VARIABLE: &str = "HARNESS_E2E_LOOKOUT_LEVEL";
 
-/// A slice of the product: its time, and the three files of the seed it cuts.
+/// A slice of the product: its time, the three files of the seed it cuts, the
+/// product the agent starts from, if any, and what is scored.
 #[derive(Debug)]
 struct Level {
     id: &'static str,
@@ -75,6 +79,8 @@ struct Level {
     task: &'static str,
     functions: &'static [u8],
     cases: &'static [u8],
+    product: &'static [(&'static str, &'static [u8])],
+    assessments: &'static [AssessmentSpec],
 }
 
 static C2: Level = Level {
@@ -83,6 +89,8 @@ static C2: Level = Level {
     task: include_str!("../../tests/fixtures/lookout-c2/TASK.md"),
     functions: include_bytes!("../../tests/fixtures/lookout-c2/contract/functions.json"),
     cases: include_bytes!("../../tests/fixtures/lookout-c2/tests/public/cases.json"),
+    product: &[],
+    assessments: ASSESSMENTS,
 };
 static L4: Level = Level {
     id: "L4",
@@ -90,6 +98,17 @@ static L4: Level = Level {
     task: include_str!("../../tests/fixtures/lookout-l4/TASK.md"),
     functions: include_bytes!("../../scripts/lookout/seed/contract/functions.json"),
     cases: include_bytes!("../../scripts/lookout/seed/tests/public/cases.json"),
+    product: &[],
+    assessments: ASSESSMENTS,
+};
+static R2: Level = Level {
+    id: "R2",
+    minutes: 60,
+    task: include_str!("../../tests/fixtures/lookout-r2/TASK.md"),
+    functions: include_bytes!("../../tests/fixtures/lookout-c2/contract/functions.json"),
+    cases: include_bytes!("../../tests/fixtures/lookout-c2/tests/public/cases.json"),
+    product: PRODUCT,
+    assessments: REPAIR_ASSESSMENTS,
 };
 
 /// The level this process runs, or why its variable names none.
@@ -109,7 +128,10 @@ impl Level {
         match value {
             "" | "C2" => Ok(&C2),
             "L4" => Ok(&L4),
-            _ => bail!("{LEVEL_VARIABLE} is {value:?}: it takes C2 or L4, and C2 is the default"),
+            "R2" => Ok(&R2),
+            _ => {
+                bail!("{LEVEL_VARIABLE} is {value:?}: it takes C2, L4 or R2, and C2 is the default")
+            }
         }
     }
 
@@ -125,6 +147,7 @@ impl Level {
             ("contract/functions.json", self.functions),
             ("tests/public/cases.json", self.cases),
         ]);
+        seed.extend(self.product);
         seed
     }
 
@@ -136,6 +159,12 @@ impl Level {
         } else {
             ci["levels"][self.id]["cases"]["commit"].clone()
         }
+    }
+
+    /// The share of the hidden cases the seed itself passes, at a level that
+    /// starts from a product.
+    fn baseline(&self) -> Option<f64> {
+        ci()["levels"][self.id]["baseline"].as_f64()
     }
 
     fn inputs(&self) -> Value {
@@ -168,13 +197,14 @@ impl Level {
     }
 }
 
-macro_rules! shared {
-    ($($path:literal,)+) => {
-        &[$(($path, include_bytes!(concat!("../../scripts/lookout/seed/", $path)) as &[u8]),)+]
+macro_rules! files {
+    ($root:literal: $($path:literal,)+) => {
+        &[$(($path, include_bytes!(concat!("../../", $root, $path)) as &[u8]),)+]
     };
 }
 /// The files of the seed every level gets.
-const SHARED: &[(&str, &[u8])] = shared! {
+const SHARED: &[(&str, &[u8])] = files! {
+    "scripts/lookout/seed/":
     "PRODUCT.md",
     "examples/ack_incident.json",
     "examples/check_watches.json",
@@ -209,6 +239,25 @@ const SHARED: &[(&str, &[u8])] = shared! {
     "model/features.py",
     "run-public-tests",
 };
+/// The product with defects that `R2` starts from.
+const PRODUCT: &[(&str, &[u8])] = files! {
+    "tests/fixtures/lookout-r2/":
+    "worker-compose.yaml",
+    "workers/lookout-anomaly/README.md",
+    "workers/lookout-anomaly/iii.worker.yaml",
+    "workers/lookout-anomaly/pyproject.toml",
+    "workers/lookout-anomaly/requirements.txt",
+    "workers/lookout-anomaly/src/__init__.py",
+    "workers/lookout-anomaly/src/main.py",
+    "workers/lookout-metrics/go.mod",
+    "workers/lookout-metrics/go.sum",
+    "workers/lookout-metrics/iii.worker.yaml",
+    "workers/lookout-metrics/main.go",
+    "workers/lookout-metrics/rules.go",
+    "workers/lookout-metrics/scripts/start.sh",
+    "workers/lookout-metrics/space.go",
+    "workers/lookout-metrics/validate.go",
+};
 
 const LEVEL_PASSED: AssessmentSpec = AssessmentSpec::gate_in(
     "level_passed",
@@ -239,6 +288,24 @@ const LANGUAGE: AssessmentSpec = AssessmentSpec::scored_in(
 )
 .labeled("Each domain in a fitting language");
 const ASSESSMENTS: &[AssessmentSpec] = &[LEVEL_PASSED, BEHAVIOUR, SPLIT, LANGUAGE];
+
+const MARK: f64 = 0.7;
+const REPAIR_MARK: AssessmentSpec = AssessmentSpec::gate_in(
+    "repair_mark",
+    10,
+    "Is at least 0.7 of what the planted defects broke repaired, with nothing else broken in exchange?",
+    EvaluationDimension::Deliverable,
+)
+.labeled("The repair mark is reached");
+const REPAIRED: AssessmentSpec = AssessmentSpec::scored_in(
+    "repaired",
+    90,
+    "How much of what the planted defects broke does the delivered folder repair, started on a clean engine? Points for the gain in the mean pass rate of the hidden cases over the product as it was handed out, as a share of the gain a full repair makes.",
+    EvaluationDimension::Deliverable,
+)
+.labeled("What the defects broke is repaired");
+const REPAIR_ASSESSMENTS: &[AssessmentSpec] = &[REPAIR_MARK, REPAIRED];
+const SEED_LINES_KEPT: &str = "seed_lines_kept";
 
 /// Where the launcher put the grader's side.
 struct Handoff {
@@ -280,6 +347,7 @@ enum Snapshot {
     HandedIn {
         sha256: String,
         at: Instant,
+        seed_lines_kept: Option<f64>,
     },
     /// The subject's own doing, so a counted 0.
     Refused(String),
@@ -348,9 +416,10 @@ impl Run {
                 let run = Arc::clone(self);
                 let handle = tokio::runtime::Handle::current();
                 match tokio::task::spawn_blocking(move || hand_in(&run, &handle)).await {
-                    Ok(Ok(sha256)) => Snapshot::HandedIn {
+                    Ok(Ok((sha256, seed_lines_kept))) => Snapshot::HandedIn {
                         sha256,
                         at: Instant::now(),
+                        seed_lines_kept,
                     },
                     Ok(Err(error)) if of_the_host(&error) => {
                         Snapshot::HostFault(format!("{error:#}"))
@@ -366,12 +435,18 @@ impl Run {
     /// the runner makes when nothing was handed in.
     async fn graded(self: &Arc<Self>, wait: Duration, poll: Duration) -> Result<Value> {
         self.cancel_timer();
+        let mut kept = None;
         let mut content = match self.snapshot().await {
             Snapshot::HostFault(error) => bail!("the snapshot could not be taken: {error}"),
             Snapshot::Refused(why) => json!({
                 "result": nothing_handed_in(self.level), "snapshot_sha256": "", "note": why,
             }),
-            Snapshot::HandedIn { sha256, at } => {
+            Snapshot::HandedIn {
+                sha256,
+                at,
+                seed_lines_kept,
+            } => {
+                kept = *seed_lines_kept;
                 let (result, note) =
                     match wait_for_result(&self.handoff.result, *at + wait, poll).await {
                         Ok(result) => (result, String::new()),
@@ -380,15 +455,19 @@ impl Run {
                 json!({"result": result, "snapshot_sha256": sha256, "note": note})
             }
         };
-        content["measurements"] = match grade(self.level, &content) {
-            Ok(grade) => json!([
-                {"id": "built", "value": grade.built, "unit": "ratio"},
-                {"id": "split_score", "value": grade.split_score, "unit": "ratio"},
-                {"id": "language_score", "value": grade.language_score, "unit": "ratio"},
-                {"id": "grader_seconds", "value": grade.grader.seconds, "unit": "s"},
-            ]),
-            Err(_) => json!([]),
+        let mut measurements = match grade(self.level, &content) {
+            Ok(grade) => vec![
+                json!({"id": "built", "value": grade.built, "unit": "ratio"}),
+                json!({"id": "split_score", "value": grade.split_score, "unit": "ratio"}),
+                json!({"id": "language_score", "value": grade.language_score, "unit": "ratio"}),
+                json!({"id": "grader_seconds", "value": grade.grader.seconds, "unit": "s"}),
+            ],
+            Err(_) => Vec::new(),
         };
+        measurements.extend(
+            kept.map(|kept| json!({"id": SEED_LINES_KEPT, "value": kept, "unit": "ratio"})),
+        );
+        content["measurements"] = measurements.into();
         Ok(content)
     }
 }
@@ -498,7 +577,7 @@ impl Scenario for LookoutBuild {
                 max_validation_retries: None,
             },
             denied_functions: &[],
-            criteria: assessment::criteria(ASSESSMENTS),
+            criteria: assessment::criteria(chosen().assessments),
         }
     }
 
@@ -736,8 +815,9 @@ fn read_compose(path: &Path) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-/// Writes the snapshot to the out folder and returns the digest of its bytes.
-fn hand_in(run: &Run, handle: &tokio::runtime::Handle) -> Result<String> {
+/// Writes the snapshot to the out folder and returns the digest of its bytes,
+/// with what is left of the seed's source in it.
+fn hand_in(run: &Run, handle: &tokio::runtime::Handle) -> Result<(String, Option<f64>)> {
     let Handoff { out, compose, .. } = &run.handoff;
     let stack_cut = read_compose(compose)?;
     let trial = serde_json::to_vec(&json!({
@@ -779,6 +859,7 @@ fn hand_in(run: &Run, handle: &tokio::runtime::Handle) -> Result<String> {
         }
         bail!(why);
     }
+    let seed_lines_kept = seed_lines_kept(run.level, &tree);
     fs::remove_dir_all(&tree)?;
     ensure!(
         fs::metadata(&archive)?.len() <= MAX_TAR,
@@ -795,7 +876,58 @@ fn hand_in(run: &Run, handle: &tokio::runtime::Handle) -> Result<String> {
         files.insert(name, hex(bytes));
     }
     fs::write(out.join("ready"), "").context("write ready")?;
-    Ok(digest(&files))
+    Ok((digest(&files), seed_lines_kept))
+}
+
+/// The share of the product's source lines, each occurrence counted once, that
+/// the workers in `tree` still have: a rewrite keeps few. `None` at a level
+/// with no product.
+fn seed_lines_kept(level: &Level, tree: &Path) -> Option<f64> {
+    fn lines(bytes: &[u8]) -> impl Iterator<Item = &[u8]> {
+        bytes
+            .split(|byte| *byte == b'\n')
+            .map(<[u8]>::trim_ascii)
+            .filter(|line| !line.is_empty())
+    }
+    let source = |path: &Path| {
+        path.extension()
+            .is_some_and(|extension| extension == "go" || extension == "py")
+    };
+    let mut missing = HashMap::<&[u8], usize>::new();
+    for line in (level.product.iter())
+        .filter(|(path, _)| source(Path::new(path)))
+        .flat_map(|(_, bytes)| lines(bytes))
+    {
+        *missing.entry(line).or_default() += 1;
+    }
+    let all: usize = missing.values().sum();
+    if all == 0 {
+        return None;
+    }
+    let mut folders = vec![tree.join("workers")];
+    // The agent may have left a link there.
+    folders.retain(|folder| fs::symlink_metadata(folder).is_ok_and(|found| found.is_dir()));
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+            let (path, Ok(found)) = (entry.path(), entry.metadata()) else {
+                continue;
+            };
+            if found.is_dir() {
+                // Installed packages, as in `.deps`, are not the agent's source.
+                if !entry.file_name().as_encoded_bytes().starts_with(b".") {
+                    folders.push(path);
+                }
+            } else if found.is_file() && found.len() <= MAX_SOURCE && source(&path) {
+                for line in lines(&fs::read(&path).unwrap_or_default()) {
+                    if let Some(left) = missing.get_mut(line) {
+                        *left = left.saturating_sub(1);
+                    }
+                }
+            }
+        }
+    }
+    let missing: usize = missing.values().sum();
+    Some((all - missing) as f64 / all as f64)
 }
 
 /// Copies the regular files, folders and links of `from`, without the folders
@@ -991,24 +1123,44 @@ fn evaluation(level: &Level, content: &Value) -> Result<ObjectiveEvaluation> {
             return Ok(ObjectiveEvaluation {
                 infrastructure_error: Some(reason.clone()),
                 ..assessment::build_evaluation(
-                    ASSESSMENTS.iter().map(|spec| spec.unverified(&reason)),
+                    (level.assessments.iter()).map(|spec| spec.unverified(&reason)),
                 )
             });
         }
     };
-    let points = |spec: AssessmentSpec, name: &str, share: f64| {
-        // The share is a mean rounded to 9 decimals: 60 x 0.333333333 comes out 2e-8 under 20.
-        let points = (f64::from(spec.weight()) * share + 1e-7).floor() as u8;
+    let points = |spec: AssessmentSpec, name: &str, share: f64, slack: f64| {
+        let points = (f64::from(spec.weight()) * share + slack).floor() as u8;
         spec.award(points, format!("{name} {share:.3}, stage {}", grade.stage))
     };
+    if let Some(baseline) = level.baseline() {
+        let repaired = ((grade.built - baseline) / (1.0 - baseline)).clamp(0.0, 1.0);
+        let mut name = format!("built {:.3}, the seed {baseline:.3}, ", grade.built);
+        let kept = (content["measurements"].as_array().into_iter().flatten())
+            .find(|measurement| measurement["id"] == SEED_LINES_KEPT)
+            .and_then(|measurement| measurement["value"].as_f64());
+        if let Some(kept) = kept {
+            let rewrite = if kept < 0.5 { " REWRITE" } else { "" };
+            let _ = write!(name, "seed lines kept {kept:.2}{rewrite}, ");
+        }
+        return Ok(assessment::build_evaluation([
+            REPAIR_MARK.full_or_zero(
+                repaired + 1e-7 >= MARK,
+                format!("repaired {repaired:.3}, stage {}", grade.stage),
+            ),
+            // The division by what the seed lacks grows the rounding of `built`:
+            // 90 x repaired can come out 1e-6 under a whole point.
+            points(REPAIRED, &format!("{name}repaired"), repaired, 1e-5)?,
+        ]));
+    }
     Ok(assessment::build_evaluation([
         LEVEL_PASSED.full_or_zero(
             grade.pass,
             format!("stage {}, missed: [{}]", grade.stage, grade.fail.join(", ")),
         ),
-        points(BEHAVIOUR, "built", grade.built)?,
-        points(SPLIT, "split score", grade.split_score)?,
-        points(LANGUAGE, "language score", grade.language_score)?,
+        // A share is a mean rounded to 9 decimals: 60 x 0.333333333 comes out 2e-8 under 20.
+        points(BEHAVIOUR, "built", grade.built, 1e-7)?,
+        points(SPLIT, "split score", grade.split_score, 1e-7)?,
+        points(LANGUAGE, "language score", grade.language_score, 1e-7)?,
     ]))
 }
 
@@ -1021,6 +1173,7 @@ pub(crate) mod tests {
 
     const SEED_SHA256: &str = "b35d2007af149da8e22a8f25591ac1c13929b47f60cca7477c253059537734bd";
     const L4_SEED_SHA256: &str = "1544a1673cf49ede330b5ff352eb03ae300093f85cda2fc5d39eb66adada13cd";
+    const R2_SEED_SHA256: &str = "a9397223f0518d59fd075ec290ec68d07e0873660e05705d4296954ce52db421";
     const HOUR: Duration = Duration::from_secs(3_600);
     const TICK: Duration = Duration::from_millis(10);
 
@@ -1126,6 +1279,184 @@ pub(crate) mod tests {
         assert_eq!(scored(result).0[1], Some(20));
     }
 
+    /// The points at R2 of a delivery that passes `built` of the hidden cases
+    /// and keeps `kept` of the seed's lines, and the text of the second one.
+    fn repaired(built: f64, kept: Option<f64>) -> (Vec<Option<u8>>, CompletionState, String) {
+        let mut result = varied("/built", json!(built));
+        result["level"] = json!("R2");
+        // The marks of C2 are not used.
+        result["pass"] = json!(false);
+        result["split_score"] = json!(0.0);
+        let measurements: Vec<_> = (kept.iter())
+            .map(|kept| json!({"id": SEED_LINES_KEPT, "value": kept, "unit": "ratio"}))
+            .collect();
+        let content = json!({
+            "result": result, "snapshot_sha256": "mine", "note": "", "measurements": measurements,
+        });
+        let evaluation = evaluation(&R2, &content).unwrap();
+        (
+            (evaluation.awards.iter())
+                .map(|award| award.awarded)
+                .collect(),
+            assessment::completion(R2.assessments, &evaluation),
+            evaluation.awards[1].reason.clone(),
+        )
+    }
+
+    #[test]
+    fn a_repair_is_scored_over_the_seed() {
+        let baseline = R2.baseline().unwrap();
+        let built = |share: f64| baseline + share * (1.0 - baseline);
+        for (built, points, completion) in [
+            (0.0, [0, 0], CompletionState::TaskIncomplete),
+            (baseline - 0.1, [0, 0], CompletionState::TaskIncomplete),
+            (baseline, [0, 0], CompletionState::TaskIncomplete),
+            (built(0.3333), [0, 29], CompletionState::TaskIncomplete),
+            (built(1.0 / 3.0), [0, 30], CompletionState::TaskIncomplete),
+            // As the grader writes them, rounded to 9 decimals.
+            (
+                (built(1.0 / 3.0) * 1e9).round() / 1e9,
+                [0, 30],
+                CompletionState::TaskIncomplete,
+            ),
+            (
+                (built(2.0 / 3.0) * 1e9).round() / 1e9,
+                [0, 60],
+                CompletionState::TaskIncomplete,
+            ),
+            (built(0.699), [0, 62], CompletionState::TaskIncomplete),
+            (built(0.7), [10, 63], CompletionState::Completed),
+            (1.0, [10, 90], CompletionState::Completed),
+        ] {
+            let (awards, state, _) = repaired(built, None);
+            assert_eq!(awards, points.map(Some), "{built}");
+            assert_eq!(state, completion, "{built}");
+        }
+        assert_eq!(
+            (C2.baseline(), L4.baseline()),
+            (None, None),
+            "the other levels start from no product"
+        );
+    }
+
+    #[test]
+    fn a_rewrite_is_named_and_changes_no_point() {
+        for (kept, text) in [
+            (
+                Some(0.93),
+                "seed lines kept 0.93, repaired 1.000, stage graded",
+            ),
+            (Some(0.5), "seed lines kept 0.50, repaired"),
+            (Some(0.25), "seed lines kept 0.25 REWRITE, repaired"),
+        ] {
+            let (awards, _, reason) = repaired(1.0, kept);
+            assert_eq!(awards, [Some(10), Some(90)]);
+            assert!(reason.contains(text), "{reason}");
+        }
+        assert!(!repaired(1.0, None).2.contains("seed lines"));
+    }
+
+    #[test]
+    fn a_repair_with_no_grade_of_its_own_is_scored_as_at_the_other_levels() {
+        for (result, awards) in [
+            (varied("/snapshot_sha256", json!("theirs")), [Some(0); 2]),
+            (nothing_handed_in(&R2), [Some(0); 2]),
+            (varied("/grader/error", json!("timeout")), [None; 2]),
+            (Value::Null, [None; 2]),
+        ] {
+            let mut content = json!({"result": result, "snapshot_sha256": "mine", "note": ""});
+            if !content["result"].is_null() {
+                content["result"]["level"] = json!("R2");
+            }
+            let evaluation = evaluation(&R2, &content).unwrap();
+            let found: Vec<_> = (evaluation.awards.iter())
+                .map(|award| (award.id.as_str(), award.awarded))
+                .collect();
+            assert_eq!(found, [("repair_mark", awards[0]), ("repaired", awards[1])]);
+            assert_eq!(
+                evaluation.infrastructure_error.is_some(),
+                awards[0].is_none()
+            );
+        }
+    }
+
+    #[test]
+    fn the_seed_lines_kept_tell_a_repair_from_a_rewrite() {
+        static LEVEL: Level = Level {
+            product: &[
+                ("workers/a/main.go", b"one\n\ttwo\n\n}\n}\n"),
+                ("workers/b/main.py", b"three\nfour\n"),
+                ("workers/a/go.mod", b"not source\n"),
+            ],
+            ..R2
+        };
+        let temporary = tempfile::tempdir().unwrap();
+        let write = |path: &str, text: &str| {
+            let path = temporary.path().join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        };
+        let kept = || seed_lines_kept(&LEVEL, temporary.path()).unwrap();
+        assert_eq!(kept(), 0.0);
+        // Outside `workers/`, not source, over the limit, installed or a link:
+        // none counts.
+        write("main.go", "one\n");
+        write(
+            "workers/a/.deps/package/x.py",
+            "one\ntwo\n}\n}\nthree\nfour\n",
+        );
+        std::os::unix::fs::symlink("../../main.go", temporary.path().join("workers/a/link.go"))
+            .unwrap();
+        write("workers/a/notes.txt", "one\n");
+        write("workers/a/big.go", &"one\n".repeat(1 << 19));
+        assert_eq!(kept(), 0.0);
+        for (path, bytes) in LEVEL.product {
+            write(path, std::str::from_utf8(bytes).unwrap());
+        }
+        assert_eq!(kept(), 1.0);
+        write("workers/c/more.py", "one\nadded\n");
+        assert_eq!(kept(), 1.0);
+        // Moved and indented lines are kept; one of the two braces is not.
+        fs::remove_dir_all(temporary.path().join("workers")).unwrap();
+        write("workers/c/new.go", "  two\none\none\n}\nadded\r\n");
+        assert_eq!(kept(), 0.5);
+        fs::rename(
+            temporary.path().join("workers"),
+            temporary.path().join("elsewhere"),
+        )
+        .unwrap();
+        std::os::unix::fs::symlink("elsewhere", temporary.path().join("workers")).unwrap();
+        assert_eq!(kept(), 0.0);
+        for level in [&C2, &L4] {
+            assert_eq!(seed_lines_kept(level, temporary.path()), None);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_repair_hands_in_the_share_of_the_seed_it_kept() {
+        let (_temporary, run) = planted_at(&R2);
+        for (path, bytes) in R2.product {
+            let path = run.work.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, bytes).unwrap();
+        }
+        let content = run.graded(Duration::ZERO, TICK).await.unwrap();
+        assert_eq!(
+            content["measurements"],
+            json!([{"id": "seed_lines_kept", "value": 1.0, "unit": "ratio"}])
+        );
+        let mut result = reference();
+        result["level"] = json!("R2");
+        result["snapshot_sha256"] = content["snapshot_sha256"].clone();
+        fs::write(run.handoff.result.join("result.json"), result.to_string()).unwrap();
+        let content = run.graded(HOUR, HOUR).await.unwrap();
+        assert_eq!(content["measurements"].as_array().unwrap().len(), 5);
+        let evaluation = evaluation(&R2, &content).unwrap();
+        assert!(evaluation.awards[1]
+            .reason
+            .contains("seed lines kept 1.00, "));
+    }
+
     #[test]
     fn a_snapshot_the_runner_did_not_write_scores_0() {
         let foreign = varied("/snapshot_sha256", json!("theirs"));
@@ -1164,23 +1495,33 @@ pub(crate) mod tests {
     #[test]
     fn the_embedded_seed_is_the_one_on_disk() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let mut on_disk = Vec::new();
-        let mut folders = vec![root.join("scripts/lookout/seed")];
-        while let Some(folder) = folders.pop() {
-            for name in names(&folder) {
-                let path = folder.join(&name);
-                if path.is_dir() && name != "__pycache__" {
-                    folders.push(path);
-                } else if path.is_file() && name != ".DS_Store" {
-                    let path = path
-                        .strip_prefix(root.join("scripts/lookout/seed"))
-                        .unwrap();
-                    on_disk.push(path.to_str().unwrap().to_string());
+        let files = |top: &str| {
+            let mut on_disk = Vec::new();
+            let mut folders = vec![root.join(top)];
+            while let Some(folder) = folders.pop() {
+                for name in names(&folder) {
+                    let path = folder.join(&name);
+                    if path.is_dir() && name != "__pycache__" {
+                        folders.push(path);
+                    } else if path.is_file() && name != ".DS_Store" {
+                        let path = path.strip_prefix(root.join(top)).unwrap();
+                        on_disk.push(path.to_str().unwrap().to_string());
+                    }
                 }
             }
-        }
-        on_disk.sort();
-        for (level, sha256) in [(&C2, SEED_SHA256), (&L4, L4_SEED_SHA256)] {
+            on_disk.sort();
+            on_disk
+        };
+        let mut product = files("tests/fixtures/lookout-r2");
+        product.retain(|path| path != "TASK.md");
+        for (level, sha256, product) in [
+            (&C2, SEED_SHA256, vec![]),
+            (&L4, L4_SEED_SHA256, vec![]),
+            (&R2, R2_SEED_SHA256, product),
+        ] {
+            let mut on_disk = files("scripts/lookout/seed");
+            on_disk.extend(product);
+            on_disk.sort();
             let mut embedded: Vec<_> = (level.seed().iter())
                 .map(|(path, _)| path.to_string())
                 .collect();
@@ -1195,7 +1536,7 @@ pub(crate) mod tests {
 
     /// The default is the test as it was before the level was an option.
     #[test]
-    fn the_level_is_c2_by_default_and_l4_when_named() {
+    fn the_level_is_c2_by_default_and_another_when_named() {
         for value in ["", "C2"] {
             assert_eq!(Level::named(value).unwrap().id, ci()["level"]);
         }
@@ -1231,13 +1572,26 @@ pub(crate) mod tests {
         assert_eq!(l4.store(), ci["levels"]["L4"]["cases"]["commit"]);
         assert_eq!(nothing_handed_in(l4)["functions"]["of"], 28);
         assert_ne!(l4.planted(), C2.planted());
+
+        let r2 = Level::named("R2").unwrap();
+        assert_eq!(
+            r2.inputs(),
+            json!({"task": "lookout-build", "level": "R2", "minutes": 60, "seed_sha256": R2_SEED_SHA256})
+        );
+        assert_eq!(r2.time(), Duration::from_secs(3_600));
+        assert!(r2.task.contains("You have 60 minutes."));
+        // Graded as C2, on the same slice of the answer key.
+        assert_eq!(r2.store(), C2.store());
+        assert_eq!(ci["levels"]["R2"]["graded_as"], "C2");
+        assert_eq!((r2.functions, r2.cases), (C2.functions, C2.cases));
+        assert!((0.0..1.0).contains(&r2.baseline().unwrap()));
     }
 
     #[test]
     fn another_level_is_refused_by_name() {
-        for value in ["l4", "L3", "L4 ", "C2,L4"] {
+        for value in ["l4", "L3", "L4 ", "C2,L4", "r2"] {
             let error = Level::named(value).unwrap_err().to_string();
-            for part in ["HARNESS_E2E_LOOKOUT_LEVEL", value, "C2 or L4"] {
+            for part in ["HARNESS_E2E_LOOKOUT_LEVEL", value, "C2, L4 or R2"] {
                 assert!(error.contains(part), "{error}");
             }
         }
@@ -1248,7 +1602,7 @@ pub(crate) mod tests {
     async fn the_scenario_runs_the_level_its_variable_names() {
         const CHILD: &str = "HARNESS_E2E_LOOKOUT_LEVEL_TEST_CHILD";
         if std::env::var_os(CHILD).is_none() {
-            for value in ["L4", "L3"] {
+            for value in ["L4", "R2", "L3"] {
                 let temporary = tempfile::tempdir().unwrap();
                 let at = |name: &str| temporary.path().join(name);
                 fs::create_dir(at("result")).unwrap();
@@ -1276,12 +1630,14 @@ pub(crate) mod tests {
         let run_id = "level";
         let context = E2eContext::from_client(iii_sdk::IIIClient::new("ws://127.0.0.1:1"));
         let result = Handoff::from_env().unwrap().result;
+        let named = Level::named(&std::env::var(LEVEL_VARIABLE).unwrap());
+        let level = *named.as_ref().unwrap_or(&&L4);
         let ready = json!({
-            "schema": 1, "level": "L4", "store": L4.store(), "grader": ci()["grader"], "seed": L4_SEED_SHA256,
+            "schema": 1, "level": level.id, "store": level.store(), "grader": ci()["grader"], "seed": seed_digest(level),
         });
         fs::write(result.join("grader.json"), ready.to_string()).unwrap();
         let setup = LookoutBuild.setup(&context, run_id).await;
-        if std::env::var(LEVEL_VARIABLE).unwrap() != "L4" {
+        if named.is_err() {
             let error = setup.unwrap_err().to_string();
             assert!(error.contains(LEVEL_VARIABLE), "{error}");
             assert!(run_of(run_id).is_none() && !FOLDER.workspace(run_id).exists());
@@ -1289,15 +1645,16 @@ pub(crate) mod tests {
         }
         setup.unwrap();
         let run = run_of(run_id).unwrap();
-        assert_eq!(run.level.id, "L4");
+        assert_eq!(run.level.id, level.id);
         assert_eq!(
             fs::read_to_string(run.work.join("TASK.md")).unwrap(),
-            L4.task
+            level.task
         );
-        assert_eq!(LookoutBuild.case(0).unwrap().inputs, L4.inputs());
-        assert_eq!(LookoutBuild.planted_state(run_id), Some(L4.planted()));
-        assert_eq!(LookoutBuild.spec(run_id).prompt, L4.task);
-        for (level, graded) in [("L4", true), ("C2", false)] {
+        assert_eq!(LookoutBuild.case(0).unwrap().inputs, level.inputs());
+        assert_eq!(LookoutBuild.planted_state(run_id), Some(level.planted()));
+        let spec = LookoutBuild.spec(run_id);
+        assert_eq!(spec.prompt, level.task);
+        for (level, graded) in [(level.id, true), ("C2", false)] {
             let content = json!({
                 "result": varied("/level", json!(level)), "snapshot_sha256": "mine", "note": "",
                 "measurements": [],
@@ -1314,6 +1671,12 @@ pub(crate) mod tests {
                 .await
                 .unwrap();
             assert_eq!(evaluation.infrastructure_error.is_none(), graded, "{level}");
+            assert_eq!(
+                (evaluation.awards.iter())
+                    .map(|award| &award.id)
+                    .collect::<Vec<_>>(),
+                spec.criteria.iter().map(|spec| spec.id).collect::<Vec<_>>()
+            );
         }
         LookoutBuild.cleanup(&context, run_id).await.unwrap();
     }
@@ -1325,6 +1688,8 @@ pub(crate) mod tests {
             (&C2, "L4", false),
             (&L4, "L4", true),
             (&L4, "C2", false),
+            (&R2, "R2", true),
+            (&R2, "C2", false),
         ] {
             let content = json!({
                 "result": varied("/level", json!(id)), "snapshot_sha256": "mine", "note": "",
@@ -1386,7 +1751,7 @@ pub(crate) mod tests {
             })
         };
         assert!(check_grader(&C2, temporary.path()).is_err());
-        for (level, another) in [(&C2, &L4), (&L4, &C2)] {
+        for (level, another) in [(&C2, &L4), (&L4, &C2), (&R2, &L4)] {
             let check = |text: &str| {
                 fs::write(temporary.path().join("grader.json"), text).unwrap();
                 check_grader(level, temporary.path())
@@ -1601,12 +1966,13 @@ pub(crate) mod tests {
         // The snapshot began with the stop, and cancelling now must not end it.
         assert!(run.snapshot.get().is_none());
         let content = run.graded(Duration::ZERO, TICK).await.unwrap();
-        let Some(Snapshot::HandedIn { sha256, at }) = run.snapshot.get().cloned() else {
-            panic!("{:?}", run.snapshot.get());
+        let taken = run.snapshot.get().cloned().unwrap();
+        let Snapshot::HandedIn { sha256, .. } = &taken else {
+            panic!("{taken:?}");
         };
         assert_eq!(content["snapshot_sha256"], sha256.as_str());
         fs::write(run.work.join("late"), "x").unwrap();
-        assert_eq!(*run.snapshot().await, Snapshot::HandedIn { sha256, at });
+        assert_eq!(*run.snapshot().await, taken);
     }
 
     #[tokio::test]
