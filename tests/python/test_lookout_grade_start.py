@@ -357,8 +357,16 @@ class LookoutGradeStart(unittest.TestCase):
         bomb = "a0: &a0 [x, x, x, x, x, x, x, x, x, x]\n" + "".join(
             f"a{n}: &a{n} [{', '.join([f'*a{n - 1}'] * 10)}]\n" for n in range(1, 30))
         got, started = self.grade(self.snapshot(bomb + "containers: {api: {worker: path://api}}\n"))
-        self.assertRegex(got["breaches"][0], "^worker-compose.yaml does not load: it holds too many values")
+        self.assertRegex(got["breaches"][0], "^worker-compose.yaml does not load: it is too large once")
         self.assertIsNone(started)
+        # One long string used many times is as large, in any container YAML can make.
+        for long, many in (("{}", "[{}]"), ("!!set {{? {}}}", "[{}]"), ("{}", "!!omap [k: [{}]]")):
+            text = f"s: &s {long.format('x' * 4096)}\nall: {many.format(', '.join(['*s'] * 5000))}\n"
+            path = self.snapshot(text) + "/work/worker-compose.yaml"
+            with self.subTest(long + many), self.assertRaisesRegex(ValueError, "too large once"):
+                GRADE._read_yaml(path)
+        with mock.patch.object(GRADE, "YAML_SIZE", 8), self.assertRaisesRegex(ValueError, "^it is too large$"):
+            GRADE._read_yaml(path)
         # An alias used a few times is what Compose files do.
         shared = "x: &env {A: '1'}\ncontainers: {api: {worker: path://api, environment: *env}}\n"
         self.assertEqual(GRADE._read_yaml(self.snapshot(shared) + "/work/worker-compose.yaml")["containers"]["api"]
