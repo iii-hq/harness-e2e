@@ -3006,7 +3006,14 @@ async fn execute(
     // Harness's own checks read the dispatched arguments where they need them.
     let mut observation = observation.unbatched(report.child_transcripts.values());
     if !observation.case.deliverable_contract.artifacts.is_empty() {
-        let captured = module.capture(context, &observation, run_id).await;
+        let Some(captured) =
+            capture_unless_cancelled(context, module, &observation, run_id, control).await
+        else {
+            return Err(subject_failure(
+                FailurePhase::Collect,
+                crate::report::EXECUTION_CANCELLED.into(),
+            ));
+        };
         let captured =
             capture_assets_before_cleanup(captured, &observation, spec.id, output, report).await?;
         report.scenario_measurements = captured_measurements(&captured).map_err(|error| {
@@ -3724,6 +3731,27 @@ fn failure_after_capture(
     }
 }
 
+/// The scenario's capture. `None` is the operator's cancellation: it ends a
+/// capture that can be the wait for a grade, and one that returned as the
+/// cancellation landed, so that a cancelled run reads no grade and records no
+/// failure of a capture the cancellation broke.
+async fn capture_unless_cancelled(
+    context: &E2eContext,
+    module: &dyn Scenario,
+    observation: &ScenarioObservation,
+    attempt_id: &str,
+    control: Option<&SuiteControl>,
+) -> Option<anyhow::Result<Vec<crate::scenarios::CapturedDeliverable>>> {
+    if !module.grades_cut_subjects() {
+        return Some(module.capture(context, observation, attempt_id).await);
+    }
+    let captured = tokio::select! {
+        captured = module.capture(context, observation, attempt_id) => captured,
+        () = cancelled_by_operator(control) => return None,
+    };
+    ensure_not_cancelled(control).ok().map(|()| captured)
+}
+
 /// Returns once the operator cancels the execution.
 async fn cancelled_by_operator(control: Option<&SuiteControl>) {
     let Some(control) = control else {
@@ -3765,11 +3793,10 @@ async fn capture_confirmed_failed_subject_assets(
         return false;
     }
     let attempt_id = report.attempt_id.clone();
-    let captured = tokio::select! {
-        captured = module.capture(context, &observation, &attempt_id) => captured,
-        // An operator's cancellation grades nothing, whenever it comes: a cut
-        // subject's capture can be the wait for its grade.
-        () = cancelled_by_operator(control), if graded => return true,
+    let Some(captured) =
+        capture_unless_cancelled(context, module, &observation, &attempt_id, control).await
+    else {
+        return true;
     };
     let captured = match capture_assets_before_cleanup(
         captured,
@@ -3793,9 +3820,6 @@ async fn capture_confirmed_failed_subject_assets(
         }
     };
     if graded {
-        if ensure_not_cancelled(control).is_err() {
-            return true;
-        }
         match captured_measurements(&captured) {
             Ok(measurements) => report.scenario_measurements = measurements,
             Err(error) => {
@@ -4661,6 +4685,9 @@ mod tests {
         report.evidence[0].verify(output.path()).unwrap();
     }
 
+    /// Told when a `wait` capture began.
+    static GRADE_AWAITED: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
     /// A scenario stopped at its deadline, with and without the switch.
     struct CutSubject {
         graded: bool,
@@ -4705,6 +4732,7 @@ mod tests {
                 anyhow::bail!("no result in time");
             }
             if self.broken == "wait" {
+                GRADE_AWAITED.notify_one();
                 std::future::pending::<()>().await;
             }
             let mut captured = PartialAssetCapture
@@ -5073,8 +5101,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_operator_cancellation_ends_the_wait_for_a_cut_subjects_grade() {
-        let context = E2eContext::from_client(iii_sdk::IIIClient::new("ws://127.0.0.1:1"));
-        let output = tempfile::tempdir().unwrap();
+        let context = session_engine(None).await;
         let (events, _events) = mpsc::channel(1);
         let (cancel, cancellation) = watch::channel(false);
         let control = SuiteControl {
@@ -5083,35 +5110,30 @@ mod tests {
             events,
             cancellation,
         };
-        let mut report = resource_limited_report();
-        let (spec, case) = (failed_capture_spec(), failed_capture_case());
-        let status = terminal_status(TurnStatus::Failed, Vec::new());
-        let grading = capture_confirmed_failed_subject_assets(
-            &context,
-            &CutSubject {
-                graded: true,
-                broken: "wait",
-            },
-            &spec,
-            &case,
-            &status,
-            Some(&control),
-            false,
-            output.path(),
-            &mut report,
-        );
+        let waiting = &CutSubject {
+            graded: true,
+            broken: "wait",
+        };
+        // Cut at its deadline, then cancelled while its grade is awaited.
+        let deadline = Some(SUBJECT_DEADLINE.into());
+        let grading = finish_cut_run(&context, waiting, deadline, Some(&control));
         let cancelling = async {
-            tokio::time::sleep(Duration::from_millis(50)).await;
+            GRADE_AWAITED.notified().await;
             cancel.send(true).unwrap();
         };
-        let (cancelled, ()) = tokio::time::timeout(Duration::from_secs(5), async {
+        let (report, ()) = tokio::time::timeout(Duration::from_secs(10), async {
             tokio::join!(grading, cancelling)
         })
         .await
         .expect("the wait ends with the cancellation");
-        assert!(cancelled);
+        assert_eq!(report.failures.len(), 1);
+        assert_eq!(report.failures[0].code, "execution_cancelled");
+        assert_eq!(
+            report.cause,
+            Some(crate::report::RunCause::OperatorCancelled)
+        );
+        assert_eq!(report.score, None);
         assert!(report.deliverables.is_empty() && report.scenario_measurements.is_empty());
-        assert_eq!((report.score, report.failures.len()), (Some(17), 0));
     }
 
     #[tokio::test]
