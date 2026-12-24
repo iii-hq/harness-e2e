@@ -293,7 +293,7 @@ const MARK: f64 = 0.7;
 const REPAIR_MARK: AssessmentSpec = AssessmentSpec::gate_in(
     "repair_mark",
     10,
-    "Is at least 0.7 of what the planted defects broke repaired, with nothing else broken in exchange?",
+    "Is the net gain at least 0.7 of the gain a full repair makes? What the delivery breaks itself counts against what it repairs.",
     EvaluationDimension::Deliverable,
 )
 .labeled("The repair mark is reached");
