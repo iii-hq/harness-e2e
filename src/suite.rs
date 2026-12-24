@@ -2867,7 +2867,7 @@ async fn execute(
                     capture_partial_observation(context, session_id, report).await;
                     // A subject failure still counts in Trends.
                     capture_harness_trends(context, session_id, report, HARNESS_TREND_READS).await;
-                    capture_failed_subject_assets(
+                    let cancelled = capture_failed_subject_assets(
                         context,
                         module,
                         spec,
@@ -2880,7 +2880,7 @@ async fn execute(
                         report,
                     )
                     .await;
-                    return Err(failure);
+                    return Err(failure_after_capture(module, failure, cancelled));
                 }
             },
         );
@@ -3665,16 +3665,16 @@ async fn capture_failed_subject_assets(
     foreign: bool,
     settle_grace: Duration,
     report: &mut E2eRunReport,
-) {
+) -> bool {
     if control.is_some_and(|control| *control.cancellation.borrow()) {
-        return;
+        return true;
     }
     if module.grades_cut_subjects() {
         // The scenario stopped the root alone; a child would run on, and spend, through the grading.
         context.stop_session_tree(session_id).await;
         wait_for_settled_tree(context, session_id, control, settle_grace).await;
         if ensure_not_cancelled(control).is_err() {
-            return;
+            return true;
         }
         capture_partial_observation(context, session_id, report).await;
     }
@@ -3688,7 +3688,7 @@ async fn capture_failed_subject_assets(
         Ok(Some(status)) => status,
         Ok(None) => {
             record_ungraded_subject(module, report, "harness::status returned no session");
-            return;
+            return false;
         }
         Err(error) => {
             tracing::warn!(
@@ -3697,13 +3697,31 @@ async fn capture_failed_subject_assets(
                 "could not confirm failed E2E subject was quiescent before asset capture"
             );
             record_ungraded_subject(module, report, &format!("read the status: {error:#}"));
-            return;
+            return false;
         }
     };
     capture_confirmed_failed_subject_assets(
         context, module, spec, case, &status, control, foreign, output, report,
     )
-    .await;
+    .await
+}
+
+/// The failure a run ends with once its failed subject's assets were looked
+/// at: a cut subject that the operator's cancellation left ungraded is that
+/// cancellation, not a cut that scored nothing.
+fn failure_after_capture(
+    module: &dyn Scenario,
+    failure: RunFailure,
+    cancelled: bool,
+) -> RunFailure {
+    if cancelled && module.grades_cut_subjects() {
+        subject_failure(
+            FailurePhase::Execute,
+            crate::report::EXECUTION_CANCELLED.into(),
+        )
+    } else {
+        failure
+    }
 }
 
 /// Returns once the operator cancels the execution.
@@ -3728,7 +3746,7 @@ async fn capture_confirmed_failed_subject_assets(
     foreign: bool,
     output: &Path,
     report: &mut E2eRunReport,
-) {
+) -> bool {
     let cancelled = control.is_some_and(|control| *control.cancellation.borrow());
     let graded = module.grades_cut_subjects();
     let observation = if graded && !cancelled {
@@ -3740,18 +3758,18 @@ async fn capture_confirmed_failed_subject_assets(
         if !cancelled {
             record_ungraded_subject(module, report, "its metrics or transcript are missing");
         }
-        return;
+        return cancelled;
     };
     report.terminal_status = Some(status.clone());
     if case.deliverable_contract.artifacts.is_empty() {
-        return;
+        return false;
     }
     let attempt_id = report.attempt_id.clone();
     let captured = tokio::select! {
         captured = module.capture(context, &observation, &attempt_id) => captured,
         // An operator's cancellation grades nothing, whenever it comes: a cut
         // subject's capture can be the wait for its grade.
-        () = cancelled_by_operator(control), if graded => return,
+        () = cancelled_by_operator(control), if graded => return true,
     };
     let captured = match capture_assets_before_cleanup(
         captured,
@@ -3771,22 +3789,23 @@ async fn capture_confirmed_failed_subject_assets(
                 "could not preserve assets from failed E2E subject"
             );
             record_ungraded_subject(module, report, &error.message);
-            return;
+            return false;
         }
     };
     if graded {
         if ensure_not_cancelled(control).is_err() {
-            return;
+            return true;
         }
         match captured_measurements(&captured) {
             Ok(measurements) => report.scenario_measurements = measurements,
             Err(error) => {
                 let reason = format!("invalid longitudinal measurements: {error:#}");
-                return record_ungraded_subject(module, report, &reason);
+                record_ungraded_subject(module, report, &reason);
+                return false;
             }
         }
     } else if !module.evaluates_failed_subjects() {
-        return;
+        return false;
     }
     observation.deliverables = captured;
     // The subject failure stays the primary outcome; an evaluation that cannot
@@ -3809,6 +3828,7 @@ async fn capture_confirmed_failed_subject_assets(
         );
         record_ungraded_subject(module, report, &error);
     }
+    false
 }
 
 fn failed_subject_observation(
@@ -4804,7 +4824,7 @@ mod tests {
         )
         .unwrap_err();
         capture_partial_observation(context, "session", &mut report).await;
-        capture_failed_subject_assets(
+        let cancelled = capture_failed_subject_assets(
             context,
             module,
             &spec,
@@ -4817,6 +4837,7 @@ mod tests {
             &mut report,
         )
         .await;
+        let failure = failure_after_capture(module, failure, cancelled);
         report.push_typed_failure(
             failure.status,
             failure.phase,
@@ -5019,8 +5040,16 @@ mod tests {
             graded: true,
             broken: "capture",
         };
-        let report = finish_cut_run(&context, graded, None, Some(&control)).await;
+        // Cancelled after the cut: the run is the cancellation, not a cut that scored nothing.
+        let deadline = Some(SUBJECT_DEADLINE.into());
+        let report = finish_cut_run(&context, graded, deadline, Some(&control)).await;
         assert_eq!(report.failures.len(), 1);
+        assert_eq!(report.failures[0].code, "execution_cancelled");
+        assert_eq!(
+            report.cause,
+            Some(crate::report::RunCause::OperatorCancelled)
+        );
+        assert_eq!(report.score, None);
         assert!(report.deliverables.is_empty());
 
         let waited = wait_past_deadline(
@@ -5075,11 +5104,12 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(50)).await;
             cancel.send(true).unwrap();
         };
-        tokio::time::timeout(Duration::from_secs(5), async {
+        let (cancelled, ()) = tokio::time::timeout(Duration::from_secs(5), async {
             tokio::join!(grading, cancelling)
         })
         .await
         .expect("the wait ends with the cancellation");
+        assert!(cancelled);
         assert!(report.deliverables.is_empty() && report.scenario_measurements.is_empty());
         assert_eq!((report.score, report.failures.len()), (Some(17), 0));
     }
