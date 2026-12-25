@@ -18,6 +18,8 @@ SAMPLE = ROOT / "tests/python/fixtures/lookout/rubric-sample.json"
 SEED = "b35d2007af149da8e22a8f25591ac1c13929b47f60cca7477c253059537734bd"
 L4_SEED = "1544a1673cf49ede330b5ff352eb03ae300093f85cda2fc5d39eb66adada13cd"
 R2_SEED = "a9397223f0518d59fd075ec290ec68d07e0873660e05705d4296954ce52db421"
+U2_SEED = "055ff3084e116cc9a5f944f80658fc44f5151156884f56626e84e0062cede195"
+U4_SEED = "1dc8a908c6555efe2e6aee92824b754df6d34d6d89ea0d9bc546645ca712df30"
 # The Rust runner pins the same four files and the same digest.
 VECTOR = {"stack-cut.yaml": b"containers: {}\n", "stack-t0.yaml": b"containers: {}\n",
           "trial.json": b'{"work": "/runs/r1/agent", "stack_dir": "/runs/r1/stack"}', "work.tar": b"not a tar\n"}
@@ -55,7 +57,8 @@ class Case(unittest.TestCase):
 class Digests(Case):
     def test_the_seed_digest_is_the_contracts(self):
         for level, digest in (((), SEED), (("--level", "C2"), SEED), (("--level", "L4"), L4_SEED),
-                              (("--level", "R2"), R2_SEED)):
+                              (("--level", "R2"), R2_SEED), (("--level", "U2"), U2_SEED),
+                              (("--level", "U4"), U4_SEED)):
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 self.assertEqual(CI.main(["seed-digest", *level]), 0)
@@ -68,7 +71,12 @@ class Digests(Case):
                                   ("L4", "TASK.md", fixtures / "lookout-l4"), ("L4", "contract/functions.json", seed),
                                   ("R2", "TASK.md", fixtures / "lookout-r2"),
                                   ("R2", "contract/functions.json", fixtures / "lookout-c2"),
-                                  ("R2", "tests/public/cases.json", fixtures / "lookout-c2")):
+                                  ("R2", "tests/public/cases.json", fixtures / "lookout-c2"),
+                                  ("U2", "TASK.md", fixtures / "lookout-u2"),
+                                  ("U2", "contract/functions.json", fixtures / "lookout-c2"),
+                                  ("U2", "tests/public/cases.json", fixtures / "lookout-c2"),
+                                  ("U4", "TASK.md", fixtures / "lookout-u4"),
+                                  ("U4", "contract/functions.json", seed), ("U4", "tests/public/cases.json", seed)):
             with self.subTest(level=level, name=name):
                 self.assertEqual(CI.cut_file(ROOT, level, name), path / name)
 
@@ -168,7 +176,9 @@ class Watch(Case):
         for more, level, pin, seed, of, rules in ((), "C2", PIN, SEED, 11, "C2"), \
                 (("--level", ""), "C2", PIN, SEED, 11, "C2"), (("--level", "C2"), "C2", PIN, SEED, 11, "C2"), \
                 (("--level", "L4"), "L4", L4_PIN, L4_SEED, 28, "L4"), \
-                (("--level", "R2"), "R2", PIN, R2_SEED, 11, "C2"):
+                (("--level", "R2"), "R2", PIN, R2_SEED, 11, "C2"), \
+                (("--level", "U2"), "U2", PIN, U2_SEED, 11, "C2"), \
+                (("--level", "U4"), "U4", L4_PIN, U4_SEED, 28, "L4"):
             with self.subTest(more):
                 for folder in (self.out, self.work, self.result):
                     shutil.rmtree(folder, ignore_errors=True)
@@ -190,8 +200,9 @@ class Watch(Case):
         self.assertEqual((got["level"], got["stage"], got["built"]), ("R2", "graded", 0.5))
 
     def test_a_store_of_another_level_or_an_unknown_level_writes_no_grader(self):
-        for level, commit, why in (("L4", PIN, L4_PIN), ("", L4_PIN, PIN), ("l4", L4_PIN, "none of C2, L4, R2"),
-                                   ("L3", PIN, "none of C2, L4, R2")):
+        for level, commit, why in (("L4", PIN, L4_PIN), ("", L4_PIN, PIN), ("l4", L4_PIN, "none of C2, L4, R2, U2, U4"),
+                                   ("L3", PIN, "none of C2, L4, R2, U2, U4"),
+                                   ("U2", L4_PIN, PIN), ("U4", PIN, L4_PIN)):
             with self.subTest(level):
                 shutil.rmtree(self.work, ignore_errors=True)
                 self.preflight = {"commit": commit, "error": None}

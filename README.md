@@ -3644,10 +3644,28 @@ back unchanged scores 0. The text of `repaired` says how much of the seed's
 source is still there, with the word `REWRITE` under a half; it changes no
 point.
 
+`U2` and `U4` are the unguided levels: `C2` and `L4` with the first three
+lines of the message changed. The other levels tell the agent to write one
+worker per domain, each in the language whose ecosystem has a ready library
+for it. These say only that the number of workers, what each one holds and the
+language of each are the agent's decisions, and that they are evaluated.
+Everything else is the level's they come from: the seed, the time, the hidden
+cases and the four criteria. So `split` and `language` score the agent's own
+decisions, not whether it follows the rule as written. `U4` may take up to six
+hours, as `L4`.
+
+The rule is still on the disk of an unguided run: the group mounts `scripts/`,
+and the seed's own message and the Lookout README there state it. Dispatch
+with `inputs[subject_confinement]=landlock` to close the checkout to the
+agent's shell. Without it, a run whose transcript shows a read under
+`scripts/lookout` did not withhold the rule.
+
 A result names its level: `level` in the case's inputs and in the grade. The
 levels are separate definitions of the test and are never compared as one.
 The title and the summary describe `C2` at every level, and so do the
-questions of the criteria at `L4`.
+questions of the criteria at `L4` and `U4`. They are texts of the report: the
+agent gets the level's message alone, so the rule that the summary names is
+not told at `U2` or `U4`.
 
 A run cut at its limit is graded on what it left and keeps its score, with
 the status `resource_limit`. A turn that ends by itself in the minute after
