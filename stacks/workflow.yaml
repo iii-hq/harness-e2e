@@ -6,7 +6,7 @@
 # a goal itself and, told that nobody can answer, offers no run. To measure a
 # kit that is not published, give it as
 # commit:iii-hq/workers/kits/workflow@<sha>. A `path:` or `commit:` kit installs
-# only the profiles, so the stack declares the workers of the kit that harness
+# no workers, so the stack declares the workers of the kit that harness
 # does not bring along: workflow, kanban and github. Preparation checks their
 # names, not their versions; kit 0.2.5 needs workflow 0.3.17 or later. As
 # written it pins the published kit 0.2.5, so every execution compared runs

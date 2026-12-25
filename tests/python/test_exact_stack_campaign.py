@@ -2762,6 +2762,68 @@ containers:
             compose_lock.write_text("containers:\n  app:\n    worker: package://api.workers.iii.dev/harness\n")
             MODULE.install_path_kit(project, kit, entry, compose_lock)
 
+    def test_path_kit_install_puts_skills_where_the_directory_does(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            kit = root / "kit"
+            skill = kit / "skills/claude-code/iii-backend/SKILL.md"
+            (kit / "agents").mkdir(parents=True)
+            skill.parent.mkdir(parents=True)
+            (kit / "iii.kit.yaml").write_text("name: iii/base\nversion: 0.1.0\n")
+            (kit / "agents/default.md").write_text("# default\n")
+            skill.write_text("# backend\n")
+            project = root / "project"
+            project.mkdir()
+            MODULE.install_path_kit(project, kit)
+            installed = ".iii/registry-skills/iii/base/claude-code/iii-backend/SKILL.md"
+            self.assertEqual((project / installed).read_text(), "# backend\n")
+            digest = hashlib.sha256(b"# backend\n").hexdigest()
+            files = yaml.safe_load((project / "kits.lock").read_text())["kits"]["iii/base"]["files"]
+            self.assertEqual(files["skills/iii/base/claude-code/iii-backend/SKILL.md"], {"sha256": digest})
+            self.assertEqual(sorted(files), ["agents/default.md", "skills/iii/base/claude-code/iii-backend/SKILL.md"])
+            self.assertEqual(MODULE.kit_agent_ids(project / "kits.lock"), ["default"])
+            manifest = MODULE.kit_assets(project, root / "snapshot")
+            self.assertIn({"path": installed, "sha256": f"sha256:{digest}"}, manifest["files"])
+            self.assertEqual((root / "snapshot" / installed).read_text(), "# backend\n")
+
+            outside = root / "outside"
+            outside.mkdir()
+            for index, link in enumerate((".iii", ".iii/registry-skills", ".iii/registry-skills/iii", installed)):
+                with self.subTest(link=link):
+                    other = root / f"other{index}"
+                    (other / link).parent.mkdir(parents=True)
+                    (other / link).symlink_to(outside)
+                    with self.assertRaisesRegex(ValueError, "destination must not contain symlinks"):
+                        MODULE.install_path_kit(other, kit)
+                    self.assertEqual(list(outside.iterdir()), [])
+            for name in ("base", "iii/base/more", "iii/..", "/base", "iii\\x/base"):
+                with self.subTest(name=name), self.assertRaisesRegex(ValueError, "must be <handle>/<kit>"):
+                    (kit / "iii.kit.yaml").write_text(f"name: {name}\nversion: 0.1.0\n")
+                    MODULE.install_path_kit(project, kit)
+            (kit / "iii.kit.yaml").write_text("name: iii/base\nversion: 0.1.0\n")
+            extra = kit / "skills/claude-code/extra"
+            extra.write_text("not a skill\n")
+            with self.assertRaisesRegex(ValueError, "regular Markdown files: skills/claude-code/extra"):
+                MODULE.install_path_kit(project, kit)
+            extra.unlink()
+            extra.symlink_to("iii-backend")
+            with self.assertRaisesRegex(ValueError, "must not be symlinks: skills/claude-code/extra"):
+                MODULE.install_path_kit(project, kit)
+            extra.unlink()
+            (kit / "skills").rename(root / "moved")
+            (kit / "skills").symlink_to(root / "moved")
+            with self.assertRaisesRegex(ValueError, "not a symlink"):
+                MODULE.install_path_kit(project, kit)
+            (kit / "skills").unlink()
+            (kit / "skills").write_text("a file\n")
+            with self.assertRaisesRegex(ValueError, "must be a directory"):
+                MODULE.install_path_kit(project, kit)
+            (kit / "skills").unlink()
+            (kit / "skills").mkdir()
+            MODULE.install_path_kit(project, kit)
+            files = yaml.safe_load((project / "kits.lock").read_text())["kits"]["iii/base"]["files"]
+            self.assertEqual(list(files), ["agents/default.md"])
+
     def test_kit_assets_are_hashed_exported_and_restored_without_runtime_paths(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

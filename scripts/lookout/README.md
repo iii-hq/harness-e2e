@@ -497,10 +497,11 @@ of the answer key and the guided level in `graded_as`, and the runner scores the
 that would score 100 at `C2` scores 100 at `U2`. What the pair of levels shows is how much of `split` and
 `language` an agent gets without being told the rule.
 
-The rule stays readable where the test runs: a group mounts `scripts/`, which holds the seed's own message and this
-file. `subject_confinement=landlock` closes the checkout to the agent's shell. A run without it withheld the rule
-only if its transcript shows no read under `scripts/lookout`. The repository is public, so the network is a way
-around either one.
+The rule is on disk where the test runs: a group mounts `scripts/`, which holds the seed's own message and this
+file. The campaign therefore always confines the subject at these levels (`landlock`, which closes the checkout to
+the agent's shell): one unconfined agent found the checkout and read the grader. A worker the agent builds runs
+unconfined and the repository is public, so both are still ways around it; the run's transcript and its workers
+say whether the agent took one.
 
 ## In CI
 
