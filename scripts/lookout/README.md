@@ -2,8 +2,8 @@
 
 A benchmark campaign that gives coding agents one large task, building iii workers, and grades what
 they deliver. Every trial runs on a private iii engine (ports 47100-47199) inside one Seatbelt
-profile, the wall. It runs on macOS only; the unit tests run anywhere. Three levels, `C2`, `L4` and `R2`, are
-also a test of the E2E suite: there the grading runs on Linux, with a second user in the wall's place ([In CI](#in-ci)).
+profile, the wall. It runs on macOS only; the unit tests run anywhere. Five levels, `C2`, `L4`, `R2`, `U2` and `U4`,
+are also a test of the E2E suite: there the grading runs on Linux, with a second user in the wall's place ([In CI](#in-ci)).
 
 ## Setup
 
@@ -483,12 +483,31 @@ whose name starts with a dot, such as `.deps`, are not read. It is a measurement
 
 The list of the defects is private. Only the product that has them is public.
 
+## The levels U2 and U4
+
+`U2` and `U4` are the unguided levels, and only the test in CI has them. Each is a level with another message:
+`U2` is `C2` and `U4` is `L4`. The message of `C2` and `L4` gives the rule of the split and the languages, one
+worker per domain, each in the language whose ecosystem has a ready library. The unguided message, in
+`tests/fixtures/lookout-u2/TASK.md` and `tests/fixtures/lookout-u4/TASK.md`, says that the number of workers, what
+each one holds and the language of each are the agent's decisions and are evaluated with the behaviour. It names
+the four languages and gives no rule.
+
+Nothing else differs: the seed, the time and the functions are the guided level's, `ci.json` names the same commit
+of the answer key and the guided level in `graded_as`, and the runner scores the same four criteria. A delivery
+that would score 100 at `C2` scores 100 at `U2`. What the pair of levels shows is how much of `split` and
+`language` an agent gets without being told the rule.
+
+The rule stays readable where the test runs: a group mounts `scripts/`, which holds the seed's own message and this
+file. `subject_confinement=landlock` closes the checkout to the agent's shell. A run without it withheld the rule
+only if its transcript shows no read under `scripts/lookout`. The repository is public, so the network is a way
+around either one.
+
 ## In CI
 
 The test `lookout_build` of the suite `profile-quality` is `C2` in a campaign, `exact-stack-e2e.yml`: the iii
 harness only, one trial and one grading per job, on Linux. The level is an option of the test: a dispatch with
 `inputs[lookout_level]=L4` and the slot of `lookout_build` in `inputs[slots]` runs the whole product, 28 functions
-in 240 minutes, and `R2` in place of `L4` runs the repair. The level reaches the runner and the watcher as
+in 240 minutes, `R2` in place of `L4` runs the repair, and `U2` or `U4` runs an unguided level. The level reaches the runner and the watcher as
 `HARNESS_E2E_LOOKOUT_LEVEL` and `--level`, and both refuse one they do not know. The case, `grader.json` and
 `result.json` name the level of a run.
 
@@ -559,7 +578,8 @@ through `setpriv`. `lk_ci.py grade` sets the variable itself; without it nothing
 `ci.json` names a private repository, one commit of each of its three branches, and the grader's revision:
 
 - `cases` holds the rubric cut to `C2` and its two domains, and the hidden cases of its three areas. A campaign
-  clones this branch only, or `cases-l4` at `L4`. `R2` names the same commit of it under `levels`;
+  clones this branch only, or `cases-l4` at `L4` and `U4`. `R2` and `U2` name the same commit of it under
+  `levels`;
 - `cases-l4`, named under `levels`, holds the same for `L4`: the whole rubric's six domains and eight areas;
 - `control` holds the same and `reference.tar`, cut to the workers of the two domains. Only the control workflow
   fetches it, so no agent runs on a machine that has it. There is none for `L4`. One credential reads every branch.
@@ -606,13 +626,15 @@ The runner is a `harness-e2e` release, and the grader is `main`. The runner embe
 refuses a `grader.json` whose answer key, revision or seed is not its own. So a change of one of these needs a
 `harness-e2e` release right after its merge:
 
-- the pin of `cases` in `ci.json`, at any level: those of `C2` and `R2` move together;
+- the pin of `cases` in `ci.json`, at any level: those of `C2`, `R2` and `U2` move together, and those of `L4`
+  and `U4`;
 - `baseline` in `ci.json`. Measure it again after a change of the pin of `R2`, of the grader's revision or of the
   seed of `R2`: the control shows it;
 - `grader` in `ci.json`, the revision. Raise it with every change of the grader that can change a score;
 - the seed: `seed/`, the three files of `tests/fixtures/lookout-c2/` that replace its own at `C2`, the one of
-  `tests/fixtures/lookout-l4/` at `L4`, or anything under `tests/fixtures/lookout-r2/`. This prints the new
-  digest, which one Python test and one Rust test hold; `--level L4` and `--level R2` print the other levels':
+  `tests/fixtures/lookout-l4/` at `L4`, anything under `tests/fixtures/lookout-r2/`, or the message of an
+  unguided level. This prints the new digest, which one Python test and one Rust test hold; `--level` with
+  another level prints that level's:
 
 ```bash
 $PY -I scripts/lookout/lk_ci.py seed-digest

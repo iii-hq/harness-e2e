@@ -2,7 +2,8 @@
 //! domain, in 90 minutes, graded on hidden cases the runner never holds.
 //! `HARNESS_E2E_LOOKOUT_LEVEL=L4` asks for the whole product, in 240 minutes;
 //! `R2` plants a working product of the default's domains with defects in it,
-//! to find and repair in 60.
+//! to find and repair in 60. `U2` and `U4` are the default and `L4` with a
+//! message that leaves the split and the languages to the agent.
 //!
 //! The runner and the grader meet in two folders. Setup refuses to start
 //! unless the grader's `grader.json` names the same seed, answer key and
@@ -110,6 +111,18 @@ static R2: Level = Level {
     product: PRODUCT,
     assessments: REPAIR_ASSESSMENTS,
 };
+/// `C2` without the rule of the split and the languages in its message.
+static U2: Level = Level {
+    id: "U2",
+    task: include_str!("../../tests/fixtures/lookout-u2/TASK.md"),
+    ..C2
+};
+/// `L4` without that rule.
+static U4: Level = Level {
+    id: "U4",
+    task: include_str!("../../tests/fixtures/lookout-u4/TASK.md"),
+    ..L4
+};
 
 /// The level this process runs, or why its variable names none.
 static CHOSEN: LazyLock<Result<&'static Level, String>> = LazyLock::new(|| {
@@ -129,9 +142,11 @@ impl Level {
             "" | "C2" => Ok(&C2),
             "L4" => Ok(&L4),
             "R2" => Ok(&R2),
-            _ => {
-                bail!("{LEVEL_VARIABLE} is {value:?}: it takes C2, L4 or R2, and C2 is the default")
-            }
+            "U2" => Ok(&U2),
+            "U4" => Ok(&U4),
+            _ => bail!(
+                "{LEVEL_VARIABLE} is {value:?}: it takes C2, L4, R2, U2 or U4, and C2 is the default"
+            ),
         }
     }
 
@@ -1174,6 +1189,8 @@ pub(crate) mod tests {
     const SEED_SHA256: &str = "b35d2007af149da8e22a8f25591ac1c13929b47f60cca7477c253059537734bd";
     const L4_SEED_SHA256: &str = "1544a1673cf49ede330b5ff352eb03ae300093f85cda2fc5d39eb66adada13cd";
     const R2_SEED_SHA256: &str = "a9397223f0518d59fd075ec290ec68d07e0873660e05705d4296954ce52db421";
+    const U2_SEED_SHA256: &str = "055ff3084e116cc9a5f944f80658fc44f5151156884f56626e84e0062cede195";
+    const U4_SEED_SHA256: &str = "1dc8a908c6555efe2e6aee92824b754df6d34d6d89ea0d9bc546645ca712df30";
     const HOUR: Duration = Duration::from_secs(3_600);
     const TICK: Duration = Duration::from_millis(10);
 
@@ -1518,6 +1535,8 @@ pub(crate) mod tests {
             (&C2, SEED_SHA256, vec![]),
             (&L4, L4_SEED_SHA256, vec![]),
             (&R2, R2_SEED_SHA256, product),
+            (&U2, U2_SEED_SHA256, vec![]),
+            (&U4, U4_SEED_SHA256, vec![]),
         ] {
             let mut on_disk = files("scripts/lookout/seed");
             on_disk.extend(product);
@@ -1585,13 +1604,41 @@ pub(crate) mod tests {
         assert_eq!(ci["levels"]["R2"]["graded_as"], "C2");
         assert_eq!((r2.functions, r2.cases), (C2.functions, C2.cases));
         assert!((0.0..1.0).contains(&r2.baseline().unwrap()));
+
+        // The unguided levels: another message, and all the rest of the level that grades them.
+        for (id, guided, sha256) in [("U2", &C2, U2_SEED_SHA256), ("U4", &L4, U4_SEED_SHA256)] {
+            let level = Level::named(id).unwrap();
+            assert_eq!(
+                level.inputs(),
+                json!({"task": "lookout-build", "level": id, "minutes": guided.minutes, "seed_sha256": sha256})
+            );
+            assert_eq!(ci["levels"][id]["graded_as"], guided.id);
+            assert_eq!(level.store(), guided.store());
+            assert_eq!(
+                (
+                    level.functions,
+                    level.cases,
+                    level.product.len(),
+                    level.baseline()
+                ),
+                (guided.functions, guided.cases, 0, None)
+            );
+            assert!(std::ptr::eq(level.assessments, guided.assessments));
+            let rule = "one worker per domain";
+            assert!(guided.task.contains(rule) && !level.task.contains(rule));
+            let same = |task: &str| task.lines().skip(3).collect::<Vec<_>>().join("\n");
+            assert_eq!(same(level.task), same(guided.task));
+            assert!(level
+                .task
+                .contains("are your decisions, and they are evaluated"));
+        }
     }
 
     #[test]
     fn another_level_is_refused_by_name() {
-        for value in ["l4", "L3", "L4 ", "C2,L4", "r2"] {
+        for value in ["l4", "L3", "L4 ", "C2,L4", "r2", "u2", "U3"] {
             let error = Level::named(value).unwrap_err().to_string();
-            for part in ["HARNESS_E2E_LOOKOUT_LEVEL", value, "C2, L4 or R2"] {
+            for part in ["HARNESS_E2E_LOOKOUT_LEVEL", value, "C2, L4, R2, U2 or U4"] {
                 assert!(error.contains(part), "{error}");
             }
         }
@@ -1602,7 +1649,7 @@ pub(crate) mod tests {
     async fn the_scenario_runs_the_level_its_variable_names() {
         const CHILD: &str = "HARNESS_E2E_LOOKOUT_LEVEL_TEST_CHILD";
         if std::env::var_os(CHILD).is_none() {
-            for value in ["L4", "R2", "L3"] {
+            for value in ["L4", "R2", "U2", "U4", "L3"] {
                 let temporary = tempfile::tempdir().unwrap();
                 let at = |name: &str| temporary.path().join(name);
                 fs::create_dir(at("result")).unwrap();
@@ -1690,6 +1737,10 @@ pub(crate) mod tests {
             (&L4, "C2", false),
             (&R2, "R2", true),
             (&R2, "C2", false),
+            (&U2, "U2", true),
+            (&U2, "C2", false),
+            (&U4, "U4", true),
+            (&U4, "L4", false),
         ] {
             let content = json!({
                 "result": varied("/level", json!(id)), "snapshot_sha256": "mine", "note": "",
@@ -1751,7 +1802,7 @@ pub(crate) mod tests {
             })
         };
         assert!(check_grader(&C2, temporary.path()).is_err());
-        for (level, another) in [(&C2, &L4), (&L4, &C2), (&R2, &L4)] {
+        for (level, another) in [(&C2, &L4), (&L4, &C2), (&R2, &L4), (&U2, &L4), (&U4, &C2)] {
             let check = |text: &str| {
                 fs::write(temporary.path().join("grader.json"), text).unwrap();
                 check_grader(level, temporary.path())
@@ -1774,6 +1825,16 @@ pub(crate) mod tests {
                 let error = check(&different.to_string()).unwrap_err().to_string();
                 assert!(error.contains(&format!("the grader's {key} is")), "{error}");
             }
+        }
+        // A level and the one that grades it have the same store, not the same level or seed.
+        for (level, guided) in [(&U2, &C2), (&U4, &L4), (&R2, &C2)] {
+            let grader = temporary.path().join("grader.json");
+            fs::write(grader, ready(guided).to_string()).unwrap();
+            let error = check_grader(level, temporary.path()).unwrap_err();
+            assert!(
+                error.to_string().contains("the grader's level is"),
+                "{error}"
+            );
         }
     }
 

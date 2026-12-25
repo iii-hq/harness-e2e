@@ -39,7 +39,7 @@ on:
         required: false
         type: string
       lookout_level:
-        description: 'The Lookout level of lookout_build (optional): empty for the default, C2; L4, the whole product in 240 minutes; or R2, a product with defects to repair in 60'
+        description: 'The Lookout level of lookout_build (optional): empty for the default, C2; L4, the whole product in 240 minutes; R2, a product with defects to repair in 60; or U2 and U4, which are C2 and L4 with the split and the languages left to the agent'
         required: false
         type: string
       subject_confinement:
@@ -101,9 +101,9 @@ jobs:
           LOOKOUT_LEVEL: ${{ inputs.lookout_level }}
         run: |
           case "$LOOKOUT_LEVEL" in
-            C2 | L4 | R2) ;;
+            C2 | L4 | R2 | U2 | U4) ;;
             *)
-              echo "::error::lookout_level takes C2, L4 or R2, or nothing for the default"
+              echo "::error::lookout_level takes C2, L4, R2, U2 or U4, or nothing for the default"
               exit 1
               ;;
           esac
@@ -308,9 +308,9 @@ jobs:
     name: ${{ matrix.campaign_id }} · ${{ matrix.group_id }}
     needs: prepare
     runs-on: ${{ matrix.runs_on }}
-    # Lookout at L4 is 240 minutes of the subject and up to 70 of grading; 360
+    # Lookout at L4, and at U4, is 240 minutes of the subject and up to 70 of grading; 360
     # is GitHub's limit for a hosted job.
-    timeout-minutes: ${{ matrix.group_id == 'case-lookout-build' && inputs.lookout_level == 'L4' && 360 || 240 }}
+    timeout-minutes: ${{ matrix.group_id == 'case-lookout-build' && (inputs.lookout_level == 'L4' || inputs.lookout_level == 'U4') && 360 || 240 }}
     environment: harness-e2e-trusted
     strategy:
       fail-fast: false
@@ -322,7 +322,7 @@ jobs:
       # Leave ten minutes for terminal polling, capture, packaging and upload.
       HARNESS_E2E_SUITE_DEADLINE_SECONDS: 10200
       # At L4, 325 minutes: those 310, 10 for the snapshot and some for setup.
-      HARNESS_E2E_RUN_TIMEOUT_SECONDS: ${{ matrix.group_id == 'case-lookout-build' && inputs.lookout_level == 'L4' && 19500 || 10800 }}
+      HARNESS_E2E_RUN_TIMEOUT_SECONDS: ${{ matrix.group_id == 'case-lookout-build' && (inputs.lookout_level == 'L4' || inputs.lookout_level == 'U4') && 19500 || 10800 }}
       # `landlock` starts the subject's shell unable to read what the evaluator
       # keeps on disk (scripts/confine_subject.py): for this run as an input,
       # for every run as the repository variable.

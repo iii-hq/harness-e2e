@@ -9,6 +9,8 @@
   },
   "levels": {
     "L4": {"cases": {"branch": "cases-l4", "commit": "2c01ff47376e4116fc7fd1d1ad18441e4b2e8c53"}},
-    "R2": {"cases": {"branch": "cases", "commit": "ddca78b32731e66c4dee3d40b396708ef372b42d"}, "graded_as": "C2", "baseline": 0.952171139}
+    "R2": {"cases": {"branch": "cases", "commit": "ddca78b32731e66c4dee3d40b396708ef372b42d"}, "graded_as": "C2", "baseline": 0.952171139},
+    "U2": {"cases": {"branch": "cases", "commit": "ddca78b32731e66c4dee3d40b396708ef372b42d"}, "graded_as": "C2"},
+    "U4": {"cases": {"branch": "cases-l4", "commit": "2c01ff47376e4116fc7fd1d1ad18441e4b2e8c53"}, "graded_as": "L4"}
   }
 }
