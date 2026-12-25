@@ -1480,6 +1480,26 @@ def kit_assets(project_root: Path, output_root: Path) -> dict[str, Any]:
     lock = project / "kits.lock"
     if lock.is_symlink() or not lock.is_file():
         raise ValueError("an applied kit must produce a regular kits.lock")
+    # What the lock lists is what the kit's readers get. A file of it that is
+    # not here, or holds other bytes, would be left out of every group unseen:
+    # a Directory that installed the kit under another skills folder leaves
+    # exactly that. A path two kits list is right when it is either's.
+    listed: dict[Path, dict[Any, str]] = {}
+    for kit, installed in ((load_yaml(lock.read_text()) or {}).get("kits") or {}).items():
+        for path, owner in ((installed or {}).get("files") or {}).items():
+            relative = Path(path)
+            if relative.parts[:1] == ("skills",):
+                relative = Path(".iii/registry-skills", *relative.parts[1:])
+            elif relative.parts[:1] != ("agents",):
+                continue  # a coding agent's copy, kept outside the project
+            if isinstance(owner, dict) and owner.get("skipped") is not True:
+                listed.setdefault(relative, {})[owner.get("sha256")] = kit
+    for relative, digests in sorted(listed.items()):
+        item = project / relative
+        held = ".." not in relative.parts and not item.is_symlink() and item.is_file()
+        if not held or hashlib.sha256(item.read_bytes()).hexdigest() not in digests:
+            raise ValueError(f"kits.lock lists {relative} for {', '.join(sorted(digests.values()))}, and the "
+                             f"project {'holds other bytes there' if held else 'does not hold it'}")
     output_root.mkdir(parents=True)
     shutil.copyfile(lock, output_root / "kits.lock")
     files = []
@@ -1596,6 +1616,10 @@ def install_path_kit(project_root: Path, directory: Path, requested: str | None 
         if key.startswith(f"skills/{name}/") and key not in files and ".." not in stale.parts and not any(
                 part.is_symlink() for part in stale.parents if part.is_relative_to(project)):
             stale.unlink(missing_ok=True)
+    # As when the Directory installs a kit by name: it is no longer one to keep out.
+    removed = [kit for kit in lock.pop("removed", None) or [] if kit != name]
+    if removed:
+        lock["removed"] = removed
     lock.setdefault("kits", {})[name] = {
         "requested": requested or f"path:{directory}",
         "version": version,
