@@ -1542,7 +1542,6 @@ def install_path_kit(project_root: Path, directory: Path, requested: str | None 
     manifest lists must already run in the stack: a package the lock
     resolved, or a container of the compose file beside it, where a worker
     built from a commit is declared as path:// and never locked."""
-    import shutil
     import yaml
 
     manifest = load_yaml((directory / "iii.kit.yaml").read_text())
@@ -1577,8 +1576,9 @@ def install_path_kit(project_root: Path, directory: Path, requested: str | None 
     for source in agents:
         if source.is_symlink() or not source.is_file():
             raise ValueError(f"kit agent must be a regular file: {source}")
-        shutil.copyfile(source, project / "agents" / source.name)
-        files[f"agents/{source.name}"] = {"sha256": hashlib.sha256(source.read_bytes()).hexdigest()}
+        content = source.read_bytes()  # read once: the digest is of the bytes installed
+        (project / "agents" / source.name).write_bytes(content)
+        files[f"agents/{source.name}"] = {"sha256": hashlib.sha256(content).hexdigest()}
     for source in skills:
         relative = Path(name) / source.relative_to(directory / "skills")
         destination = project / ".iii/registry-skills" / relative
@@ -1587,8 +1587,15 @@ def install_path_kit(project_root: Path, directory: Path, requested: str | None 
         destination.parent.mkdir(parents=True, exist_ok=True)
         # ponytail: overwrites what is there, as a Registry kit of the same name must be replaced; a kit
         # whose handle is a worker's name would replace that worker's skills, refuse it if one ever exists.
-        shutil.copyfile(source, destination)
-        files[f"skills/{relative.as_posix()}"] = {"sha256": hashlib.sha256(source.read_bytes()).hexdigest()}
+        content = source.read_bytes()
+        destination.write_bytes(content)
+        files[f"skills/{relative.as_posix()}"] = {"sha256": hashlib.sha256(content).hexdigest()}
+    # The kit this one replaces may list skills this one dropped: left on disk, kit_assets would freeze them.
+    for key in ((lock.get("kits") or {}).get(name) or {}).get("files") or {}:
+        stale = project / ".iii/registry-skills" / key.removeprefix("skills/")
+        if key.startswith(f"skills/{name}/") and key not in files and ".." not in stale.parts and not any(
+                part.is_symlink() for part in stale.parents if part.is_relative_to(project)):
+            stale.unlink(missing_ok=True)
     lock.setdefault("kits", {})[name] = {
         "requested": requested or f"path:{directory}",
         "version": version,

@@ -2823,6 +2823,23 @@ containers:
             MODULE.install_path_kit(project, kit)
             files = yaml.safe_load((project / "kits.lock").read_text())["kits"]["iii/base"]["files"]
             self.assertEqual(list(files), ["agents/default.md"])
+            # The kit it replaced had a skill: it is gone from the disk and from what is frozen.
+            self.assertFalse((project / installed).exists())
+            self.assertNotIn(installed, [file["path"] for file in MODULE.kit_assets(project, root / "after")["files"]])
+
+            # A skill the replacement renames: the new one is there, the old one is not, and nothing
+            # outside the kit's own folder is touched.
+            other = project / ".iii/registry-skills/harness/SKILL.md"
+            other.parent.mkdir(parents=True)
+            other.write_text("# a worker's\n")
+            (kit / "skills/old").mkdir()
+            (kit / "skills/old/SKILL.md").write_text("# old\n")
+            MODULE.install_path_kit(project, kit)
+            (kit / "skills/old").rename(kit / "skills/new")
+            MODULE.install_path_kit(project, kit)
+            self.assertEqual(sorted(path.relative_to(project).as_posix()
+                                    for path in (project / ".iii/registry-skills").rglob("*.md")),
+                             [".iii/registry-skills/harness/SKILL.md", ".iii/registry-skills/iii/base/new/SKILL.md"])
 
     def test_kit_assets_are_hashed_exported_and_restored_without_runtime_paths(self):
         with tempfile.TemporaryDirectory() as directory:
