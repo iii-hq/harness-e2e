@@ -887,7 +887,8 @@ fn reimbursed_value(property: &Value, reimbursed: bool) -> Value {
 
 /// An expense as the tracker's page would send it, and the amount it carried:
 /// the four fields where the schema has them, in cents where the amount is a
-/// whole number, and a plain value for anything else the schema requires.
+/// whole number or its name says cents, and a plain value for anything else the
+/// schema requires.
 fn expense_payload(schema: &Value, expense: &Expense) -> (Value, Option<f64>) {
     if schema["properties"]
         .as_object()
@@ -920,20 +921,22 @@ fn expense_payload(schema: &Value, expense: &Expense) -> (Value, Option<f64>) {
             Some("description") => json!(expense.description),
             Some("category") => category_value(spec, expense.category),
             Some("amount") => {
-                // A number where it takes one; whole numbers are cents.
-                let cents = !kind.contains(&"number") && kind.contains(&"integer");
+                // A number where it takes one; whole numbers are cents, and so
+                // is `amount_cents` whatever type it declares.
+                let whole = !kind.contains(&"number") && kind.contains(&"integer");
+                let cents = whole || property.to_ascii_lowercase().contains("cents");
                 let amount = if cents {
                     (expense.amount * 100.0).round()
                 } else {
                     expense.amount
                 };
                 sent = Some(amount);
-                if cents {
-                    json!(amount as i64)
-                } else if kind.contains(&"number") || kind.is_empty() {
-                    json!(amount)
-                } else {
+                if !kind.is_empty() && !kind.contains(&"number") && !whole {
                     json!(amount.to_string())
+                } else if cents {
+                    json!(amount as i64)
+                } else {
+                    json!(amount)
                 }
             }
             Some(_) => reimbursed_value(spec, expense.reimbursed),
@@ -1206,8 +1209,9 @@ pub struct OnboardingTour;
 #[async_trait]
 impl Scenario for OnboardingTour {
     // Revision 1: the grader reads the arguments the Harness dispatched.
+    // Revision 2: an amount named in cents is sent in cents.
     fn grader_revision(&self) -> u32 {
-        1
+        2
     }
 
     fn id(&self) -> &'static str {
@@ -2002,6 +2006,46 @@ mod tests {
         assert_eq!(sent, Some(1250.0));
         let (payload, _) = expense_payload(&schema, &EXPENSES[1]);
         assert_eq!(payload["reimbursement"], "reimbursed");
+    }
+
+    #[test]
+    fn an_amount_named_in_cents_is_sent_in_cents() {
+        let amount = |name: &str, spec: Value| {
+            let schema = json!({"properties": {
+                "description": {"type": "string"}, name: spec,
+            }, "required": ["description", name]});
+            let (payload, sent) = expense_payload(&schema, &EXPENSES[0]);
+            (payload[name].clone(), sent)
+        };
+        // expense-tracker::expense::create as execution 018aa875's agent
+        // declared it: it refused 12.5 as no whole number of cents.
+        let declared =
+            json!({"type": "number", "description": "Whole cents, greater than 0 (12.50 is 1250)"});
+        assert_eq!(
+            amount("amount_cents", declared),
+            (json!(1250), Some(1250.0))
+        );
+        assert_eq!(
+            amount("amountCents", json!({"type": "integer"})),
+            (json!(1250), Some(1250.0))
+        );
+        assert_eq!(
+            amount("amount_cents", json!({})),
+            (json!(1250), Some(1250.0))
+        );
+        assert_eq!(
+            amount("amount_cents", json!({"type": "string"})),
+            (json!("1250"), Some(1250.0))
+        );
+        // A plain amount keeps its units.
+        assert_eq!(
+            amount("amount", json!({"type": "number"})),
+            (json!(12.5), Some(12.5))
+        );
+        assert_eq!(
+            amount("amount", json!({"type": "string"})),
+            (json!("12.5"), Some(12.5))
+        );
     }
 
     #[test]
