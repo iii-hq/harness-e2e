@@ -43,7 +43,7 @@ on:
         required: false
         type: string
       subject_confinement:
-        description: "Close the evaluator's files to the subject's shell in this run (optional): empty for the repository's setting, or landlock"
+        description: "Close the evaluator's files to the subject's shell in this run (optional): empty for the repository's setting, or landlock. lookout_build at U2 and U4 is always confined"
         required: false
         type: string
 
@@ -325,8 +325,9 @@ jobs:
       HARNESS_E2E_RUN_TIMEOUT_SECONDS: ${{ matrix.group_id == 'case-lookout-build' && (inputs.lookout_level == 'L4' || inputs.lookout_level == 'U4') && 19500 || 10800 }}
       # `landlock` starts the subject's shell unable to read what the evaluator
       # keeps on disk (scripts/confine_subject.py): for this run as an input,
-      # for every run as the repository variable.
-      HARNESS_E2E_SUBJECT_CONFINEMENT: ${{ inputs.subject_confinement || vars.HARNESS_E2E_SUBJECT_CONFINEMENT }}
+      # for every run as the repository variable. Lookout at U2 and U4 always:
+      # the checkout holds the rule those levels withhold.
+      HARNESS_E2E_SUBJECT_CONFINEMENT: ${{ matrix.group_id == 'case-lookout-build' && (inputs.lookout_level == 'U2' || inputs.lookout_level == 'U4') && 'landlock' || inputs.subject_confinement || vars.HARNESS_E2E_SUBJECT_CONFINEMENT }}
       # Where the host's Lookout grader writes what the runner reads.
       HARNESS_E2E_LOOKOUT_RESULT_DIR: ${{ matrix.group_id == 'case-lookout-build' && format('{0}/target/lookout-result', github.workspace) || '' }}
       # The level its runner and its grader take; empty for the default.

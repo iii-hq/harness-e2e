@@ -3038,12 +3038,15 @@ kits:
 ```
 
 An unset variable, or a directory without `iii.kit.yaml` and `agents/*.md`,
-fails preparation. The kit's `agents/*.md` are copied into the project and
-recorded in `kits.lock` (`source: path`, with the directory), without calling
-Directory. A path kit adds no workers: the stack must declare every worker the
-kit's `iii.kit.yaml` lists. A kit with `skills/` is rejected. The frozen agent
-digests are part of the execution contract, so editing a prompt changes the
-execution's identity; the path itself is recorded too, so the same kit from a
+fails preparation. The kit's `agents/*.md` are copied into the project, and
+its `skills/**/*.md` to `.iii/registry-skills/<kit name>/`, where Directory
+puts a Registry kit's skills; both are recorded in `kits.lock`
+(`source: path`, with the directory), without calling Directory. A path kit
+adds no workers: the stack must declare every worker the kit's `iii.kit.yaml`
+lists. Under `skills/`, a symlink or a file that is not Markdown is rejected.
+The frozen agent and skill digests are part of the execution contract, so
+editing a prompt or a skill changes the execution's identity; the path itself
+is recorded too, so the same kit from a
 different checkout location is a different execution. Preparation in Docker
 sees only the execution's own checkout and none of the caller's environment,
 so there a `path:` kit must be a directory below that checkout.
@@ -3061,7 +3064,7 @@ kits:
 the token) into `kit-sources/` of the contract, and the kit installs as a
 `path:` kit does, recorded with `source: commit` and the entry as `requested`.
 The contract's kit asset digests are what tells two commits apart: they differ
-exactly when the prompts do. Like a path kit, it adds no workers;
+exactly when the prompts or the skills do. Like a path kit, it adds no workers;
 `stacks/deepwork-source.yaml` is the deepwork stack that declares the one
 deepwork needs and harness does not bring (`kanban`).
 
@@ -3654,11 +3657,14 @@ cases and the four criteria. So `split` and `language` score the agent's own
 decisions, not whether it follows the rule as written. `U4` may take up to six
 hours, as `L4`.
 
-The rule is still on the disk of an unguided run: the group mounts `scripts/`,
-and the seed's own message and the Lookout README there state it. Dispatch
-with `inputs[subject_confinement]=landlock` to close the checkout to the
-agent's shell. Without it, a run whose transcript shows a read under
-`scripts/lookout` did not withhold the rule.
+The rule is on the disk of the group that runs the test: it mounts
+`scripts/`, and the seed's own message and the Lookout README there state it.
+So a `lookout_build` group at `U2` or `U4` always runs with the subject
+confined (`landlock`, below), whatever the dispatch and the repository
+variable say: an agent that searched the disk for worker examples found the
+checkout and read the grader. An unguided run whose bundle has no
+`stack/subject-confinement.json` was not confined, and is not compared with
+these.
 
 A result names its level: `level` in the case's inputs and in the grade. The
 levels are separate definitions of the test and are never compared as one.
@@ -3897,7 +3903,8 @@ need worker names the engine authenticates, or keys kept off the runner.
 `HARNESS_E2E_SUBJECT_CONFINEMENT=landlock` closes the evaluator's files to
 the subject's shell. It is off unless set; on GitHub it is the dispatch input
 `subject_confinement` for one run, or the repository variable
-`HARNESS_E2E_SUBJECT_CONFINEMENT` for every run. Compose then starts the
+`HARNESS_E2E_SUBJECT_CONFINEMENT` for every run, and always on for
+`lookout_build` at `U2` and `U4`. Compose then starts the
 `ide` worker through
 `scripts/confine_subject.py`, and the worker and every command it runs read,
 list and execute files anywhere but in the checkout and the group's runtime

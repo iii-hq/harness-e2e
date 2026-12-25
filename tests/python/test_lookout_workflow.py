@@ -81,6 +81,13 @@ class LookoutWorkflowTests(unittest.TestCase):
         self.assertEqual(self.groups["timeout-minutes"], whole + "360 || 240 }}")
         self.assertEqual(self.groups["env"]["HARNESS_E2E_RUN_TIMEOUT_SECONDS"], whole + "19500 || 10800 }}")
 
+    def test_the_unguided_levels_always_run_confined(self):
+        # The checkout holds the rule U2 and U4 withhold (scripts/lookout): no dispatch can leave it readable.
+        self.assertEqual(
+            self.groups["env"]["HARNESS_E2E_SUBJECT_CONFINEMENT"],
+            "${{ " + GROUP + " && (inputs.lookout_level == 'U2' || inputs.lookout_level == 'U4') && 'landlock' || "
+            "inputs.subject_confinement || vars.HARNESS_E2E_SUBJECT_CONFINEMENT }}")
+
     def test_the_token_reaches_the_step_that_clones_alone(self):
         for steps, clones in ((self.groups["steps"], START),
                               (self.control_job["steps"], "Fetch the answer key and the reference")):

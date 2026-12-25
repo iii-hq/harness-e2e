@@ -128,7 +128,8 @@ class KitStackTests(unittest.TestCase):
         (kit / "iii.kit.yaml").write_text("name: iii/deepwork\nversion: 0.9.0\n")
         (kit / "agents/deepwork.md").write_text("# lead\n")
         if skills:
-            (kit / "skills").mkdir()
+            (kit / "skills/claude-code/iii-backend").mkdir(parents=True)
+            (kit / "skills/claude-code/iii-backend/SKILL.md").write_text("# backend\n")
         return kit
 
     def test_path_kits_expand_the_environment_and_must_be_kits(self):
@@ -147,8 +148,8 @@ class KitStackTests(unittest.TestCase):
             with self.assertRaises(prepare_execution.ResolutionError):
                 prepare_execution.stack_kits({"kits": [f"path:{kit}"]})
         with tempfile.TemporaryDirectory() as root:
-            with self.assertRaises(prepare_execution.ResolutionError):
-                prepare_execution.stack_kits({"kits": [f"path:{self.kit_dir(root, skills=True)}"]})
+            entry = f"path:{self.kit_dir(root, skills=True)}"
+            self.assertEqual(prepare_execution.stack_kits({"kits": [entry]}), [entry])
 
     def test_commit_kits_name_a_folder_at_a_full_commit(self):
         sha = "a" * 40
@@ -172,7 +173,7 @@ class KitStackTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             work = root / "work"
-            kit = self.kit_dir(work / "kits")
+            kit = self.kit_dir(work / "kits", skills=True)
             (work / "other.txt").write_text("not a kit\n")
             (work / "kits/broken/agents").mkdir(parents=True)
             (work / "kits/broken/iii.kit.yaml").write_text("name: iii/broken\nversion: 1\n")
@@ -181,10 +182,15 @@ class KitStackTests(unittest.TestCase):
             (work / "kits/outside").mkdir()
             (work / "kits/outside/iii.kit.yaml").write_text("name: iii/outside\nversion: 1\n")
             (work / "kits/outside/agents").symlink_to("../deepwork/agents")
-            (work / "kits/dangling/agents").mkdir(parents=True)
-            (work / "kits/dangling/iii.kit.yaml").write_text("name: iii/dangling\nversion: 1\n")
-            (work / "kits/dangling/agents/a.md").write_text("# a\n")
+            for name in ("dangling", "linkedskill", "script"):
+                (work / f"kits/{name}/agents").mkdir(parents=True)
+                (work / f"kits/{name}/iii.kit.yaml").write_text(f"name: iii/{name}\nversion: 1\n")
+                (work / f"kits/{name}/agents/a.md").write_text("# a\n")
             (work / "kits/dangling/skills").symlink_to("../shared-skills")
+            (work / "kits/linkedskill/skills").mkdir()
+            (work / "kits/linkedskill/skills/x").symlink_to("../../deepwork/skills/claude-code")
+            (work / "kits/script/skills/x").mkdir(parents=True)
+            (work / "kits/script/skills/x/run.sh").write_text("true\n")
             git("init", "-q", cwd=work)
             git("add", ".", cwd=work)
             git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "kit", cwd=work)
@@ -206,18 +212,26 @@ class KitStackTests(unittest.TestCase):
                     with self.subTest(folder=folder), self.assertRaisesRegex(prepare_execution.ResolutionError,
                                                                              "must not be symlinks"):
                         prepare_execution.fetch_commit_kits([f"commit:owner/repo/kits/{folder}@{first}"], contract)
-                with self.assertRaisesRegex(prepare_execution.ResolutionError, "has skills/"):
-                    prepare_execution.fetch_commit_kits([f"commit:owner/repo/kits/dangling@{first}"], contract)
+                for folder, message in (("dangling", "not a symlink"), ("linkedskill", "not be symlinks: skills/x"),
+                                        ("script", "regular Markdown files: skills/x/run.sh")):
+                    refused = f"commit:owner/repo/kits/{folder}@{first}"
+                    with self.subTest(folder=folder), self.assertRaisesRegex(
+                            prepare_execution.ResolutionError, f"owner/repo@{first[:12]} kits/{folder}: .*{message}"):
+                        prepare_execution.fetch_commit_kits([refused], contract)
+                    self.assertFalse(prepare_execution.kit_source(contract, refused).exists())
                 with self.assertRaises(subprocess.CalledProcessError):
                     prepare_execution.fetch_commit_kits([f"commit:owner/repo/kits/missing@{first}"], contract)
                 # A fetch cut short before its manifest is fetched again, whole.
                 partial = prepare_execution.kit_source(contract, entries[0])
                 (partial / "iii.kit.yaml").unlink()
                 (partial / "agents/deepwork.md").write_text("trunc")
+                (partial / "skills/claude-code/iii-backend/SKILL.md").write_text("trunc")
                 prepare_execution.fetch_commit_kits(entries[:1], contract)
             old, new = (prepare_execution.kit_source(contract, entry) for entry in entries)
             self.assertEqual(sorted(str(path.relative_to(old)) for path in old.rglob("*")),
-                             ["agents", "agents/deepwork.md", "iii.kit.yaml"])
+                             ["agents", "agents/deepwork.md", "iii.kit.yaml", "skills", "skills/claude-code",
+                              "skills/claude-code/iii-backend", "skills/claude-code/iii-backend/SKILL.md"])
+            self.assertEqual((old / "skills/claude-code/iii-backend/SKILL.md").read_text(), "# backend\n")
             self.assertEqual((old / "agents/deepwork.md").read_text(), "# lead\n")
             self.assertEqual((new / "agents/deepwork.md").read_text(), "# lead, changed\n")
             self.assertEqual(sorted(path.name for path in (contract / "kit-sources").iterdir()), sorted([first, second]))

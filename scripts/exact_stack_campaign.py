@@ -1512,17 +1512,36 @@ def kit_assets(project_root: Path, output_root: Path) -> dict[str, Any]:
     return manifest
 
 
+def kit_skills(directory: Path) -> list[Path]:
+    """The skill files of a kit's folder, refusing what iii-directory would not install."""
+    root = directory / "skills"
+    if not os.path.lexists(root):
+        return []
+    if root.is_symlink() or not root.is_dir():
+        raise ValueError("skills must be a directory, not a symlink")
+    files = []
+    for path in sorted(root.rglob("*")):
+        if path.is_symlink():
+            raise ValueError(f"kit skills must not be symlinks: {path.relative_to(directory)}")
+        if path.is_dir():
+            continue
+        if not path.is_file() or path.suffix != ".md":
+            raise ValueError(f"kit skills must be regular Markdown files: {path.relative_to(directory)}")
+        files.append(path)
+    return files
+
+
 def install_path_kit(project_root: Path, directory: Path, requested: str | None = None,
                      compose_lock: Path | None = None) -> None:
     """Install a kit from a local directory the way the Directory would have:
-    its agents under agents/ and an entry in kits.lock listing each file. A
+    its agents under agents/ and its skills under
+    .iii/registry-skills/<name>/, and an entry in kits.lock listing each file. A
     `commit:` kit names its `requested` entry; its directory is the copy
     preparation fetched, which says nothing about what ran, so it is left out.
     Such a kit adds no workers, so with `compose_lock` every worker its
     manifest lists must already run in the stack: a package the lock
     resolved, or a container of the compose file beside it, where a worker
     built from a commit is declared as path:// and never locked."""
-    import shutil
     import yaml
 
     manifest = load_yaml((directory / "iii.kit.yaml").read_text())
@@ -1530,8 +1549,10 @@ def install_path_kit(project_root: Path, directory: Path, requested: str | None 
     agents = sorted((directory / "agents").glob("*.md"))
     if not name or not manifest.get("version") or not agents:
         raise ValueError(f"{directory} needs iii.kit.yaml name and version, and agents/*.md")
-    if os.path.lexists(directory / "skills"):
-        raise ValueError(f"{directory} has skills/, which path kits do not install")
+    skills = kit_skills(directory)
+    segments = str(name).split("/")
+    if skills and (len(segments) != 2 or any(part in ("", ".", "..") or "\\" in part for part in segments)):
+        raise ValueError(f"kit {name} has skills, so its name must be <handle>/<kit>")
     # ponytail: names only, not the manifest's version ranges, and against the
     # lock as the kits before this one left it; check ranges if a source kit
     # ever needs a newer worker than the stack resolves.
@@ -1555,8 +1576,26 @@ def install_path_kit(project_root: Path, directory: Path, requested: str | None 
     for source in agents:
         if source.is_symlink() or not source.is_file():
             raise ValueError(f"kit agent must be a regular file: {source}")
-        shutil.copyfile(source, project / "agents" / source.name)
-        files[f"agents/{source.name}"] = {"sha256": hashlib.sha256(source.read_bytes()).hexdigest()}
+        content = source.read_bytes()  # read once: the digest is of the bytes installed
+        (project / "agents" / source.name).write_bytes(content)
+        files[f"agents/{source.name}"] = {"sha256": hashlib.sha256(content).hexdigest()}
+    for source in skills:
+        relative = Path(name) / source.relative_to(directory / "skills")
+        destination = project / ".iii/registry-skills" / relative
+        if any(part.is_symlink() for part in (destination, *destination.parents) if part.is_relative_to(project)):
+            raise ValueError(f"kit skill destination must not contain symlinks: {destination}")
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        # ponytail: overwrites what is there, as a Registry kit of the same name must be replaced; a kit
+        # whose handle is a worker's name would replace that worker's skills, refuse it if one ever exists.
+        content = source.read_bytes()
+        destination.write_bytes(content)
+        files[f"skills/{relative.as_posix()}"] = {"sha256": hashlib.sha256(content).hexdigest()}
+    # The kit this one replaces may list skills this one dropped: left on disk, kit_assets would freeze them.
+    for key in ((lock.get("kits") or {}).get(name) or {}).get("files") or {}:
+        stale = project / ".iii/registry-skills" / key.removeprefix("skills/")
+        if key.startswith(f"skills/{name}/") and key not in files and ".." not in stale.parts and not any(
+                part.is_symlink() for part in stale.parents if part.is_relative_to(project)):
+            stale.unlink(missing_ok=True)
     lock.setdefault("kits", {})[name] = {
         "requested": requested or f"path:{directory}",
         "version": version,
