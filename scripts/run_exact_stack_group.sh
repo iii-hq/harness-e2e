@@ -775,6 +775,17 @@ if [[ -z "$assemble_only" ]]; then
 fi
 python3 "$contract_tool" project "${project_args[@]}"
 
+# A stack that lists kits holds those and no other. The Directory that
+# compose::add starts keeps its default config until the profile roots are set
+# further down, and in that time it installs iii/base by itself: the Registry's
+# latest, with the skill in a folder the frozen assets leave out, and a lock
+# entry that makes the stack's own `iii/base@<version>` answer up_to_date and
+# write nothing. `removed` is the lock's own word for a kit the Directory must
+# not bring back; installing the kit by name takes the mark away.
+if [[ -n "$assemble_only" ]] && (( ${kits_requested:-0} > 0 )) && [[ ! -e "$project_dir/kits.lock" ]]; then
+  printf 'version: 1\nkits: {}\nremoved:\n- iii/base\n' >"$project_dir/kits.lock"
+fi
+
 # Every worker inherits the compose daemon's environment (iii-compose
 # spawn_plan): neither it nor the engine keeps a credential, or where the
 # launcher's are. No worker gets one through its environment.

@@ -18,6 +18,12 @@ directory: that works between two open places and is refused where it would
 bring a denied file to one. Sockets are left as they were too: the engine's
 port and a Docker socket answer a confined process as they answer any other.
 
+With Landlock 6 (Linux 6.12) the program also signals only what is confined
+with it: itself and what it starts. A `pkill` by name from the subject's shell
+then reaches no other worker Compose started, nor Compose, the engine or the
+runner. It still reaches the ide worker, which is this program. An older
+kernel leaves signals as they were, and the report says which.
+
 Without Landlock 2 (Linux 5.19), or when the check after it finds a denied
 directory still readable, the program is not started.
 """
@@ -35,6 +41,8 @@ import sys
 EXECUTE, READ_FILE, READ_DIR, REFER = 1 << 0, 1 << 2, 1 << 3, 1 << 13
 HANDLED = EXECUTE | READ_FILE | READ_DIR | REFER
 ABI = 2
+# LANDLOCK_SCOPE_SIGNAL, and the Landlock version that has it.
+SCOPE_SIGNAL, SCOPE_ABI = 1 << 1, 6
 CREATE_RULESET, ADD_RULE, RESTRICT_SELF = 444, 445, 446
 PR_SET_NO_NEW_PRIVS = 38
 
@@ -83,9 +91,11 @@ def open_paths(deny, allow):
     return opened + [os.path.realpath(path) for path in allow]
 
 
-def confine(paths):
-    # struct landlock_ruleset_attr { __u64 handled_access_fs; }
-    ruleset = syscall(CREATE_RULESET, struct.pack("=Q", HANDLED), ctypes.c_size_t(8), ctypes.c_uint32(0))
+def confine(paths, signals):
+    # struct landlock_ruleset_attr { __u64 handled_access_fs; __u64 handled_access_net; __u64 scoped; }
+    # A kernel before Landlock 6 refuses the longer struct, so it gets the first field alone.
+    attr = struct.pack("=QQQ", HANDLED, 0, SCOPE_SIGNAL) if signals else struct.pack("=Q", HANDLED)
+    ruleset = syscall(CREATE_RULESET, attr, ctypes.c_size_t(len(attr)), ctypes.c_uint32(0))
     for path in paths:
         # Listing and moving into are a directory's; the kernel refuses them on a file.
         access = HANDLED if os.path.isdir(path) else HANDLED & ~(READ_DIR | REFER)
@@ -132,14 +142,16 @@ def main():
     if version < ABI:
         sys.exit(f"confine_subject: this kernel enforces Landlock {version}, short of the {ABI} "
                  "(Linux 5.19) that lets files move between directories; the program is not started")
-    confine(open_paths(args.deny, args.allow))
+    scoped = version >= SCOPE_ABI
+    confine(open_paths(args.deny, args.allow), scoped)
     wrong = ([f"{path} is still readable" for path in args.deny if readable(path)]
              + [f"{path} is not readable" for path in args.allow if not readable(path)])
     if wrong:
         sys.exit("confine_subject: " + "; ".join(wrong) + "; the program is not started")
     if args.report:
         with open(args.report, "w", encoding="utf-8") as report:
-            json.dump({"mode": "landlock", "abi": version, "denied": args.deny, "allowed": args.allow}, report)
+            json.dump({"mode": "landlock", "abi": version, "denied": args.deny, "allowed": args.allow,
+                       "signals": "scoped" if scoped else "open"}, report)
             report.write("\n")
     os.execvp(args.program[0], args.program)
 

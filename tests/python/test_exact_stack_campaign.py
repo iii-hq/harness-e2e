@@ -2586,6 +2586,91 @@ project_trigger() {
         self.assertLess(bundles, installed)
         self.assertNotIn("compose::down", block[configured:bundles])
 
+    def test_kit_assembly_keeps_the_directory_from_installing_the_base_kit_by_itself(self):
+        # The Directory compose::add starts installs iii/base three seconds after it boots,
+        # under its default skills folder, unless the lock already says the kit was removed.
+        source = RUNNER_SCRIPT.read_text()
+        seed = source.index("removed:\\n- iii/base")
+        start = source.rindex("\nif ", 0, seed) + 1
+        block = source[start:source.index("\nfi\n", seed) + 4]
+        self.assertLess(source.index('"$contract_tool" project "${project_args[@]}"'), start)
+        self.assertLess(seed, source.index("compose_trigger compose::add"))
+        self.assertLess(seed, source.index("failure_phase=engine_start"))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            project, kit = root / "project", root / "kit"
+            project.mkdir()
+
+            def assemble(assemble_only="1", kits_requested="1"):
+                subprocess.run(["bash", "--norc", "-euc", block], check=True, stdin=subprocess.DEVNULL, env={
+                    "PATH": os.environ["PATH"], "assemble_only": assemble_only,
+                    "kits_requested": kits_requested, "project_dir": str(project)})
+                return (project / "kits.lock").read_text() if (project / "kits.lock").exists() else None
+
+            # A group that starts the frozen stack, and a stack with no kits, keep the Directory's own way.
+            self.assertIsNone(assemble(assemble_only=""))
+            self.assertIsNone(assemble(kits_requested="0"))
+            # The lock the script writes is one the tools read: no kit, no profile.
+            self.assertEqual(yaml.safe_load(assemble()), {"version": 1, "kits": {}, "removed": ["iii/base"]})
+            self.assertEqual(MODULE.kit_agent_ids(project / "kits.lock"), [])
+            # A lock the project already has is left as it is.
+            (project / "kits.lock").write_text("version: 1\nkits: {}\nremoved:\n- iii/base\n- iii/other\n")
+            self.assertIn("iii/other", assemble())
+            (kit / "agents").mkdir(parents=True)
+            (kit / "iii.kit.yaml").write_text("name: iii/base\nversion: 0.1.3\n")
+            (kit / "agents/default.md").write_text("# default\n")
+            MODULE.install_path_kit(project, kit, "commit:iii-hq/workers/kits/base@" + "a" * 40)
+            lock = yaml.safe_load((project / "kits.lock").read_text())
+            self.assertEqual((sorted(lock["kits"]), lock["removed"]), (["iii/base"], ["iii/other"]))
+            (project / "kits.lock").write_text("version: 1\nkits: {}\nremoved:\n- iii/base\n")
+            MODULE.install_path_kit(project, kit)
+            self.assertNotIn("removed", yaml.safe_load((project / "kits.lock").read_text()))
+
+    def test_kit_assets_refuse_a_lock_that_lists_a_file_the_project_does_not_hold(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            project = root / "project"
+            (project / "agents").mkdir(parents=True)
+            (project / "agents/default.md").write_text("# default\n")
+            skill = project / ".iii/registry-skills/iii/base/claude-code/iii-backend/SKILL.md"
+            digest = lambda text: hashlib.sha256(text.encode()).hexdigest()
+            default, backend, other = digest("# default\n"), digest("# backend\n"), digest("# another kit's text\n")
+
+            def lock(skill_entry, extra=""):
+                (project / "kits.lock").write_text(f"""version: 1
+kits:
+  iii/base:
+    files:
+      agents/default.md: {{sha256: {default}}}
+      skills/iii/base/claude-code/iii-backend/SKILL.md: {skill_entry}
+      claude-skills/iii-backend/SKILL.md: {{sha256: {digest("a copy outside the project")}}}
+{extra}""")
+
+            # The Directory installed the kit before its skills folder moved: listed, and not here.
+            lock(f"{{sha256: {backend}}}")
+            with self.assertRaisesRegex(ValueError, "kits.lock lists .iii/registry-skills/iii/base/claude-code/"
+                                                    "iii-backend/SKILL.md for iii/base, and the project does not hold it"):
+                MODULE.kit_assets(project, root / "missing")
+            self.assertFalse((root / "missing").exists())
+            skill.parent.mkdir(parents=True)
+            skill.write_text("# another kit's text\n")
+            with self.assertRaisesRegex(ValueError, "for iii/base, and the project holds other bytes there"):
+                MODULE.kit_assets(project, root / "other-bytes")
+            # A file the install left to its owner is not this kit's to answer for.
+            lock(f"{{sha256: {backend}, skipped: true}}")
+            MODULE.kit_assets(project, root / "skipped")
+            # A path two kits list holds the bytes of one of them.
+            lock(f"{{sha256: {backend}}}", f"""  iii/app:
+    files:
+      skills/iii/base/claude-code/iii-backend/SKILL.md: {{sha256: {other}}}
+""")
+            MODULE.kit_assets(project, root / "either")
+            skill.write_text("# backend\n")
+            lock(f"{{sha256: {backend}}}")
+            manifest = MODULE.kit_assets(project, root / "complete")
+            self.assertEqual([item["path"] for item in manifest["files"]],
+                             ["agents/default.md", ".iii/registry-skills/iii/base/claude-code/iii-backend/SKILL.md"])
+
     def test_native_kit_profiles_include_owned_children_and_selected_wrapper(self):
         with tempfile.TemporaryDirectory() as directory:
             lock = Path(directory) / "kits.lock"

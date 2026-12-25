@@ -78,9 +78,52 @@ class ConfineSubjectTests(unittest.TestCase):
                                    "read_unconfined_process", "read_denied_once_moved",
                                    "read_denied_folder_once_moved", "read_denied_through_a_link"}, status)
         self.assertEqual(len(status), 14, result.stdout)
+        scoped = confine_subject.abi() >= confine_subject.SCOPE_ABI
         self.assertEqual(json.loads(report.read_text()),
-                         {"mode": "landlock", "abi": confine_subject.abi(),
-                          "denied": [self.deny], "allowed": [self.allow]})
+                         {"mode": "landlock", "abi": confine_subject.abi(), "denied": [self.deny],
+                          "allowed": [self.allow], "signals": "scoped" if scoped else "open"})
+
+    @unittest.skipUnless(confine_subject.abi() >= confine_subject.SCOPE_ABI,
+                         "this kernel's Landlock does not scope signals")
+    def test_a_confined_program_signals_only_what_is_confined_with_it(self):
+        # What a `pkill` by name from the subject's shell meets: this process stands for
+        # Compose, which is not confined and whose command line holds the product's name.
+        probes = r"""
+probe() { name=$1; shift; "$@" >/dev/null 2>&1; echo "$name=$?"; }
+probe see_outside kill -0 "$1"
+probe stop_outside kill -TERM "$1"
+sleep 30 & inside=$!
+probe see_own kill -0 $inside
+probe stop_own kill -TERM $inside
+sleep 30 & sibling=$!
+probe stop_from_a_child sh -c 'kill -TERM "$0"' $sibling
+probe stop_outside_from_a_child sh -c 'kill -TERM "$0"' "$1"
+"""
+        outside = subprocess.Popen(["sleep", "30"])
+        self.addCleanup(outside.wait)
+        self.addCleanup(outside.kill)
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT), "--deny", self.deny, "--", "sh", "-c", probes, "probes", str(outside.pid)],
+            cwd=self.root, capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        status = dict(line.split("=") for line in result.stdout.split())
+        self.assertEqual({name for name, code in status.items() if code != "0"},
+                         {"see_outside", "stop_outside", "stop_outside_from_a_child"}, status)
+        self.assertEqual(len(status), 6, result.stdout)
+        self.assertIsNone(outside.poll(), "the process outside the confinement was signalled")
+
+    def test_signals_are_scoped_from_landlock_6_on(self):
+        # Landlock 2 to 5 refuse the ruleset that scopes signals: they keep the file rules alone.
+        report = self.root / "open/report.json"
+        argv = ["confine_subject.py", "--deny", self.deny, "--report", str(report), "--", "true"]
+        for version, signals in ((5, "open"), (6, "scoped")):
+            given = []
+            with mock.patch.object(sys, "argv", argv), mock.patch.object(os, "execvp") as execvp, \
+                    mock.patch.multiple(confine_subject, abi=lambda: version, readable=lambda path: False,
+                                        confine=lambda paths, signals: given.append(signals)):
+                confine_subject.main()
+            self.assertEqual((given, json.loads(report.read_text())["signals"], execvp.called),
+                             ([signals == "scoped"], signals, True))
 
     def started(self, **patches):
         """What main() exits with and whether it started the program, under `patches`."""
@@ -99,7 +142,7 @@ class ConfineSubjectTests(unittest.TestCase):
             self.assertFalse(started)
 
     def test_a_denied_directory_left_readable_starts_nothing(self):
-        message, started = self.started(abi=lambda: 2, confine=lambda paths: None)
+        message, started = self.started(abi=lambda: 2, confine=lambda paths, signals: None)
         self.assertIn(f"{self.deny} is still readable", message)
         self.assertFalse(started)
 
