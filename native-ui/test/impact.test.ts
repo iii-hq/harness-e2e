@@ -101,6 +101,11 @@ describe('impact', () => {
       'Quality -3.3 points: neither within the 5-point margin (p = 0.146) nor below it (p = 0.916).',
       'Cost +0.0%: within \u00b15% (p < 0.001 and p < 0.001).',
     ])
+    // a warning is read whole here: this is the layer of full text
+    const warnings = host.findAll('decided-warning').map((n) => String(n.props?.text))
+    expect(warnings.length).toBeGreaterThan(0)
+    expect(warnings[0]).toMatch(/^54 runs carry no cause/)
+    expect(warnings[0].length).toBeGreaterThan(60)
   })
 
   it('opens a test with both sides', async () => {

@@ -8,11 +8,13 @@ import {
   Column,
   createSignal,
   For,
+  Icon,
   type JsonObject,
   ListRow,
   onCleanup,
   onMount,
   Page,
+  Row,
   Scroll,
   Show,
   Text,
@@ -147,9 +149,16 @@ function Decided(props: { a: string; b: string }) {
                 </For>
               </Section>
               <Show when={v().warnings.length}>
-                <Section title="Worth knowing" rows testTag="decided-warnings">
+                <Section title="Worth knowing" testTag="decided-warnings">
                   <For each={v().warnings}>
-                    {(w) => <ListRow icon="triangle-alert" tone="warning" title={w} titleLines={4} />}
+                    {(w) => (
+                      <Row gap={10} align="start">
+                        <Icon name="triangle-alert" tone="warning" size={18} />
+                        <Text testTag="decided-warning" weight={1} selectable>
+                          {w}
+                        </Text>
+                      </Row>
+                    )}
                   </For>
                 </Section>
               </Show>
