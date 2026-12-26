@@ -8,8 +8,9 @@ execution, observation, state access, and cleanup go through functions
 registered in iii. The product input is an already-running iii stack.
 
 One binary, `harness-e2e`, does both jobs. Compose starts it as the
-asynchronous `e2e::*` control plane and the injectable Console page. The same
-binary also runs scenarios and inspects reports from the command line.
+asynchronous `e2e::*` control plane, the injectable Console page and the Harness
+E2E app of the iii app (`native-ui/`). The same binary also runs scenarios and
+inspects reports from the command line.
 
 ## Score
 
@@ -397,14 +398,17 @@ pnpm --dir dashboard typecheck
 pnpm --dir dashboard lint
 pnpm --dir dashboard test
 pnpm --dir dashboard build
+pnpm --dir native-ui install --frozen-lockfile
+pnpm --dir native-ui test
 cargo test --locked --all-targets
 cargo clippy --locked --all-targets -- -D warnings
 node --test tests/dashboard/*.test.cjs
 HARNESS_E2E_BIN="$PWD/target/debug/harness-e2e" python3 -m unittest discover -s tests/python -p 'test_*.py'
 ```
 
-The Rust build writes `dashboard/dist-console/page.js` and `styles.css`, then
-embeds both in the worker. Node and pnpm must be on `PATH`.
+The Rust build writes `dashboard/dist-console/page.js` and `styles.css`, and the
+iii app's bundle `native-ui/dist/native.js`, then embeds them in the worker. Node
+and pnpm must be on `PATH`. `native-ui/README.md` describes the app.
 
 List scenarios and their definition digests:
 
