@@ -269,6 +269,9 @@ class LookoutGradeStart(unittest.TestCase):
                  "again": {"worker": f"path://{WORK}/side", "scripts": {"run": "./side"}, "restart": "always"},
                  "odd": {"worker": f"path://{WORK}/side", "scripts": {"run": ["./side"]}},
                  "elsewhere": {"worker": f"path://{WORK}/late", "scripts": {"run": "./side"}},  # another folder
+                 # Scripts that are no mapping: Compose refuses the file for them, as before.
+                 "broken": {"worker": f"path://{WORK}/api", "environment": {"ROLE": "api", "LEADER": 1},
+                            "scripts": ["./api"]},
                  # A worker that names itself in its code answers to `late`, not to the own file's key.
                  "late": {"worker": f"path://{WORK}/late", "scripts": {"run": "./late"}}}
         got, _ = self.grade(self.snapshot({"containers": own}, files=self.NAMED, stack=stack))

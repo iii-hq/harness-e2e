@@ -257,6 +257,22 @@ class Collector:
         new.pop("required", None)  # a required container that fails stops the ones that did start
         return new, outside, scripts.get("run"), known
 
+    def _twin(self, key, entry, source, run, known):
+        """The key under which the own file already starts this worker. An own entry is remembered here."""
+        scripts = entry.get("scripts")
+        if scripts is not None and not isinstance(scripts, dict):
+            return None  # Compose refuses the file for it: it hides nothing and nothing hides it
+        scripts = dict(scripts or {})
+        if scripts.get("run") is None:
+            scripts["run"] = run  # Compose starts the manifest's command then
+        said = {**entry, "worker": os.path.realpath(entry["worker"][len("path://"):]), "scripts": scripts}
+        if source == "work-file":
+            # A worker that names itself in its code is ready under that name alone: its manifest's, mostly.
+            if key == known:
+                self.own[key] = said
+            return None
+        return next((own for own, has in self.own.items() if _covers(has, said)), None)
+
     def add(self, key, entry, source, base):
         try:
             entry = _each(_mapping(entry), lambda text: _expand(text, self.env), "config_override")
@@ -289,20 +305,11 @@ class Collector:
             self.breaches.append(f"{key}: refused, outside the folder: {', '.join(outside)}")
             return
         if not name:
-            scripts = dict(_mapping(entry.get("scripts")))
-            if scripts.get("run") is None:
-                scripts["run"] = run  # Compose starts the manifest's command then
-            said = {**entry, "worker": os.path.realpath(entry["worker"][len("path://"):]), "scripts": scripts}
-            if source == "work-file":
-                # A worker that names itself in its code is ready under that name alone: its manifest's, mostly.
-                if key == known:
-                    self.own[key] = said
-            else:
-                twin = next((own for own, has in self.own.items() if _covers(has, said)), None)
-                if twin is not None:
-                    # compose::add under one key and the own file under another: one worker, started once.
-                    self.breaches.append(f"{key}: left out, {twin} of the folder's own file starts this worker")
-                    return
+            twin = self._twin(key, entry, source, run, known)
+            if twin is not None:
+                # compose::add under one key and the own file under another: one worker, started once.
+                self.breaches.append(f"{key}: left out, {twin} of the folder's own file starts this worker")
+                return
             self.sources[key] = source
         self.containers[key] = entry
 

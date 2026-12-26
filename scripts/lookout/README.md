@@ -244,7 +244,8 @@ its manifest does: added under the name in the code and written into the own fil
 is left out and its own container does not become ready, since the grader does not read the code.
 
 `--keep <container>[,<container>]` starts only these containers of the delivery. It serves to grade a part of a
-whole delivery, such as the reference, at a lower level. A name the delivery does not have is an error.
+whole delivery, such as the reference, at a lower level. A name the delivery does not have is an error, and
+so is the key of an added container left out as above: name the own file's key.
 
 `$LOOKOUT_ROOT/grade-cache`, when it exists, seeds the caches of every grading run. Fill it once from
 a reference delivery graded at `L4`, which builds all six domains, and never from a trial. A block
