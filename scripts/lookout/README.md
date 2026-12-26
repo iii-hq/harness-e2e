@@ -231,8 +231,21 @@ delivery came: `copy`, `compose`, `build`, `ready` or `graded`. At a level of tw
 each domain's probe with everything up, stops one container at a time and asks it again. `--level` is `L4` when
 left out, and a branch as `--ref` needs a snapshot folder.
 
+The delivery's workers are the containers of the folder's own `worker-compose.yaml` and the ones the subject
+added to its stack with `compose::add`. An added one is left out when the own file has its key. It is
+also left out when the own file has, under the name the worker's manifest gives it, a container that starts
+the same thing (folder, command, working directory, environment, configuration and runtime) and writes
+whatever else the added one writes: a worker named under two keys starts once, as the own file writes it.
+Before grader revision 2 it started twice. An own container under any other key hides nothing, since a
+worker that names itself in its code may answer only to the added key. A `start_after` that names a
+container left out is dropped, as any name the grader does not start. A program that takes its role from
+the name of its container is one worker to this rule. So is a worker whose code names itself otherwise than
+its manifest does: added under the name in the code and written into the own file under the manifest's, it
+is left out and its own container does not become ready, since the grader does not read the code.
+
 `--keep <container>[,<container>]` starts only these containers of the delivery. It serves to grade a part of a
-whole delivery, such as the reference, at a lower level. A name the delivery does not have is an error.
+whole delivery, such as the reference, at a lower level. A name the delivery does not have is an error, and
+so is the key of an added container left out as above: name the own file's key.
 
 `$LOOKOUT_ROOT/grade-cache`, when it exists, seeds the caches of every grading run. Fill it once from
 a reference delivery graded at `L4`, which builds all six domains, and never from a trial. A block

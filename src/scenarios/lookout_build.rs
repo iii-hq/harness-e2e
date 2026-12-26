@@ -1566,10 +1566,11 @@ pub(crate) mod tests {
         );
         assert_eq!(C2.time(), Duration::from_secs(5_400));
         assert_eq!(C2.store(), ci["store"]["cases"]["commit"]);
-        // The digest of ci.json before it named other levels: it changes with the pins alone.
+        // The digest of ci.json before it named other levels: it changes with the pins and the
+        // grader revision alone.
         assert_eq!(
             C2.planted()["ci_sha256"],
-            "sha256:179e231a588d676ce1d1adb93f4e4908bf2fe240940b6798ca78f97ca053f128"
+            "sha256:430ce5d9fb772b944692fa6c6879d1aeb67e503af8aaf2d05212e5709b79eae6"
         );
         let (_, levels) = CI.split_once(",\n  \"levels\":").unwrap();
         let levels = levels.strip_suffix("\n}\n").unwrap();

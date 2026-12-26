@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "level": "C2",
-  "grader": 1,
+  "grader": 2,
   "store": {
     "repository": "iii-hq/e2e-lookout-key",
     "cases": {"branch": "cases", "commit": "ddca78b32731e66c4dee3d40b396708ef372b42d"},

@@ -233,6 +233,59 @@ class LookoutGradeStart(unittest.TestCase):
         self.assertEqual(got["workers"], {"api": {"runtime": "go", "manifests": {"go.mod": "module api\n"},
                                                   "locks": {"go.sum": "sum\n"}}})
 
+    # The folders of the tests below: each manifest names its worker, and only `api` has a command.
+    NAMED = {"api/iii.worker.yaml": "name: shop-api\nscripts: {start: ./api}\n", "api/go.mod": "module api\n",
+             "side/iii.worker.yaml": "name: shop-side\n", "late/iii.worker.yaml": "name: late\n"}
+
+    def test_a_worker_named_in_the_own_file_and_added_under_another_key_starts_once(self):
+        # A subject adds its workers with compose::add and writes them into its own file under other keys.
+        got, started = self.grade(self.snapshot(
+            # The own file names each as its manifest does, writes the manifest's command and prepares the folder.
+            {"containers": {"shop-api": {"worker": "path://./api", "scripts": {"run": "./api", "pre_run": "./prepare"}},
+                            "shop-side": {"worker": "path://side/", "scripts": {"run": "./side"}}}},
+            files=self.NAMED,
+            stack={"api": {"worker": f"path://{WORK}/api"},
+                   "side": {"worker": "path://../work/side", "scripts": {"run": "./side"}},
+                   "late": {"worker": f"path://{WORK}/late", "scripts": {"run": "./late"}}}))
+        self.assertEqual({key: entry["source"] for key, entry in got["containers"].items()},
+                         {"shop-api": "work-file", "shop-side": "work-file", "late": "stack-file"})
+        self.assertEqual(sorted(set(started["compose"]["containers"]) - set(PACKAGES)), ["late", "shop-api", "shop-side"])
+        self.assertEqual(started["compose"]["containers"]["shop-api"]["scripts"], {"run": "./api", "pre_run": "./prepare"})
+        self.assertEqual(got["breaches"], ["api: left out, shop-api of the folder's own file starts this worker",
+                                           "side: left out, shop-side of the folder's own file starts this worker"])
+        self.assertEqual(got["refused"], 0)
+
+    def test_an_added_entry_that_says_another_thing_than_the_own_one_still_starts(self):
+        # The same worker is the same folder, command, place and settings, with nothing the own file leaves out.
+        own = {"shop-api": {"worker": "path://./api", "environment": {"ROLE": "api", "LEADER": 1}},
+               "shop-side": {"worker": "path://./side", "scripts": {"run": "./side"}},
+               "renamed": {"worker": "path://./late", "scripts": {"run": "./late"}}}
+        stack = {"bare": {"worker": f"path://{WORK}/api"},  # the own one sets an environment
+                 "jobs": {"worker": f"path://{WORK}/api", "environment": {"ROLE": "jobs", "LEADER": 1}},
+                 "typed": {"worker": f"path://{WORK}/api", "environment": {"ROLE": "api", "LEADER": True}},
+                 "other": {"worker": f"path://{WORK}/side", "scripts": {"run": "./side jobs"}},
+                 "there": {"worker": f"path://{WORK}/side", "scripts": {"run": "./side"}, "working_dir": WORK},
+                 "built": {"worker": f"path://{WORK}/side", "scripts": {"run": "./side", "build": "make"}},
+                 "again": {"worker": f"path://{WORK}/side", "scripts": {"run": "./side"}, "restart": "always"},
+                 "odd": {"worker": f"path://{WORK}/side", "scripts": {"run": ["./side"]}},
+                 "elsewhere": {"worker": f"path://{WORK}/late", "scripts": {"run": "./side"}},  # another folder
+                 # Scripts that are no mapping: Compose refuses the file for them, as before.
+                 "broken": {"worker": f"path://{WORK}/api", "environment": {"ROLE": "api", "LEADER": 1},
+                            "scripts": ["./api"]},
+                 # A worker that names itself in its code answers to `late`, not to the own file's key.
+                 "late": {"worker": f"path://{WORK}/late", "scripts": {"run": "./late"}}}
+        got, _ = self.grade(self.snapshot({"containers": own}, files=self.NAMED, stack=stack))
+        self.assertEqual({key for key, entry in got["containers"].items() if entry["source"] == "stack-file"}, set(stack))
+        self.assertEqual(got["breaches"], [])
+
+    def test_an_added_worker_starts_when_the_own_file_names_its_folder_in_a_form_that_is_dropped(self):
+        # The own entry is dropped for its form, so it starts nothing: the added one is the only one.
+        got, _ = self.grade(self.snapshot(
+            {"containers": {"shop-api": {"worker": "./api"}}}, files=self.NAMED,
+            stack={"api": {"worker": f"path://{WORK}/api"}}))
+        self.assertEqual({key: entry["source"] for key, entry in got["containers"].items()}, {"api": "stack-file"})
+        self.assertEqual(got["breaches"], ["shop-api: ./api is not in the contract, dropped"])
+
     def test_a_work_path_is_rewritten_to_the_copy(self):
         got, started = self.grade(self.snapshot({"containers": {
             "api": {"worker": f"path://{WORK}/api", "working_dir": f"{WORK}/api", "env_file": [f"{WORK}/.env", "b.env"],

@@ -164,7 +164,7 @@ class Watch(Case):
         self.graded["surplus"] = "text"
         self.assertEqual(self.watch(), 0)
         self.assertEqual(json.loads((self.result / "grader.json").read_text()),
-                         {"schema": 1, "level": "C2", "store": PIN, "grader": 1, "seed": SEED})
+                         {"schema": 1, "level": "C2", "store": PIN, "grader": 2, "seed": SEED})
         got = self.read()
         self.assertEqual((got["stage"], got["built"], got["snapshot_sha256"]), ("graded", 0.5, VECTOR_SHA256))
         self.assertEqual(json.loads((self.work / "summary.txt").read_text()), got)
@@ -189,7 +189,7 @@ class Watch(Case):
                 self.graded = None  # no result, so the count is the watcher's own
                 self.assertEqual(self.watch(*more), 0)
                 self.assertEqual(json.loads((self.result / "grader.json").read_text()),
-                                 {"schema": 1, "level": level, "store": pin, "grader": 1, "seed": seed})
+                                 {"schema": 1, "level": level, "store": pin, "grader": 2, "seed": seed})
                 got = self.read()
                 self.assertEqual((got["level"], got["functions"]["of"]), (level, of))
                 self.assertEqual([command[command.index("--level") + 1] for command in self.runs()], [rules] * 2)
