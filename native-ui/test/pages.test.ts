@@ -137,6 +137,8 @@ describe('lists', () => {
     expect(host.keys('executions-list')).toHaveLength(6)
     const first = host.items('executions-list')[0] as any
     expect(first.subtitle).toBe('Harness @5f2c9e1 \u00b7 deepseek-flash \u00b7 This machine')
+    // the state colours the row's icon, never its title
+    expect(first.icon).toBe('loader-circle')
     await host.type('executions-search', 'opus')
     await host.submit('executions-search')
     await host.tick(50)

@@ -10,6 +10,7 @@ import {
   createList,
   createSignal,
   EmptyState,
+  Icon,
   iii,
   type JsonObject,
   List,
@@ -130,8 +131,7 @@ function ExecutionList(props: { exclude?: string; onChoose: (id: string) => void
           <ListRow
             title={row.title}
             subtitle={row.subtitle}
-            icon={row.icon}
-            tone={row.tone}
+            leading={<Icon name={row.icon} tone={row.tone} size={20} />}
             time={row.time}
             chevron
             onPress={(item: Item) => props.onChoose(item.id)}
