@@ -1,0 +1,22 @@
+namespace: default
+startup_timeout: 20m
+stop_timeout: 30s
+
+containers:
+  lookout-metrics:
+    worker: path://./workers/lookout-metrics
+    scripts:
+      build: |-
+        go mod download
+        go build -o .build/lookout-metrics .
+      build_timeout: 15m
+      run: ./.build/lookout-metrics
+
+  lookout-anomaly:
+    worker: path://./workers/lookout-anomaly
+    scripts:
+      pre_run: |-
+        set -e
+        python3 -m pip install --quiet --disable-pip-version-check --no-input --target .venv -r requirements.txt
+      pre_run_timeout: 10m
+      run: PYTHONPATH=.venv python3 src/main.py

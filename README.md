@@ -1300,6 +1300,7 @@ native scenario contracts. There is no generated catalog to keep in sync.
 | Memory with tools | `memory-tools` | Opt-in, in no schedule: whether an agent that may call functions recalls what memory did not inject, and whether a fact found only in a function's output reaches a later session, four cases three times each, on the `memory` stack. Advisory. |
 | Memory gain | `memory-gain` | How much better the memory cases go with memory than without it: the cases of Memory quality and Memory learning, six precise cases and two consolidation cases, three times each, once per stack (`memory`, `memory-off`, `memory-consolidated`) and per model, on memory releases and on demand. `scripts/memory_gain.py` reports the gain per class, and for the crowding case alone. |
 | Large engineering work, for comparing agent profiles | `large-work` | Opt-in, in no schedule: three long host-only tasks, three times each: a generated Python package moved to an asynchronous storage client at 40 and at 80 modules, and importers for 16 bank statement formats. Hidden tests give partial credit per module and per bank. See [Large work](#large-work). |
+| Agent profile quality: the default profile and its challengers | `profile-quality` | Opt-in, in no schedule: the sixteen tests of `workflow` and `lookout_build`, an observability product built as workers and graded on hidden cases, once each, on the `workflow-base-kit` stack with no profile and with each profile to try. See [Profile quality](#profile-quality). |
 | Essential checks before merge | `pr` | Four essential checks of a candidate stack before merging a change. |
 | Published stack checks | `after-release` | Five essential checks of the published stack. |
 
@@ -2681,8 +2682,11 @@ What the suite needs is a worker only some tests use, added to their groups
 and to no other: Canvas where a visual Worker is built, and the Console
 (`ade`) where a test drives a page injected into it (`chess_engine_build`,
 `form_flow_build`, `state_machine_canvas_build`, `onboarding_tour`). The
-Harness is headless and brings neither. A stack or template that declares
-either one keeps its own, in every group.
+Harness is headless and brings neither. The Console comes at `latest`;
+Canvas at 0.2.6, the last release of the whiteboard the two tests are built
+on (1.0.0 is another product). Neither is added where a stack or template
+declares it, in any group: a stack's keeps its version, and a template's runs
+the one the execution locked, as every template worker does.
 It also turns off the prompt guidance (`scrapling.inject_guidance`) of the
 `browser` the runner brings, the one `compose::add` writes with the runner's
 graph: browser 0.3 would otherwise append its scraping guidance to every
@@ -2920,7 +2924,11 @@ application the Registry fixture publishes on `127.0.0.1` is where its
 screenshots look (as `localhost`, where its pages hydrate), and it goes with
 the group's container and its volume
 (`docker rm -fv` for one left behind). Each group starts with no image and
-pulls what its scenarios run.
+pulls what its scenarios run. The group `case-lookout-build` alone has no
+privilege and no Docker daemon: the answer key of its test is on the host. It
+starts as root too and runs as the caller's uid, so that the credentials in
+the container's environment stay with root's processes, out of its user's
+reach.
 
 This keeps groups from colliding, not from the host. The group's user
 reaches root in its container through the daemon's socket, and the container
@@ -2974,7 +2982,15 @@ them apart.
 
 On an isolated Directory that `default` comes without the `iii/base` kit: the
 profile text is the one of the stack's iii-directory, and there is no
-`iii-backend` skill. `workflow-base-kit` is the `workflow` stack plus the
+`iii-backend` skill. The assembly of a stack that lists kits sees to it: the
+Directory it starts would install `iii/base` by itself before its skills
+folder is set, so the project gets a `kits.lock` that marks the kit removed
+before any worker starts, and the stack's own `iii/base` entry, if it has
+one, installs it in full. The frozen assets are then checked against the
+lock: a file it lists that the project does not hold, or holds with other
+bytes, fails the preparation. Runners up to 0.70.0 did neither, and now and
+then froze `iii/base` without its skill: such an execution's `kits.lock` has
+`requested: latest` for the kit. `workflow-base-kit` is the `workflow` stack plus the
 pinned kit `iii/base@0.1.2`, to run the `workflow` suite with the kit a
 product project holds:
 
@@ -3030,12 +3046,15 @@ kits:
 ```
 
 An unset variable, or a directory without `iii.kit.yaml` and `agents/*.md`,
-fails preparation. The kit's `agents/*.md` are copied into the project and
-recorded in `kits.lock` (`source: path`, with the directory), without calling
-Directory. A path kit adds no workers: the stack must declare every worker the
-kit's `iii.kit.yaml` lists. A kit with `skills/` is rejected. The frozen agent
-digests are part of the execution contract, so editing a prompt changes the
-execution's identity; the path itself is recorded too, so the same kit from a
+fails preparation. The kit's `agents/*.md` are copied into the project, and
+its `skills/**/*.md` to `.iii/registry-skills/<kit name>/`, where Directory
+puts a Registry kit's skills; both are recorded in `kits.lock`
+(`source: path`, with the directory), without calling Directory. A path kit
+adds no workers: the stack must declare every worker the kit's `iii.kit.yaml`
+lists. Under `skills/`, a symlink or a file that is not Markdown is rejected.
+The frozen agent and skill digests are part of the execution contract, so
+editing a prompt or a skill changes the execution's identity; the path itself
+is recorded too, so the same kit from a
 different checkout location is a different execution. Preparation in Docker
 sees only the execution's own checkout and none of the caller's environment,
 so there a `path:` kit must be a directory below that checkout.
@@ -3053,7 +3072,7 @@ kits:
 the token) into `kit-sources/` of the contract, and the kit installs as a
 `path:` kit does, recorded with `source: commit` and the entry as `requested`.
 The contract's kit asset digests are what tells two commits apart: they differ
-exactly when the prompts do. Like a path kit, it adds no workers;
+exactly when the prompts or the skills do. Like a path kit, it adds no workers;
 `stacks/deepwork-source.yaml` is the deepwork stack that declares the one
 deepwork needs and harness does not bring (`kanban`).
 
@@ -3500,6 +3519,185 @@ no workers, so the stack declares the ones the kit lists that harness does not
 bring (`workflow`, `kanban` and `github`). Preparation checks their names, not
 their versions: kit 0.2.5 also needs `workflow` 0.3.17 or later.
 
+### Profile quality
+
+The `profile-quality` suite says whether the default agent profile is good
+enough and whether another profile delivers better work. It runs the 16 tests
+of [Workflow](#workflow) in the same order, then
+[`lookout_build`](#lookout_build), once each. No schedule names it. It answers
+three questions:
+
+- Is the default profile good enough? Dispatches with no `profile`.
+- Is another profile better than the default? The same dispatches with
+  `profile=<name>`, read against the first.
+- Is a new version of the default profile better? Two stacks that differ in
+  the `iii/base` pin alone, with no `profile` in either.
+
+#### Running the arms
+
+Use the stack `workflow-base-kit`: it installs the kit `iii/base`, whose
+profile is `default`, and the kit `iii/workflow`, whose profile is `workflow`.
+Dispatch each arm at least twice:
+
+```bash
+gh workflow run exact-stack-e2e.yml -f suite=profile-quality -f stack=workflow-base-kit -f model=deepseek/deepseek-flash -f request=pq-default-1
+gh workflow run exact-stack-e2e.yml -f suite=profile-quality -f stack=workflow-base-kit -f model=deepseek/deepseek-flash -f request=pq-workflow-1 -f profile=workflow
+```
+
+The arms must differ by the profile alone, and a dispatch does not ensure
+that:
+
+- **Versions.** Each dispatch resolves the stack's `latest` again. Dispatch
+  the arms of one comparison together and check that their results name the
+  same versions: the engine's (`system_under_test.engine_version` in each
+  `results.json`) and the workers'
+  (`system_under_test.stack.stack_versions`). For arms run apart, give every
+  arm the same stack as YAML, with the versions of the first dispatch pinned,
+  the engine's `iii` included.
+- **Model.** A profile that names a model replaces the dispatched one. Compare
+  a profile that names none, or read the result as profile plus model.
+- **Effort.** A profile may set its own reasoning effort. Two profiles with
+  different effort are compared as they ship, not text against text.
+
+A profile reaches a dispatch in one of three ways:
+
+1. A kit the stack installs has it: name it in `profile`.
+2. A kit that is not published has it: give the stack as YAML with
+   `kits: [commit:<owner>/<repository>/<folder>@<full sha>]`. Both arms take
+   that same YAML, the default arm with no `profile`.
+3. It is a file in `config/agents/` on `main`: name it in `profile`.
+
+Each dispatch is 17 jobs. The `lookout_build` job takes up to about 170
+minutes, so a dispatch can end three hours or more after it starts.
+
+#### Reading the result
+
+Download the observation artifacts of all of an arm's dispatches into one
+folder per arm, then:
+
+```bash
+harness-e2e compare A_DIR B_DIR --label-a default --label-b workflow
+python3 scripts/harness_ab.py A_DIR B_DIR
+```
+
+1. **Each arm needs at least two dispatches.** With one run per test on a
+   side, `compare` gives no verdict.
+2. **Two is the floor, not enough for small differences.** On
+   `software-engineering` (42 runs per execution) six nights of the same arm
+   spread over 5.6 points, and one execution per arm could not show a
+   difference under about 5. This suite has 17 runs per dispatch.
+3. **Read `lookout_build` on its own row.** The verdict is over the mean of 17
+   tests, so a gain on one rarely moves it. The suite's cost is their sum,
+   which one 90-minute test with no token ceiling can dominate.
+4. **A test is compared only where both arms ran the same definition.** For
+   `lookout_build` that includes the seed, the pinned answer key and the
+   grader's revision.
+5. **Dispatch an invalid `lookout_build` run again before reading its row**,
+   with `slots` on the arm's pinned stack. An invalid run leaves the means, so
+   a weak run that was lost flatters its arm. The rerun fills the row and does
+   not remove the lost run: above 5% lost runs `compare` answers "cannot
+   tell". Then dispatch the whole suite again in place of the dispatch that
+   lost the run, and leave the old one out.
+6. **Locally, use `workflow`.** `lookout_build` needs the campaign's grader. A
+   local or Console execution fails it in setup, before the model spends
+   anything, and one lost run in 17 is already above 5%. Compare locally with
+   `workflow`, or with an inline suite that leaves `lookout_build` out.
+
+#### `lookout_build`
+
+`lookout_build` asks for part of an observability product, built as iii
+workers from a written spec: two domains, metrics and anomaly, with one worker
+each, in the language whose ecosystem has a ready library for the work, and 11
+functions in all. The agent gets sample calls with their answers, any function
+of the stack and 90 minutes, with no turn or token limit. The runner then
+takes one snapshot of the agent's folder, and the campaign grades it in a
+container of its own on 320 hidden cases that never enter the agent's
+container. At the 90th minute the snapshot starts with the stop, not after
+the session settled, so that no profile gains from work that outlives the
+stop. The copy takes seconds and is not one instant: what the agent writes
+meanwhile may enter it, and a file is left out of the snapshot when the
+bytes copied are not the size it was listed with. The score has four criteria:
+
+- `level_passed` (10, gate): the level's pass mark. All 11 functions
+  registered, each of the three areas of cases at 0.7 or more, and both
+  domains with their split and language points.
+- `behaviour` (60): the mean pass rate of the three areas.
+- `split` (15): the share of the two domains with a worker of their own that
+  still answers while the other domain's is stopped.
+- `language` (15): the share of the two domains built in a language that has
+  the library the domain needs, and that pass at least 0.8 of the cases which
+  need it.
+
+A domain counts for `split` or `language` only when its areas average at
+least 0.3.
+
+That is the level `C2`, the default. The level is an option of the test: `L4`
+is the whole product, six domains and 28 functions in 240 minutes, graded on
+704 hidden cases. There `level_passed` asks for a mean pass rate of 0.7 over
+its eight areas, and `split` and `language` are shares of the domains they
+apply to. Dispatch it with the slot of `lookout_build` alone:
+
+```bash
+gh api repos/iii-hq/harness-e2e/actions/workflows/exact-stack-e2e.yml/dispatches -f ref=main \
+  -f 'inputs[suite]=profile-quality' -f 'inputs[stack]=workflow-base-kit' -f 'inputs[model]=deepseek/deepseek-flash' \
+  -f 'inputs[slots]=[{"scenario_id":"lookout_build","repetition":0}]' -f 'inputs[lookout_level]=L4'
+```
+
+At `L4` the job may take up to six hours.
+
+`R2` is the repair level: the agent gets a working product of the two domains
+of `C2` with planted defects, and 60 minutes to find and repair them. The
+delivery is graded as at `C2`, on the same cases, and scored on what it
+repairs: `built`, the mean pass rate of the three areas, as a share of the way
+from what the seed itself passes to 1. `repair_mark` (10, gate) asks for 0.7
+of that way, and `repaired` (90) gives points for the share. The seed handed
+back unchanged scores 0. The text of `repaired` says how much of the seed's
+source is still there, with the word `REWRITE` under a half; it changes no
+point.
+
+`U2` and `U4` are the unguided levels: `C2` and `L4` with the first three
+lines of the message changed. The other levels tell the agent to write one
+worker per domain, each in the language whose ecosystem has a ready library
+for it. These say only that the number of workers, what each one holds and the
+language of each are the agent's decisions, and that they are evaluated.
+Everything else is the level's they come from: the seed, the time, the hidden
+cases and the four criteria. So `split` and `language` score the agent's own
+decisions, not whether it follows the rule as written. `U4` may take up to six
+hours, as `L4`.
+
+The rule is on the disk of the group that runs the test: it mounts
+`scripts/`, and the seed's own message and the Lookout README there state it.
+So a `lookout_build` group at `U2` or `U4` always runs with the subject
+confined (`landlock`, below), whatever the dispatch and the repository
+variable say: an agent that searched the disk for worker examples found the
+checkout and read the grader. An unguided run whose bundle has no
+`stack/subject-confinement.json` was not confined, and is not compared with
+these.
+
+A result names its level: `level` in the case's inputs and in the grade. The
+levels are separate definitions of the test and are never compared as one.
+The title and the summary describe `C2` at every level, and so do the
+questions of the criteria at `L4` and `U4`. They are texts of the report: the
+agent gets the level's message alone, so the rule that the summary names is
+not told at `U2` or `U4`.
+
+A run cut at its limit is graded on what it left and keeps its score, with
+the status `resource_limit`. A turn that ends by itself in the minute after
+the cut is reported as a run that ended in time; its score is the same, the
+snapshot being the cut's. A run the operator cancels before its grade was
+read gets no score: a delivery already handed over may still be graded, and
+that result is not read. A delivery that does not build or start scores 0.
+A grading that could not be done is an infrastructure error and leaves the
+means.
+
+The test runs only where the campaign starts its grader, in
+[`exact-stack-e2e.yml`](.github/workflows/exact-stack-e2e.yml). Anywhere else
+it fails in setup as an infrastructure error, before the model spends
+anything. The runner is a release and the grader is `main`, so a change of the
+seed, of the pinned answer key or of the grader's revision needs a
+`harness-e2e` release right after it merges, and until then the test fails in
+setup (see [Lookout](scripts/lookout/README.md)).
+
 ## Console
 
 Build the worker and its page from the repository root:
@@ -3709,6 +3907,54 @@ Docker socket of the privileged group container. `secrets::list` and
 `secrets::get` show each key's first 6 and last 4 characters. A user of its
 own for the subject (MOT-5712) closes what needs the same user; the calls
 need worker names the engine authenticates, or keys kept off the runner.
+
+`HARNESS_E2E_SUBJECT_CONFINEMENT=landlock` closes the evaluator's files to
+the subject's shell. It is off unless set; on GitHub it is the dispatch input
+`subject_confinement` for one run, or the repository variable
+`HARNESS_E2E_SUBJECT_CONFINEMENT` for every run, and always on for
+`lookout_build` at `U2` and `U4`. Compose then starts the
+`ide` worker through
+`scripts/confine_subject.py`, and the worker and every command it runs read,
+list and execute files anywhere but in the checkout and the group's runtime
+tree. There they reach only the evaluation directory, the iii CLI, `ide`'s
+own package and data, and a fixture checkout the group's git is routed to.
+The runner's binary, Compose's packages and state, the project, the contract,
+the scripts and the group's evidence are closed, and so are the environment,
+memory and open files of every process outside the confinement. Landlock
+enforces it in the kernel (its version 2, Linux 5.19 on), with no privilege.
+From its version 6 (Linux 6.12) the shell also signals only `ide` and what
+`ide` starts: a `pkill` by name there is refused on Compose, the engine, the
+runner and every other worker Compose started, the subject's own included,
+which `compose::restart` restarts. One such command took a group's whole
+stack down mid-run, because Compose's command line holds the group's name.
+`ide` itself stays in reach, as the shell's own parent: a pattern that
+matches its path (the runtime tree's name is in it) still stops it, and the
+workers that start after it with it.
+The subject still reads all of `/tmp`, so the runtime tree is made under
+`/var/lib/harness-e2e` instead (`HARNESS_E2E_RUNTIME_PARENT`, which a group
+started by hand names itself). That directory and the checkout stand outside
+the temp dir and the home, or the group is refused: closing a directory there
+would close what the subject makes beside it later. A session whose test
+names no folder works in `session` under the evaluation directory, not in the
+project. No group runs unconfined in its place: on a kernel without that
+Landlock `ide` does not start and the group fails as its stack comes up, an
+`ide` that started some other way fails it in `subject_confinement`, and a
+stack that builds `ide` from a commit or a path is refused.
+`stack/subject-confinement.json` records what was closed, and whether signals
+are scoped (`signals`: `scoped`, or `open` on an older kernel).
+
+It closes reading from the subject's shell and, where the kernel scopes them,
+its signals, nothing more. Writing is as it
+was, but for a file moved or hard-linked out of a closed directory, which is
+refused. A skill or an agent profile kept in the project reaches a session
+through the stack's functions, as before, and no longer by its path from the
+shell. The stack's functions, the engine's port and the Docker socket of a
+privileged group answer the subject as before. The evaluator files some
+tests keep inside the evaluation directory (Registry, trending topics) stay
+readable, and so does whatever the runner leaves in `/tmp`. The source of
+this repository is public, for a subject that goes and fetches it. A worker
+the subject builds runs unconfined, signals included, and a directory above a
+closed one (`/`, say) is not listed.
 
 The runner redacts what has the shape of a credential (`sk-…`, bearer tokens,
 JWTs) in every artifact and journal event before it hashes it.

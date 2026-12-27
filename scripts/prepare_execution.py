@@ -15,7 +15,7 @@ reports go to. Everything else is resolved here, once for the whole execution:
                pinned to a `commit:` its repository, folder, full commit and
                the dependency graph of its newest release, each fixture
                repository that follows a branch the commit at its head, and
-               each `commit:` kit's agents fetched from its commit.
+               each `commit:` kit's agents and skills fetched from its commit.
     commits    each of those built at its commit, once per (repository,
                commit, folder) in a build cache, and declared as the
                path:// worker it is now, with what a package would have
@@ -57,6 +57,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from exact_stack_campaign import (  # noqa: E402
     TEST_WORKERS,
     compose_added,
+    kit_skills,
     load_yaml,
     merged,
     package_identity,
@@ -243,8 +244,6 @@ def path_kit(entry: str) -> str:
         raise ResolutionError(f"kit {entry} must be an absolute directory")
     if not (directory / "iii.kit.yaml").is_file() or not any((directory / "agents").glob("*.md")):
         raise ResolutionError(f"kit directory {directory} needs iii.kit.yaml and agents/*.md")
-    if (directory / "skills").exists():
-        raise ResolutionError(f"kit directory {directory} has skills/, which path kits do not install")
     return f"path:{directory}"
 
 
@@ -279,9 +278,9 @@ def stack_kits(stack: dict[str, Any]) -> list[str]:
 
 
 def fetch_commit_kits(kits: list[str], contract_dir: Path) -> None:
-    """Each `commit:` kit's iii.kit.yaml and agents/*.md at its commit, into
-    kit_source. Blobless and anonymous: a kit's prompts, not the whole tree,
-    and the token never leaves for a fetch it does not need."""
+    """Each `commit:` kit's iii.kit.yaml, agents/*.md and skills/**/*.md at its
+    commit, into kit_source. Blobless and anonymous: a kit's prompts, not the
+    whole tree, and the token never leaves for a fetch it does not need."""
     environment = {key: value for key, value in os.environ.items() if key != "GITHUB_TOKEN"}
     for kit in kits:
         if not kit.startswith("commit:"):
@@ -304,13 +303,19 @@ def fetch_commit_kits(kits: list[str], contract_dir: Path) -> None:
             if not (source / "iii.kit.yaml").exists() or not agents:
                 raise ResolutionError(f"{repository}@{commit[:12]} has no kit in {folder}: "
                                       "it needs iii.kit.yaml and agents/*.md")
-            if os.path.lexists(source / "skills"):
-                raise ResolutionError(f"{repository}@{commit[:12]} {folder} has skills/, which commit kits do not install")
+            try:
+                skills = kit_skills(source)
+            except ValueError as error:
+                raise ResolutionError(f"{repository}@{commit[:12]} {folder}: {error}") from error
             if any(path.is_symlink() for path in (source / "iii.kit.yaml", *agents)):
                 raise ResolutionError(f"{repository}@{commit[:12]} {folder}: kit files must be regular files")
             (destination / "agents").mkdir(parents=True, exist_ok=True)
             for agent in agents:
                 shutil.copy2(agent, destination / "agents")
+            for skill in skills:
+                target = destination / skill.relative_to(source)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(skill, target)
             # Whole or absent: it is what says the fetch completed.
             shutil.copy2(source / "iii.kit.yaml", destination / "iii.kit.yaml.part")
             os.replace(destination / "iii.kit.yaml.part", destination / "iii.kit.yaml")

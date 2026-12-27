@@ -2,7 +2,7 @@
 #
 # The deepwork stack, ready for a kit that adds no workers: a `path:` kit or
 # the `commit:` one eval writes for each side of a validation, such as
-# commit:iii-hq/workers/kits/deepwork@<sha>. Those install only the profiles,
+# commit:iii-hq/workers/kits/deepwork@<sha>. Those install no workers,
 # so the stack declares kanban, the one worker of the kit that harness does
 # not bring along. As written it installs the published kit.
 iii: latest

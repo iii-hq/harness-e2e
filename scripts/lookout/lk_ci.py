@@ -4,7 +4,7 @@
 `lk_ci.py watch` runs on the CI machine beside the group: it proves the grader, writes `grader.json`, waits for the
 one delivery, grades it in a container of its own and writes `result.json`.
 `lk_ci.py grade` is what runs in that container, as root. `lk_ci.py export-store` cuts the private store to a level.
-`lk_ci.py seed-digest` prints the digest of the seed as the agent gets it.
+`lk_ci.py seed` writes the seed of a level as the agent gets it, and `lk_ci.py seed-digest` prints its digest.
 """
 import argparse
 import contextlib
@@ -61,15 +61,46 @@ def _write(file, value):
     os.replace(part, file)
 
 
-def seed_digest(repo):
-    """The digest of the seed with the committed cut in it."""
+def pinned(repo, level):
+    """The level ci.json knows by that name, its default for an empty one, the commit of its answer key, and the level
+    whose rules grade it."""
+    config = json.loads(Path(repo, "scripts/lookout/ci.json").read_text())
+    known = {config["level"]: config["store"], **config["levels"]}
+    level = level or config["level"]
+    if level not in known:
+        raise ValueError(f"the level {level!r} is none of {', '.join(known)}")
+    return level, known[level]["cases"]["commit"], known[level].get("graded_as", level)
+
+
+def cut_file(repo, level, name):
+    """One file of CUT at the level: its committed cut, the one of the level that grades it, or the seed's own when
+    neither cuts it."""
+    for holder in (level, pinned(repo, level)[2]):
+        cut = _fixtures(repo, holder) / name
+        if cut.exists():
+            return cut
+    return Path(repo, "scripts/lookout/seed", name)
+
+
+def _fixtures(repo, level):
+    return Path(repo, f"tests/fixtures/lookout-{level.lower()}")
+
+
+def write_seed(repo, level, folder):
+    """The seed with the level's committed cut in it, and the product the level starts from, in a folder it makes."""
+    ignore = shutil.ignore_patterns("__pycache__", ".DS_Store")
+    shutil.copytree(Path(repo, "scripts/lookout/seed"), folder, ignore=ignore)
+    for name in CUT:
+        shutil.copyfile(cut_file(repo, level, name), Path(folder, name))
+    shutil.copytree(_fixtures(repo, level), folder, ignore=ignore, dirs_exist_ok=True)
+
+
+def seed_digest(repo, level):
+    """The digest of the seed as the agent gets it."""
     import lk_seed
     with tempfile.TemporaryDirectory() as folder:
         seed = Path(folder, "seed")
-        shutil.copytree(Path(repo, "scripts/lookout/seed"), seed,
-                        ignore=shutil.ignore_patterns("__pycache__", ".DS_Store"))
-        for name in CUT:
-            shutil.copyfile(Path(repo, "tests/fixtures/lookout-c2", name), seed / name)
+        write_seed(repo, level, seed)
         return lk_seed._tree_sha256(seed)
 
 
@@ -192,7 +223,7 @@ def container(args, out, seconds, *command, snapshot=None):
             _run(["docker", "run", "--rm", "--init", "--name", NAME, *labels, "--user", "0:0",
                   "--security-opt", "no-new-privileges", "--network", NAME, *LIMITS, "--workdir", "/", *mounts,
                   "--mount", f"type=bind,src={out},dst={MOUNT}/out", args.image,
-                  "/usr/bin/python3", "-I", f"{MOUNT}/rig/lk_ci.py", "grade", "--level", args.level,
+                  "/usr/bin/python3", "-I", f"{MOUNT}/rig/lk_ci.py", "grade", "--level", args.graded_as,
                   "--store", f"{MOUNT}/store", "--iii", f"{MOUNT}/iii", "--out", f"{MOUNT}/out",
                   "--uid", str(args.uid), *command], stdout=log, stderr=log, timeout=seconds)
     finally:
@@ -257,6 +288,7 @@ def _graded(args, of, snapshot):
                   str(args.deadline), "--wait", str(args.wait), snapshot=snapshot)
         got = json.loads((out / "result.json").read_text())
         where = out / "where.txt"
+        got["level"] = args.level  # the container knows the level whose rules it grades by
         return {key: got[key] for key in blank(args.level, of)}, where.read_text().strip() if where.exists() else None
     except subprocess.TimeoutExpired:
         error, where = "timeout", "the container's time was over"
@@ -274,15 +306,14 @@ def watch(args):
     summary = args.work / "summary.txt"
     try:
         config = json.loads((args.repo / "scripts/lookout/ci.json").read_text())
-        args.level = config["level"]
-        of = len(json.loads((args.repo / "tests/fixtures/lookout-c2/contract/functions.json").read_text()))
-        seed = seed_digest(args.repo)
+        args.level, pin, args.graded_as = pinned(args.repo, args.level)
+        of = len(json.loads(cut_file(args.repo, args.level, "contract/functions.json").read_text()))
+        seed = seed_digest(args.repo, args.level)
         args.image = args.image or _run(["bash", str(args.repo / "scripts/run_in_image.sh"), "image"], check=True,
                                         capture_output=True, text=True).stdout.strip()
         download_iii(args, args.work / "iii")
         container(args, args.work / "preflight", PREFLIGHT_S, "--preflight")
         found = json.loads((args.work / "preflight/preflight.json").read_text())
-        pin = config["store"]["cases"]["commit"]
         if found["error"]:
             raise RuntimeError(found["error"])
         if found["commit"] != pin:
@@ -330,6 +361,8 @@ def export_store(args):
         {"levels": {args.level: rubric["levels"][args.level]}, "domains": domains}, indent=2) + "\n")
     for area in level["areas"]:
         shutil.copyfile(store / f"cases/hidden/{area}.json", args.folder / f"cases/hidden/{area}.json")
+    # The public cases are graded on the owner's machine alone. The grader reads their index at L4: here it is empty.
+    (args.folder / "cases/public-index.json").write_text("{}\n")
     if args.control:
         _cut_reference(store / "reference.tar", args.folder / "reference.tar", domains)
     others = set(json.loads(lk_private.CONTRACT.read_text())) - set(level["functions"])
@@ -406,6 +439,7 @@ def main(argv=None):
     times(sub)
 
     sub = command("watch", watch)
+    sub.add_argument("--level", help="by default, or when empty, the `level` of ci.json")
     sub.add_argument("--out", required=True, help="where the runner hands the delivery in")
     sub.add_argument("--result", required=True, help="where the runner reads the result")
     sub.add_argument("--store", required=True)
@@ -423,7 +457,13 @@ def main(argv=None):
     sub.add_argument("--control", action="store_true", help="with the reference workers of the level")
     sub.add_argument("folder", type=Path)
 
-    sub = command("seed-digest", lambda args: print(seed_digest(args.repo)) or 0)
+    sub = command("seed", lambda args: write_seed(args.repo, pinned(args.repo, args.level)[0], args.folder) or 0)
+    sub.add_argument("--level", help="by default the `level` of ci.json")
+    sub.add_argument("--repo", default=HERE.parents[1])
+    sub.add_argument("folder", type=Path, help="a folder that does not exist")
+
+    sub = command("seed-digest", lambda args: print(seed_digest(args.repo, pinned(args.repo, args.level)[0])) or 0)
+    sub.add_argument("--level", help="by default the `level` of ci.json")
     sub.add_argument("--repo", default=HERE.parents[1])
     args = parser.parse_args(argv)
     return args.run(args)

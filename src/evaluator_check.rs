@@ -202,7 +202,7 @@ impl Agreement {
             let other = (self.both + self.other_only) as f64 / n;
             let chance = evaluator * other + (1.0 - evaluator) * (1.0 - other);
             self.agreement = Some(observed);
-            self.kappa = (chance < 1.0).then(|| (observed - chance) / (1.0 - chance));
+            self.kappa = (chance < 1.0).then_some((observed - chance) / (1.0 - chance));
         }
         self
     }

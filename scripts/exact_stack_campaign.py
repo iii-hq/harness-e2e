@@ -17,6 +17,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import sys
 import tempfile
 import time
@@ -37,6 +38,8 @@ EXECUTION_KINDS = {
 APPLICATION = "harness"
 #: The runner that executes the scenarios inside that stack.
 RUNNER = "harness-e2e"
+#: The worker that runs the subject's commands and reads and writes its files.
+SUBJECT_SHELL = "ide"
 #: What a declaration means when it does not name a version.
 DEFAULT_SELECTOR = "latest"
 # The `database` package's own default for its `primary` database.
@@ -134,6 +137,10 @@ TEST_WORKERS = {
     "canvas": {"form_flow_build", "state_machine_canvas_build"},
     "ade": {"chess_engine_build", "form_flow_build", "state_machine_canvas_build", "onboarding_tour"},
 }
+# shortcut: Canvas at its last whiteboard release, which the two tests are
+# built on: 1.0.0 is another product, with no `canvas::validate` (MOT-6305).
+# Drop the entry when the tests are rebuilt for it.
+TEST_WORKER_VERSIONS = {"canvas": "0.2.6"}
 
 
 def declared_base() -> dict[str, Any]:
@@ -925,9 +932,15 @@ def project_scaffold(
     profile_root: Path | None = None,
     group_id: str | None = None,
     assembling: bool = False,
+    subject_confinement: list[str] | None = None,
+    subject_home: str | None = None,
 ) -> dict[str, Any]:
     """The Compose project one group starts, or with no group the stack the
     execution assembles once for all of them.
+
+    `subject_confinement` is the command that starts the subject's shell
+    confined (scripts/confine_subject.py and what it closes and opens), and
+    `subject_home` the folder a session then works in when its test names none.
 
     Assembling, the model's provider and the Directory are not declared: a
     worker a declared one depends on (Harness brings both) arrives from its
@@ -1041,11 +1054,14 @@ def project_scaffold(
     # stack assembled for the whole suite carries it when any group needs it; a
     # group that does not leaves it out again, with what only it brought in.
     needed = {package for package, tests in TEST_WORKERS.items() if tests & group_scenarios}
+    test_added = set()
     for package in sorted(needed):
         if not declares(package):
             if package in containers:
                 raise ValueError(f"container {package} is already used by another worker")
-            containers[package] = {"worker": f"package://{package}", "version": DEFAULT_SELECTOR}
+            version = TEST_WORKER_VERSIONS.get(package, DEFAULT_SELECTOR)
+            containers[package] = {"worker": f"package://{package}", "version": version}
+            test_added.add(package)
     if template is None and runtime.get("lock"):
         graphs = runtime["lock"].get("graphs") or {}
         # Only what preparation added: one the stack declares stays.
@@ -1081,8 +1097,10 @@ def project_scaffold(
         if template is not None:
             # A template's own pin is its author's, not ours: a fixture checked
             # out at an old commit would otherwise downgrade the very
-            # application under test. It runs what the execution locked.
-            container["version"] = locked.get(package, DEFAULT_SELECTOR)
+            # application under test. It runs what the execution locked. A
+            # test worker added above keeps its version until there is a lock.
+            unlocked = container["version"] if name in test_added else DEFAULT_SELECTOR
+            container["version"] = locked.get(package, unlocked)
         package_names.setdefault(package, []).append(name)
     if template is not None:
         # A worker the stack built from a commit runs that build, not the
@@ -1174,6 +1192,26 @@ def project_scaffold(
     # The assembled stack is frozen into the contract: no per-attempt path in it.
     if env_file and not assembling:
         scope_credentials(containers, env_file, package_of)
+    if subject_confinement:
+        # Compose starts a package through its `scripts.run` when it has one,
+        # with III_PACKAGE_DIR naming the package's folder: the one place
+        # among Compose's packages the worker still has to read and execute.
+        # One the stack builds itself has a start of its own, which is refused.
+        shells = [name for name, container in containers.items() if package_of(container) == SUBJECT_SHELL]
+        if not shells:
+            raise ValueError(f"subject confinement needs the stack's {SUBJECT_SHELL} package, the subject's shell")
+        for name in shells:
+            scripts = containers[name].get("scripts") or {}
+            if scripts.get("run"):
+                raise ValueError(f"container {name} has a start script of its own; subject confinement would replace it")
+            containers[name]["scripts"] = {**scripts, "run": (
+                f'exec {shlex.join(subject_confinement)} --allow "$III_PACKAGE_DIR" -- "$III_PACKAGE_DIR/{SUBJECT_SHELL}"'
+            )}
+        # A session whose test names no folder works in the project directory,
+        # which the confined shell cannot read.
+        for container in containers.values():
+            if package_of(container) == APPLICATION:
+                container.setdefault("config_override", {}).setdefault("default_filesystem_root", subject_home)
     # iii telemetry stays off in every worker, whatever the Compose daemon
     # that starts it inherited (a developer's own daemon, say).
     for container in containers.values():
@@ -1442,6 +1480,26 @@ def kit_assets(project_root: Path, output_root: Path) -> dict[str, Any]:
     lock = project / "kits.lock"
     if lock.is_symlink() or not lock.is_file():
         raise ValueError("an applied kit must produce a regular kits.lock")
+    # What the lock lists is what the kit's readers get. A file of it that is
+    # not here, or holds other bytes, would be left out of every group unseen:
+    # a Directory that installed the kit under another skills folder leaves
+    # exactly that. A path two kits list is right when it is either's.
+    listed: dict[Path, dict[Any, str]] = {}
+    for kit, installed in ((load_yaml(lock.read_text()) or {}).get("kits") or {}).items():
+        for path, owner in ((installed or {}).get("files") or {}).items():
+            relative = Path(path)
+            if relative.parts[:1] == ("skills",):
+                relative = Path(".iii/registry-skills", *relative.parts[1:])
+            elif relative.parts[:1] != ("agents",):
+                continue  # a coding agent's copy, kept outside the project
+            if isinstance(owner, dict) and owner.get("skipped") is not True:
+                listed.setdefault(relative, {})[owner.get("sha256")] = kit
+    for relative, digests in sorted(listed.items()):
+        item = project / relative
+        held = ".." not in relative.parts and not item.is_symlink() and item.is_file()
+        if not held or hashlib.sha256(item.read_bytes()).hexdigest() not in digests:
+            raise ValueError(f"kits.lock lists {relative} for {', '.join(sorted(digests.values()))}, and the "
+                             f"project {'holds other bytes there' if held else 'does not hold it'}")
     output_root.mkdir(parents=True)
     shutil.copyfile(lock, output_root / "kits.lock")
     files = []
@@ -1474,17 +1532,36 @@ def kit_assets(project_root: Path, output_root: Path) -> dict[str, Any]:
     return manifest
 
 
+def kit_skills(directory: Path) -> list[Path]:
+    """The skill files of a kit's folder, refusing what iii-directory would not install."""
+    root = directory / "skills"
+    if not os.path.lexists(root):
+        return []
+    if root.is_symlink() or not root.is_dir():
+        raise ValueError("skills must be a directory, not a symlink")
+    files = []
+    for path in sorted(root.rglob("*")):
+        if path.is_symlink():
+            raise ValueError(f"kit skills must not be symlinks: {path.relative_to(directory)}")
+        if path.is_dir():
+            continue
+        if not path.is_file() or path.suffix != ".md":
+            raise ValueError(f"kit skills must be regular Markdown files: {path.relative_to(directory)}")
+        files.append(path)
+    return files
+
+
 def install_path_kit(project_root: Path, directory: Path, requested: str | None = None,
                      compose_lock: Path | None = None) -> None:
     """Install a kit from a local directory the way the Directory would have:
-    its agents under agents/ and an entry in kits.lock listing each file. A
+    its agents under agents/ and its skills under
+    .iii/registry-skills/<name>/, and an entry in kits.lock listing each file. A
     `commit:` kit names its `requested` entry; its directory is the copy
     preparation fetched, which says nothing about what ran, so it is left out.
     Such a kit adds no workers, so with `compose_lock` every worker its
     manifest lists must already run in the stack: a package the lock
     resolved, or a container of the compose file beside it, where a worker
     built from a commit is declared as path:// and never locked."""
-    import shutil
     import yaml
 
     manifest = load_yaml((directory / "iii.kit.yaml").read_text())
@@ -1492,8 +1569,10 @@ def install_path_kit(project_root: Path, directory: Path, requested: str | None 
     agents = sorted((directory / "agents").glob("*.md"))
     if not name or not manifest.get("version") or not agents:
         raise ValueError(f"{directory} needs iii.kit.yaml name and version, and agents/*.md")
-    if os.path.lexists(directory / "skills"):
-        raise ValueError(f"{directory} has skills/, which path kits do not install")
+    skills = kit_skills(directory)
+    segments = str(name).split("/")
+    if skills and (len(segments) != 2 or any(part in ("", ".", "..") or "\\" in part for part in segments)):
+        raise ValueError(f"kit {name} has skills, so its name must be <handle>/<kit>")
     # ponytail: names only, not the manifest's version ranges, and against the
     # lock as the kits before this one left it; check ranges if a source kit
     # ever needs a newer worker than the stack resolves.
@@ -1517,8 +1596,30 @@ def install_path_kit(project_root: Path, directory: Path, requested: str | None 
     for source in agents:
         if source.is_symlink() or not source.is_file():
             raise ValueError(f"kit agent must be a regular file: {source}")
-        shutil.copyfile(source, project / "agents" / source.name)
-        files[f"agents/{source.name}"] = {"sha256": hashlib.sha256(source.read_bytes()).hexdigest()}
+        content = source.read_bytes()  # read once: the digest is of the bytes installed
+        (project / "agents" / source.name).write_bytes(content)
+        files[f"agents/{source.name}"] = {"sha256": hashlib.sha256(content).hexdigest()}
+    for source in skills:
+        relative = Path(name) / source.relative_to(directory / "skills")
+        destination = project / ".iii/registry-skills" / relative
+        if any(part.is_symlink() for part in (destination, *destination.parents) if part.is_relative_to(project)):
+            raise ValueError(f"kit skill destination must not contain symlinks: {destination}")
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        # ponytail: overwrites what is there, as a Registry kit of the same name must be replaced; a kit
+        # whose handle is a worker's name would replace that worker's skills, refuse it if one ever exists.
+        content = source.read_bytes()
+        destination.write_bytes(content)
+        files[f"skills/{relative.as_posix()}"] = {"sha256": hashlib.sha256(content).hexdigest()}
+    # The kit this one replaces may list skills this one dropped: left on disk, kit_assets would freeze them.
+    for key in ((lock.get("kits") or {}).get(name) or {}).get("files") or {}:
+        stale = project / ".iii/registry-skills" / key.removeprefix("skills/")
+        if key.startswith(f"skills/{name}/") and key not in files and ".." not in stale.parts and not any(
+                part.is_symlink() for part in stale.parents if part.is_relative_to(project)):
+            stale.unlink(missing_ok=True)
+    # As when the Directory installs a kit by name: it is no longer one to keep out.
+    removed = [kit for kit in lock.pop("removed", None) or [] if kit != name]
+    if removed:
+        lock["removed"] = removed
     lock.setdefault("kits", {})[name] = {
         "requested": requested or f"path:{directory}",
         "version": version,
@@ -1824,6 +1925,12 @@ def main() -> int:
     project.add_argument("--template-package", action="append", default=[])
     project.add_argument("--engine-config", type=Path)
     project.add_argument("--engine-port", type=int, default=49134)
+    project.add_argument("--subject-deny", action="append", default=[],
+                         help="a directory the subject's shell must not read; naming one confines it")
+    project.add_argument("--subject-allow", action="append", default=[],
+                         help="a path inside a denied directory the subject's shell still reads")
+    project.add_argument("--subject-report", type=Path, help="where the confined shell records what it closed")
+    project.add_argument("--subject-home", help="the folder a confined session works in when its test names none")
     evidence = commands.add_parser("compose-evidence")
     evidence.add_argument("--contract", type=Path, required=True)
     evidence.add_argument("--compose", type=Path, required=True)
@@ -2040,6 +2147,13 @@ def main() -> int:
             except ImportError as error:  # pragma: no cover - CI installs PyYAML explicitly.
                 raise ValueError("PyYAML is required to create the iii project scaffold") from error
             template = load_yaml(args.template_compose.read_text()) if args.template_compose else None
+            confinement = None
+            if args.subject_deny:
+                confinement = ["python3", str(Path(__file__).resolve().with_name("confine_subject.py"))]
+                confinement += [word for path in args.subject_deny for word in ("--deny", path)]
+                confinement += [word for path in args.subject_allow for word in ("--allow", path)]
+                if args.subject_report:
+                    confinement += ["--report", str(args.subject_report)]
             manifest = project_scaffold(
                 contract,
                 args.namespace,
@@ -2051,6 +2165,8 @@ def main() -> int:
                 args.profile_root,
                 args.group_id,
                 args.assemble,
+                confinement,
+                args.subject_home,
             )
             if args.local_source_root and template is None:
                 stage_relative_workers(manifest, args.local_source_root, args.output.parent)

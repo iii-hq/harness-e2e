@@ -251,7 +251,7 @@ impl Efficiency {
             success: Rate::new(succeeded, counted.len() as u64),
             cost_usd: (!priced.is_empty()).then_some(cost),
             priced_runs: priced.len() as u64,
-            cost_per_success: (priced_successes > 0).then(|| cost / priced_successes as f64),
+            cost_per_success: (priced_successes > 0).then_some(cost / priced_successes as f64),
             wasteful: rate(Waste::any),
             over_delegation: rate(|w| w.over_delegation),
             over_reading: rate(|w| w.over_reading),

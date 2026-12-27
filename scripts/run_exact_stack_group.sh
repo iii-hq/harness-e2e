@@ -97,7 +97,36 @@ if (( ${#namespace} > 40 )); then
   namespace="${namespace:0:33}-$(printf '%s' "$campaign_group_id" | sha256sum | cut -c1-6)"
 fi
 
-run_root=$(mktemp -d "${TMPDIR:-/tmp}/harness-e2e-compose.XXXXXX")
+# HARNESS_E2E_SUBJECT_CONFINEMENT=landlock starts the subject's shell, the ide
+# worker and every command it runs, unable to read, list or execute what the
+# evaluator keeps on disk: this checkout and the runtime tree, but for the
+# evaluation directory, the iii CLI and ide's own data
+# (scripts/confine_subject.py). The subject still reads all of the temp dir,
+# so the runtime tree is then made under a directory of the group's own.
+subject_confinement=${HARNESS_E2E_SUBJECT_CONFINEMENT:-}
+[[ -z "$assemble_only" ]] || subject_confinement=""
+case "$subject_confinement" in
+  "" | landlock) ;;
+  *) echo "HARNESS_E2E_SUBJECT_CONFINEMENT is landlock or empty, not $subject_confinement" >&2; exit 2 ;;
+esac
+runtime_parent=${TMPDIR:-/tmp}
+if [[ -n "$subject_confinement" ]]; then
+  runtime_parent=${HARNESS_E2E_RUNTIME_PARENT:?subject confinement needs HARNESS_E2E_RUNTIME_PARENT, a directory of its own outside the temp dir}
+  # A rule opens only what is below its path, so a directory above a closed
+  # one gets none: what the subject made later in its temp dir or its home
+  # would be closed to it.
+  for closed in "$repo_root" "$runtime_parent"; do
+    for open in "${TMPDIR:-/tmp}" "${HOME:-}"; do
+      # `/` holds everything: its path is cut to nothing, not left as `//`.
+      open_path=$(realpath -m -- "${open:-/}")
+      if [[ -n "$open" && "$(realpath -m -- "$closed")/" == "${open_path%/}/"* ]]; then
+        echo "subject confinement cannot close $closed inside $open, where the subject works" >&2
+        exit 2
+      fi
+    done
+  done
+fi
+run_root=$(mktemp -d "$runtime_parent/harness-e2e-compose.XXXXXX")
 project_dir="$run_root/project"
 evaluation_dir="$run_root/evaluation"
 engine_config="$project_dir/iii.config.yaml"
@@ -709,6 +738,28 @@ if [[ -n "${HARNESS_E2E_LOOKOUT_RESULT_DIR:-}" ]]; then
   project_args+=(--environment "harness-e2e.HARNESS_E2E_LOOKOUT_RESULT_DIR=$HARNESS_E2E_LOOKOUT_RESULT_DIR"
     --environment "harness-e2e.HARNESS_E2E_LOOKOUT_OUT_DIR=$artifact_dir/lookout"
     --environment "harness-e2e.HARNESS_E2E_LOOKOUT_COMPOSE_FILE=$compose_file")
+  if [[ -n "${HARNESS_E2E_LOOKOUT_LEVEL:-}" ]]; then
+    project_args+=(--environment "harness-e2e.HARNESS_E2E_LOOKOUT_LEVEL=$HARNESS_E2E_LOOKOUT_LEVEL")
+  fi
+fi
+if [[ -n "$subject_confinement" ]]; then
+  # ide keeps its turns and UI state under the project and reads them back. A
+  # session whose test names no folder would work in the project directory.
+  mkdir -p "$project_dir/data/shell" "$project_dir/data/ide" "$evaluation_dir/session"
+  rm -f -- "$artifact_dir/stack/subject-confinement.json"
+  project_args+=(--subject-deny "$run_root" --subject-deny "$repo_root"
+    --subject-allow "$evaluation_dir" --subject-allow "$tools_dir"
+    --subject-allow "$project_dir/data/shell" --subject-allow "$project_dir/data/ide"
+    --subject-report "$artifact_dir/stack/subject-confinement.json"
+    --subject-home "$evaluation_dir/session")
+  # A fixture repository the group's git is routed to (scripts/executor.sh) is
+  # the task's own input: the subject's clone of it reads that checkout.
+  for ((index = 0; index < ${GIT_CONFIG_COUNT:-0}; index++)); do
+    route=GIT_CONFIG_KEY_$index
+    if [[ "${!route:-}" =~ ^url\.file://(/.*)\.insteadOf$ && -e "${BASH_REMATCH[1]}" ]]; then
+      project_args+=(--subject-allow "${BASH_REMATCH[1]}")
+    fi
+  done
 fi
 # A subscription provider (openai-codex, claude-code) signs in with the
 # access token the group received and nothing else, never a refresh or id
@@ -723,6 +774,17 @@ if [[ -z "$assemble_only" ]]; then
   [[ -z "$login" ]] || project_args+=(--environment "$login")
 fi
 python3 "$contract_tool" project "${project_args[@]}"
+
+# A stack that lists kits holds those and no other. The Directory that
+# compose::add starts keeps its default config until the profile roots are set
+# further down, and in that time it installs iii/base by itself: the Registry's
+# latest, with the skill in a folder the frozen assets leave out, and a lock
+# entry that makes the stack's own `iii/base@<version>` answer up_to_date and
+# write nothing. `removed` is the lock's own word for a kit the Directory must
+# not bring back; installing the kit by name takes the mark away.
+if [[ -n "$assemble_only" ]] && (( ${kits_requested:-0} > 0 )) && [[ ! -e "$project_dir/kits.lock" ]]; then
+  printf 'version: 1\nkits: {}\nremoved:\n- iii/base\n' >"$project_dir/kits.lock"
+fi
 
 # Every worker inherits the compose daemon's environment (iii-compose
 # spawn_plan): neither it nor the engine keeps a credential, or where the
@@ -902,6 +964,14 @@ jq -e '.status == "ok"' "$artifact_dir/stack/up.json" >/dev/null
 compose_trigger compose::status "file=$compose_file" >"$artifact_dir/stack/status.json"
 iii_trigger 30000 engine::workers::list --json '{}' >"$artifact_dir/stack/workers.json"
 capture_processes "$artifact_dir/stack/processes-during.json"
+
+# The confined shell writes this once the kernel refuses it the denied
+# directories: without it, ide started some other way and reads everything.
+if [[ -n "$subject_confinement" ]]; then
+  failure_phase=subject_confinement
+  jq -e --arg mode "$subject_confinement" '.mode == $mode' "$artifact_dir/stack/subject-confinement.json" >/dev/null \
+    || fail "the subject's shell did not start confined; see logs/compose.log"
+fi
 
 # The keys go into the stack's own vault: the secrets worker re-reads each
 # from the staging file itself, so no value is on a command line, and only a

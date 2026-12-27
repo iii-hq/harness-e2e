@@ -1,0 +1,12 @@
+iii: v1
+name: lookout-anomaly
+language: python
+deploy: bundle
+manifest: pyproject.toml
+license: Apache-2.0
+tags: [lookout, anomaly]
+description: Lookout anomaly scorer, watches and watch checks.
+
+scripts:
+  install: "python3 -m pip install --target .venv -r requirements.txt"
+  start: "PYTHONPATH=.venv python3 src/main.py"

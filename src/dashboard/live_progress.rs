@@ -240,7 +240,8 @@ pub(super) fn read(root: &Path, execution_id: &str) -> Result<Option<LiveProgres
         }
     }
     let determined = live.completed_runs + live.task_incomplete_runs;
-    live.completion_rate = (determined > 0).then(|| live.completed_runs as f64 / determined as f64);
+    live.completion_rate =
+        (determined > 0).then_some(live.completed_runs as f64 / determined as f64);
     Ok(Some(live))
 }
 

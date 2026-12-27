@@ -365,7 +365,7 @@ fn spearman(pairs: &[(f64, f64)]) -> Option<f64> {
         .sum::<f64>();
     let sx = x.iter().map(|a| (a - mx).powi(2)).sum::<f64>().sqrt();
     let sy = y.iter().map(|b| (b - my).powi(2)).sum::<f64>().sqrt();
-    (pairs.len() >= 3 && sx > 0.0 && sy > 0.0).then(|| cov / (sx * sy))
+    (pairs.len() >= 3 && sx > 0.0 && sy > 0.0).then_some(cov / (sx * sy))
 }
 
 pub fn assess(documents: &[Value], history: &History, rule: &dyn Fn() -> Rule) -> Field {

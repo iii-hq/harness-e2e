@@ -320,7 +320,8 @@
     "spec_1",
     "spec_2",
     "spec_3",
-    "spec_4"
+    "spec_4",
+    "lookout_build"
   ],
   "requirements": {
     "shell_coder_sandbox": [
@@ -381,6 +382,10 @@
     ],
     "terminal_client_review": [
       "Python 3.9+, Git and Rust 1.89+ with crates.io access on the runner host"
+    ],
+    "lookout_build": [
+      "The campaign's Lookout grader",
+      "Python 3.9+ and Git on the runner host"
     ],
     "alertmanager_route_match": [
       "Pinned Alertmanager Git bundle"
@@ -940,6 +945,39 @@
       "repetitions": 3,
       "technical_retries": 0,
       "lane": "local-large-work"
+    },
+    {
+      "id": "profile-quality",
+      "label": "Agent profile quality: the default profile and its challengers",
+      "purpose": "Is the default agent profile good enough, and does another profile deliver better work? The sixteen tests of the `workflow` suite, in the same order, and `lookout_build`: an observability product built as iii workers, one per domain, graded on hidden cases. Run it on one stack and model with no profile, which is the default profile, and with each profile to try, at least twice each, and read score, completion and whole-tree cost test by test with `harness-e2e compare` and `scripts/harness_ab.py`. `lookout_build` runs only where the campaign starts its grader.",
+      "metrics": [
+        "deliverable_success",
+        "completion_evidence_coverage",
+        "tokens_per_completion"
+      ],
+      "modules": [],
+      "scenarios": [
+        "plain_answer",
+        "minimal_path",
+        "git_regression_forensics",
+        "registry_planning",
+        "shell_coder_sandbox",
+        "trend_blog",
+        "trending_topics_build",
+        "registry_verification",
+        "registry_implementation",
+        "alertmanager_route_match",
+        "chess_engine_build",
+        "form_flow_build",
+        "state_machine_canvas_build",
+        "statement_importers",
+        "pending_board",
+        "terminal_client_review",
+        "lookout_build"
+      ],
+      "repetitions": 1,
+      "technical_retries": 0,
+      "lane": "local-profile-quality"
     },
     {
       "id": "trust",

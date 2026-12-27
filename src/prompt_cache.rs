@@ -113,7 +113,7 @@ pub fn cache_hit_ratio(totals: &SessionUsageTotals, transcript: Option<&Value>) 
         .input_tokens?
         .saturating_add(read)
         .saturating_add(totals.cache_write_tokens.unwrap_or(0));
-    (steps > 1 && prompt > 0).then(|| read as f64 / prompt as f64)
+    (steps > 1 && prompt > 0).then_some(read as f64 / prompt as f64)
 }
 
 /// What makes two executions' cache-hit ratios comparable.

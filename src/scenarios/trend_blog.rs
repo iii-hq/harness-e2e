@@ -243,6 +243,11 @@ impl Scenario for TrendBlog {
         Ok(ScenarioCharacterization::realistic())
     }
 
+    // Revision 1: a title, quote, summary or link the page escapes or wraps is found in it.
+    fn grader_revision(&self) -> u32 {
+        1
+    }
+
     fn case(&self, seed: u64) -> anyhow::Result<ScenarioCase> {
         ScenarioCase::new(
             ID,
@@ -462,6 +467,63 @@ fn parse_manifest(manifest: &str) -> Option<Vec<Post>> {
     )
 }
 
+/// `html` with its character references (`&#39;`, `&#x27;`, `&amp;`) decoded,
+/// as a browser shows them.
+// shortcut: knows the names that escaping and English typography use, another
+// name (such as `&eacute;`) stays as written; take a full table (crate
+// `html-escape`) when a delivery shows one.
+fn decode_references(html: &str) -> String {
+    let mut shown = String::with_capacity(html.len());
+    let mut rest = html;
+    while let Some(at) = rest.find('&') {
+        shown.push_str(&rest[..at]);
+        rest = &rest[at + 1..];
+        // The longest reference is `#x10FFFF`, so a far `;` is not its end.
+        let reference = rest
+            .bytes()
+            .take(9)
+            .position(|byte| byte == b';')
+            .map(|end| &rest[..end]);
+        let character = reference.and_then(|reference| match reference {
+            "amp" => Some('&'),
+            "lt" => Some('<'),
+            "gt" => Some('>'),
+            "quot" => Some('"'),
+            "apos" => Some('\''),
+            "nbsp" => Some('\u{a0}'),
+            "ndash" => Some('–'),
+            "mdash" => Some('—'),
+            "lsquo" => Some('‘'),
+            "rsquo" => Some('’'),
+            "ldquo" => Some('“'),
+            "rdquo" => Some('”'),
+            "hellip" => Some('…'),
+            _ => {
+                let number = reference.strip_prefix('#')?;
+                let code = match number.strip_prefix(['x', 'X']) {
+                    Some(hex) => u32::from_str_radix(hex, 16),
+                    None => number.parse(),
+                };
+                char::from_u32(code.ok()?)
+            }
+        });
+        match (reference, character) {
+            (Some(reference), Some(character)) => {
+                shown.push(character);
+                rest = &rest[reference.len() + 1..];
+            }
+            _ => shown.push('&'),
+        }
+    }
+    shown.push_str(rest);
+    shown
+}
+
+/// `text` with each run of whitespace as one space, as a browser lays it out.
+fn spaced(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// Extract every external http(s) URL referenced by an `href="..."` in the HTML.
 fn external_hrefs(html: &str) -> Vec<String> {
     let mut urls = Vec::new();
@@ -469,9 +531,9 @@ fn external_hrefs(html: &str) -> Vec<String> {
     while let Some(pos) = rest.find("href=\"") {
         rest = &rest[pos + 6..];
         if let Some(end) = rest.find('"') {
-            let url = &rest[..end];
+            let url = decode_references(&rest[..end]);
             if url.starts_with("http://") || url.starts_with("https://") {
-                urls.push(url.to_string());
+                urls.push(url);
             }
             rest = &rest[end + 1..];
         } else {
@@ -534,6 +596,11 @@ fn audit_site(root: &Path) -> SiteAudit {
     let feed_xml = fs::read_to_string(root.join(OUTPUT_FEED)).unwrap_or_default();
     let manifest_raw = fs::read_to_string(root.join(OUTPUT_MANIFEST)).unwrap_or_default();
     let posts = parse_manifest(&manifest_raw);
+    // The feed and the manifest hold plain text, and a correct page escapes it
+    // (`'` as `&#39;`) and may wrap it: text is on the page when the page
+    // shows it, or when its source holds it as written.
+    let shown = spaced(&decode_references(&index));
+    let on_page = |text: &str| index.contains(text.trim()) || shown.contains(&spaced(text));
 
     let item_count = feed_xml.matches("<item").count();
     let manifest_ok = posts.as_ref().map(|p| p.len() == TOP_K).unwrap_or(false);
@@ -541,7 +608,7 @@ fn audit_site(root: &Path) -> SiteAudit {
         topics
             .iter()
             .find(|topic| &topic.id == id)
-            .map(|topic| index.contains(&topic.title))
+            .map(|topic| on_page(&topic.title))
             .unwrap_or(false)
     });
     let structure_ok = index.contains("<html")
@@ -615,11 +682,10 @@ fn audit_site(root: &Path) -> SiteAudit {
 
     let presentation_ok = !posts.is_empty()
         && posts.iter().all(|post| {
-            let quote = post.quote.trim();
-            !quote.is_empty()
-                && index.contains(quote)
-                && index.contains(&post.source_url)
-                && index.contains(post.summary.trim())
+            !post.quote.trim().is_empty()
+                && on_page(&post.quote)
+                && on_page(&post.source_url)
+                && on_page(&post.summary)
         });
 
     let detail = format!(
@@ -811,6 +877,69 @@ mod tests {
         assert!(audit.no_fabrication_ok, "{}", audit.detail);
         assert!(audit.structure_ok, "{}", audit.detail);
         assert!(audit.presentation_ok, "{}", audit.detail);
+    }
+
+    // The manifest holds plain text; a correct page escapes it and may wrap it.
+    #[test]
+    fn a_page_that_escapes_and_wraps_its_text_passes_every_gate() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut posts = valid_posts();
+        let summary = "The engineers' \"R&D\" note — it beat the <5 percent> target.";
+        posts[0]["summary"] = json!(summary);
+        // A manifest that repeats the page's source as written passed before, and still does.
+        posts[1]["summary"] = json!("Lattice kept its R&amp;D budget private.");
+        write_case(dir.path(), &posts);
+        let page = index_of(&posts).replace(
+            summary,
+            "The engineers&#39; &quot;R&amp;D&quot; note &mdash;\n        it beat the &lt;5 percent&gt; target&#x2E;",
+        );
+        write_exact(&dir.path().join(OUTPUT_INDEX), page.as_bytes()).unwrap();
+        let audit = audit_site(dir.path());
+        assert!(audit.presentation_ok, "{}", audit.detail);
+        assert!(audit.structure_ok, "{}", audit.detail);
+        assert!(audit.anchoring_ok, "{}", audit.detail);
+        assert!(audit.no_fabrication_ok, "{}", audit.detail);
+    }
+
+    #[test]
+    fn character_references_are_decoded_as_a_browser_shows_them() {
+        assert_eq!(
+            decode_references("a&#39;b&#x27;c&#X27;d &amp;amp; &lt;p&gt; &quot;q&quot; x&mdash;y"),
+            "a'b'c'd &amp; <p> \"q\" x—y"
+        );
+        assert_eq!(decode_references("&#x10FFFF;"), "\u{10FFFF}");
+        // What is no reference stays as written.
+        for text in [
+            "R&D; next",
+            "a & b",
+            "&eacute;",
+            "&#xZZ;",
+            "&#1114112;",
+            "&#;",
+            "&",
+            "é&",
+        ] {
+            assert_eq!(decode_references(text), text);
+        }
+        assert_eq!(
+            external_hrefs(r#"<a href="https://a.test/?x=1&amp;y=2">a</a><a href="/local">b</a>"#),
+            ["https://a.test/?x=1&y=2"]
+        );
+    }
+
+    #[test]
+    fn a_page_that_leaves_a_summary_out_fails_presentation_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let posts = valid_posts();
+        write_case(dir.path(), &posts);
+        let page = index_of(&posts).replace(posts[0]["summary"].as_str().unwrap(), "");
+        write_exact(&dir.path().join(OUTPUT_INDEX), page.as_bytes()).unwrap();
+        let audit = audit_site(dir.path());
+        assert!(!audit.presentation_ok, "{}", audit.detail);
+        assert!(audit.structure_ok, "{}", audit.detail);
+        assert!(audit.anchoring_ok, "{}", audit.detail);
+        assert!(audit.no_fabrication_ok, "{}", audit.detail);
+        assert!(audit.coverage_ok, "{}", audit.detail);
     }
 
     #[test]

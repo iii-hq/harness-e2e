@@ -660,6 +660,47 @@ class ReleaseControlCampaignTest(unittest.TestCase):
             for name, container in scaffold["containers"].items():
                 self.assertEqual(container["environment"]["III_TELEMETRY_ENABLED"], "false", name)
 
+    def test_a_confined_subject_shell_is_the_ide_package_started_through_the_wrapper(self):
+        """Only ide gets a start script: the command, quoted for the shell
+        Compose runs it in, then its own package folder, which Compose names.
+        A session then starts in a folder that shell reads, unless the stack
+        names another, whether the harness is a package or built from a commit."""
+        contract = campaign_contract()
+        stack = contract["runtime"]["compose"] = {"containers": {
+            name: {"worker": f"package://{name}", "version": "1.0.0"} for name in ("harness", "harness-e2e", "ide")}}
+        command = ["python3", "/check out/scripts/confine_subject.py", "--deny", "/run root"]
+
+        def scaffold(confinement=command):
+            return MODULE.project_scaffold(contract, "project-one", Path("/data"), None, {},
+                                           subject_confinement=confinement, subject_home="/run root/home")["containers"]
+
+        self.assertEqual(
+            {name: container["scripts"] for name, container in scaffold().items() if "scripts" in container},
+            {"ide": {"run": "exec python3 '/check out/scripts/confine_subject.py' --deny '/run root' "
+                            '--allow "$III_PACKAGE_DIR" -- "$III_PACKAGE_DIR/ide"'}})
+        self.assertEqual(scaffold()["harness"]["config_override"]["default_filesystem_root"], "/run root/home")
+        unconfined = scaffold(None)
+        self.assertFalse(any("scripts" in container for container in unconfined.values()))
+        self.assertNotIn("default_filesystem_root", unconfined["harness"].get("config_override", {}))
+        stack["containers"]["harness"]["config_override"] = {"default_filesystem_root": "off"}
+        self.assertEqual(scaffold()["harness"]["config_override"]["default_filesystem_root"], "off")
+        stack["containers"]["harness"] = {"worker": "path:///builds/harness-0123abc", "scripts": {"run": "./run"}}
+        contract["runtime"]["commits"] = {"harness": {"worker": "harness", "commit": "0123abc" * 5}}
+        self.assertEqual(scaffold()["harness"]["config_override"]["default_filesystem_root"], "/run root/home")
+        # Never a shell left unconfined while the group believes it confined: not
+        # one the stack built beside the package, nor one with a start of its own.
+        stack["containers"]["built"] = {"worker": "path:///builds/ide-0123abc", "scripts": {"run": "./run"}}
+        contract["runtime"]["commits"]["built"] = {"worker": "ide", "commit": "0123abc" * 5}
+        with self.assertRaisesRegex(ValueError, "container built has a start script of its own"):
+            scaffold()
+        del stack["containers"]["built"]
+        stack["containers"]["ide"]["scripts"] = {"run": "./ide --own"}
+        with self.assertRaisesRegex(ValueError, "container ide has a start script of its own"):
+            scaffold()
+        del stack["containers"]["ide"]
+        with self.assertRaisesRegex(ValueError, "needs the stack's ide package"):
+            scaffold()
+
     def test_base_projects_also_add_the_campaign_provider_when_it_is_not_declared(self):
         contract = campaign_contract()
         contract["suite"]["subject"]["provider"] = "anthropic"
@@ -680,10 +721,27 @@ class ReleaseControlCampaignTest(unittest.TestCase):
             {"id": "case-form-flow-build", "scenarios": ["form_flow_build"], **visual},
             {"id": "case-state-machine-canvas-build", "scenarios": ["state_machine_canvas_build"], **visual},
         ])
-        # The stack the execution assembles once carries Canvas for the suite.
+        # The stack the execution assembles once carries Canvas for the suite,
+        # at the whiteboard release the two tests are built on: not `latest`.
         shared = MODULE.project_scaffold(contract, "project-one", Path("/data"), None, {})
-        self.assertEqual(shared["containers"]["canvas"], {"worker": "package://canvas", "version": "latest",
+        self.assertEqual(shared["containers"]["canvas"], {"worker": "package://canvas", "version": "0.2.6",
                                                           "environment": {"III_TELEMETRY_ENABLED": "false"}})
+        self.assertEqual(shared["containers"]["ade"]["version"], "latest")
+        # A template project is scaffolded before any lock exists: Canvas is
+        # the whiteboard there too, and what the execution locked afterwards.
+        template = {"containers": {"harness": {"worker": "package://harness", "version": "1.8.17"}}}
+        templated = MODULE.project_scaffold(contract, "project-one", Path("/data"), None, {}, template)
+        self.assertEqual(templated["containers"]["canvas"]["version"], "0.2.6")
+        self.assertEqual(templated["containers"]["harness"]["version"], "latest")
+        contract["runtime"]["lock"] = lock_of({"harness": "1.9.3", "canvas": "0.2.5"})
+        templated = MODULE.project_scaffold(contract, "project-one", Path("/data"), None, {}, template)
+        self.assertEqual(templated["containers"]["canvas"]["version"], "0.2.5")
+        del contract["runtime"]["lock"]
+        # A Canvas the template declares is not the executor's: as any other
+        # template worker it runs the newest release until a lock names one.
+        template["containers"]["canvas"] = {"worker": "package://canvas", "version": "1.0.0"}
+        own = MODULE.project_scaffold(contract, "project-one", Path("/data"), None, {}, template)
+        self.assertEqual(own["containers"]["canvas"]["version"], "latest")
         ordinary = MODULE.project_scaffold(
             contract, "project-one", Path("/data"), None, {}, group_id="daily-core",
         )
@@ -2528,6 +2586,91 @@ project_trigger() {
         self.assertLess(bundles, installed)
         self.assertNotIn("compose::down", block[configured:bundles])
 
+    def test_kit_assembly_keeps_the_directory_from_installing_the_base_kit_by_itself(self):
+        # The Directory compose::add starts installs iii/base three seconds after it boots,
+        # under its default skills folder, unless the lock already says the kit was removed.
+        source = RUNNER_SCRIPT.read_text()
+        seed = source.index("removed:\\n- iii/base")
+        start = source.rindex("\nif ", 0, seed) + 1
+        block = source[start:source.index("\nfi\n", seed) + 4]
+        self.assertLess(source.index('"$contract_tool" project "${project_args[@]}"'), start)
+        self.assertLess(seed, source.index("compose_trigger compose::add"))
+        self.assertLess(seed, source.index("failure_phase=engine_start"))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            project, kit = root / "project", root / "kit"
+            project.mkdir()
+
+            def assemble(assemble_only="1", kits_requested="1"):
+                subprocess.run(["bash", "--norc", "-euc", block], check=True, stdin=subprocess.DEVNULL, env={
+                    "PATH": os.environ["PATH"], "assemble_only": assemble_only,
+                    "kits_requested": kits_requested, "project_dir": str(project)})
+                return (project / "kits.lock").read_text() if (project / "kits.lock").exists() else None
+
+            # A group that starts the frozen stack, and a stack with no kits, keep the Directory's own way.
+            self.assertIsNone(assemble(assemble_only=""))
+            self.assertIsNone(assemble(kits_requested="0"))
+            # The lock the script writes is one the tools read: no kit, no profile.
+            self.assertEqual(yaml.safe_load(assemble()), {"version": 1, "kits": {}, "removed": ["iii/base"]})
+            self.assertEqual(MODULE.kit_agent_ids(project / "kits.lock"), [])
+            # A lock the project already has is left as it is.
+            (project / "kits.lock").write_text("version: 1\nkits: {}\nremoved:\n- iii/base\n- iii/other\n")
+            self.assertIn("iii/other", assemble())
+            (kit / "agents").mkdir(parents=True)
+            (kit / "iii.kit.yaml").write_text("name: iii/base\nversion: 0.1.3\n")
+            (kit / "agents/default.md").write_text("# default\n")
+            MODULE.install_path_kit(project, kit, "commit:iii-hq/workers/kits/base@" + "a" * 40)
+            lock = yaml.safe_load((project / "kits.lock").read_text())
+            self.assertEqual((sorted(lock["kits"]), lock["removed"]), (["iii/base"], ["iii/other"]))
+            (project / "kits.lock").write_text("version: 1\nkits: {}\nremoved:\n- iii/base\n")
+            MODULE.install_path_kit(project, kit)
+            self.assertNotIn("removed", yaml.safe_load((project / "kits.lock").read_text()))
+
+    def test_kit_assets_refuse_a_lock_that_lists_a_file_the_project_does_not_hold(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            project = root / "project"
+            (project / "agents").mkdir(parents=True)
+            (project / "agents/default.md").write_text("# default\n")
+            skill = project / ".iii/registry-skills/iii/base/claude-code/iii-backend/SKILL.md"
+            digest = lambda text: hashlib.sha256(text.encode()).hexdigest()
+            default, backend, other = digest("# default\n"), digest("# backend\n"), digest("# another kit's text\n")
+
+            def lock(skill_entry, extra=""):
+                (project / "kits.lock").write_text(f"""version: 1
+kits:
+  iii/base:
+    files:
+      agents/default.md: {{sha256: {default}}}
+      skills/iii/base/claude-code/iii-backend/SKILL.md: {skill_entry}
+      claude-skills/iii-backend/SKILL.md: {{sha256: {digest("a copy outside the project")}}}
+{extra}""")
+
+            # The Directory installed the kit before its skills folder moved: listed, and not here.
+            lock(f"{{sha256: {backend}}}")
+            with self.assertRaisesRegex(ValueError, "kits.lock lists .iii/registry-skills/iii/base/claude-code/"
+                                                    "iii-backend/SKILL.md for iii/base, and the project does not hold it"):
+                MODULE.kit_assets(project, root / "missing")
+            self.assertFalse((root / "missing").exists())
+            skill.parent.mkdir(parents=True)
+            skill.write_text("# another kit's text\n")
+            with self.assertRaisesRegex(ValueError, "for iii/base, and the project holds other bytes there"):
+                MODULE.kit_assets(project, root / "other-bytes")
+            # A file the install left to its owner is not this kit's to answer for.
+            lock(f"{{sha256: {backend}, skipped: true}}")
+            MODULE.kit_assets(project, root / "skipped")
+            # A path two kits list holds the bytes of one of them.
+            lock(f"{{sha256: {backend}}}", f"""  iii/app:
+    files:
+      skills/iii/base/claude-code/iii-backend/SKILL.md: {{sha256: {other}}}
+""")
+            MODULE.kit_assets(project, root / "either")
+            skill.write_text("# backend\n")
+            lock(f"{{sha256: {backend}}}")
+            manifest = MODULE.kit_assets(project, root / "complete")
+            self.assertEqual([item["path"] for item in manifest["files"]],
+                             ["agents/default.md", ".iii/registry-skills/iii/base/claude-code/iii-backend/SKILL.md"])
+
     def test_native_kit_profiles_include_owned_children_and_selected_wrapper(self):
         with tempfile.TemporaryDirectory() as directory:
             lock = Path(directory) / "kits.lock"
@@ -2703,6 +2846,85 @@ containers:
             (root / "worker-compose.yaml").unlink()
             compose_lock.write_text("containers:\n  app:\n    worker: package://api.workers.iii.dev/harness\n")
             MODULE.install_path_kit(project, kit, entry, compose_lock)
+
+    def test_path_kit_install_puts_skills_where_the_directory_does(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            kit = root / "kit"
+            skill = kit / "skills/claude-code/iii-backend/SKILL.md"
+            (kit / "agents").mkdir(parents=True)
+            skill.parent.mkdir(parents=True)
+            (kit / "iii.kit.yaml").write_text("name: iii/base\nversion: 0.1.0\n")
+            (kit / "agents/default.md").write_text("# default\n")
+            skill.write_text("# backend\n")
+            project = root / "project"
+            project.mkdir()
+            MODULE.install_path_kit(project, kit)
+            installed = ".iii/registry-skills/iii/base/claude-code/iii-backend/SKILL.md"
+            self.assertEqual((project / installed).read_text(), "# backend\n")
+            digest = hashlib.sha256(b"# backend\n").hexdigest()
+            files = yaml.safe_load((project / "kits.lock").read_text())["kits"]["iii/base"]["files"]
+            self.assertEqual(files["skills/iii/base/claude-code/iii-backend/SKILL.md"], {"sha256": digest})
+            self.assertEqual(sorted(files), ["agents/default.md", "skills/iii/base/claude-code/iii-backend/SKILL.md"])
+            self.assertEqual(MODULE.kit_agent_ids(project / "kits.lock"), ["default"])
+            manifest = MODULE.kit_assets(project, root / "snapshot")
+            self.assertIn({"path": installed, "sha256": f"sha256:{digest}"}, manifest["files"])
+            self.assertEqual((root / "snapshot" / installed).read_text(), "# backend\n")
+
+            outside = root / "outside"
+            outside.mkdir()
+            for index, link in enumerate((".iii", ".iii/registry-skills", ".iii/registry-skills/iii", installed)):
+                with self.subTest(link=link):
+                    other = root / f"other{index}"
+                    (other / link).parent.mkdir(parents=True)
+                    (other / link).symlink_to(outside)
+                    with self.assertRaisesRegex(ValueError, "destination must not contain symlinks"):
+                        MODULE.install_path_kit(other, kit)
+                    self.assertEqual(list(outside.iterdir()), [])
+            for name in ("base", "iii/base/more", "iii/..", "/base", "iii\\x/base"):
+                with self.subTest(name=name), self.assertRaisesRegex(ValueError, "must be <handle>/<kit>"):
+                    (kit / "iii.kit.yaml").write_text(f"name: {name}\nversion: 0.1.0\n")
+                    MODULE.install_path_kit(project, kit)
+            (kit / "iii.kit.yaml").write_text("name: iii/base\nversion: 0.1.0\n")
+            extra = kit / "skills/claude-code/extra"
+            extra.write_text("not a skill\n")
+            with self.assertRaisesRegex(ValueError, "regular Markdown files: skills/claude-code/extra"):
+                MODULE.install_path_kit(project, kit)
+            extra.unlink()
+            extra.symlink_to("iii-backend")
+            with self.assertRaisesRegex(ValueError, "must not be symlinks: skills/claude-code/extra"):
+                MODULE.install_path_kit(project, kit)
+            extra.unlink()
+            (kit / "skills").rename(root / "moved")
+            (kit / "skills").symlink_to(root / "moved")
+            with self.assertRaisesRegex(ValueError, "not a symlink"):
+                MODULE.install_path_kit(project, kit)
+            (kit / "skills").unlink()
+            (kit / "skills").write_text("a file\n")
+            with self.assertRaisesRegex(ValueError, "must be a directory"):
+                MODULE.install_path_kit(project, kit)
+            (kit / "skills").unlink()
+            (kit / "skills").mkdir()
+            MODULE.install_path_kit(project, kit)
+            files = yaml.safe_load((project / "kits.lock").read_text())["kits"]["iii/base"]["files"]
+            self.assertEqual(list(files), ["agents/default.md"])
+            # The kit it replaced had a skill: it is gone from the disk and from what is frozen.
+            self.assertFalse((project / installed).exists())
+            self.assertNotIn(installed, [file["path"] for file in MODULE.kit_assets(project, root / "after")["files"]])
+
+            # A skill the replacement renames: the new one is there, the old one is not, and nothing
+            # outside the kit's own folder is touched.
+            other = project / ".iii/registry-skills/harness/SKILL.md"
+            other.parent.mkdir(parents=True)
+            other.write_text("# a worker's\n")
+            (kit / "skills/old").mkdir()
+            (kit / "skills/old/SKILL.md").write_text("# old\n")
+            MODULE.install_path_kit(project, kit)
+            (kit / "skills/old").rename(kit / "skills/new")
+            MODULE.install_path_kit(project, kit)
+            self.assertEqual(sorted(path.relative_to(project).as_posix()
+                                    for path in (project / ".iii/registry-skills").rglob("*.md")),
+                             [".iii/registry-skills/harness/SKILL.md", ".iii/registry-skills/iii/base/new/SKILL.md"])
 
     def test_kit_assets_are_hashed_exported_and_restored_without_runtime_paths(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -1425,7 +1425,7 @@ fn repetitions(
             freedom += values.len() - 1;
         }
     }
-    let pooled = (freedom > 0).then(|| squares / freedom as f64);
+    let pooled = (freedom > 0).then_some(squares / freedom as f64);
     let mut repetitions = Repetitions {
         have,
         sigma: pooled.map(f64::sqrt),

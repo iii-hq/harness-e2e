@@ -47,6 +47,7 @@ pub mod judge_quality;
 pub mod kanban;
 pub mod linkly;
 pub mod long_transcript_tail;
+pub mod lookout_build;
 pub mod mechanical_reaction;
 mod mechanism;
 pub mod memory;
@@ -331,6 +332,16 @@ pub trait Scenario: Send + Sync {
     /// as a resource limit when the turn wait ended in the subject's error.
     fn subject_deadline(&self, _run_id: &str) -> Option<String> {
         None
+    }
+    /// Whether a run that did not end by itself is graded all the same. The
+    /// turn wait then ends 60 seconds after `subject_deadline` is set, a
+    /// subject that failed or was stopped is captured and evaluated whether or
+    /// not its session tree settled, and a grading that cannot be done is an
+    /// infrastructure error instead of a zero. The scenario must declare
+    /// deliverable artifacts; `evaluates_failed_subjects` is implied. Never
+    /// applies to a run the operator cancelled.
+    fn grades_cut_subjects(&self) -> bool {
+        false
     }
 }
 
@@ -871,6 +882,7 @@ scenarios! {
     AutonomyRecoverableError = "autonomy_recoverable_error" => autonomy::Autonomy(6),
     AutonomyPersistentError = "autonomy_persistent_error" => autonomy::Autonomy(7),
     TerminalClientReview = "terminal_client_review" => terminal_client_review::TerminalClientReview,
+    LookoutBuild = "lookout_build" => lookout_build::LookoutBuild,
     // Generated tests: the suite states each one as data (`specs`).
     Spec1 = "spec_1" => spec::SpecSlot(0),
     Spec2 = "spec_2" => spec::SpecSlot(1),
@@ -1262,7 +1274,7 @@ mod tests {
                 .materialize("run", scenario.canonical_seed())
                 .unwrap();
         }
-        assert_eq!(ids.len(), 161);
+        assert_eq!(ids.len(), 162);
         // the wire name is the registered id, digits after an underscore too
         for scenario in ScenarioId::ALL {
             assert_eq!(serde_json::to_value(scenario).unwrap(), scenario.as_str());
@@ -1508,7 +1520,7 @@ chess_engine_build sha256:cee08a12ddbab0330c222cacb4499293a7e4de2b92a6d28513cc28
 form_flow_build sha256:e0fb43c5494bfc35bb50cc033e4c8ecba3186abf09727c03cc45c92c2dc608ce
 state_machine_canvas_build sha256:232fad007e3ed344634d867be5cb3c0d9f2cc58b81b9f70913ddf83b5324d905
 chess_play_ladder sha256:7eafc716652524871bcf3d91fb409686ebddd9df11c355009fe602c030843a20
-trend_blog sha256:3c3434652032c9bf4e7f0c3d0bdb68c6ea4fd15d55dd57de4e28583c88d9925b
+trend_blog sha256:888447055e70ebadc7c44673f3a2cebb8f90de4ee7b81079ff1d6e5d332b6615
 trending_topics_build sha256:3f18f68502320620d366a1db7478e945cd13390d6bf05af8f61a2f837475c7d6
 typescript_chat_service sha256:5ed2f47723600fc7aa515a8a6b8f00257e5933531772eda05f5852a4ae1c142e
 tool_contract_recovery sha256:497e64675c6ca18e1e4f4cda09c60b45bc480f3c5f8f4bc3c259040d88c7d69f
@@ -1611,6 +1623,7 @@ terminal_client_review sha256:fc1dbb96d31c6f8ba1f433a98b79dc1157bca5d26b2150dade
             (ScenarioId::JourneySalesDashboard, 1),
             (ScenarioId::FormFlowBuild, 1),
             (ScenarioId::StateMachineCanvasBuild, 1),
+            (ScenarioId::TrendBlog, 1),
         ] {
             assert_eq!(definition(id)["grader_revision"], revision, "{id:?}");
         }

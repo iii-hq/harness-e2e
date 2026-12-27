@@ -41,6 +41,8 @@ YAML_SIZE = 16 << 20  # characters a YAML file of the delivery may hold, on disk
 PUBLIC = lk_private.CONTRACT.parents[1] / "tests/public/cases.json"
 STOPS, BACK_S = 12, 60  # containers the stop test stops, and the seconds each has to come back
 SYSTEM = ("/bin", "/sbin", "/usr", "/dev")  # the machine's own commands, the same in a trial and here
+# What a container is, beside its folder and its command: two entries that differ here are two workers.
+IS = ("working_dir", "environment", "env_file", "config_name", "config_override", "runtime")
 _ends, _wait_s = math.inf, None  # the grading in progress: when it ends (time.monotonic()), and its wait for functions
 # `compose::status` gives a failure's text and not its code (iii 0.28.0, crates/iii-compose/src/error.rs).
 CODES = (("scripts.build failed:", "BUILD_FAILED"), (" never registered, but worker ", "WORKER_NAME_MISMATCH"),
@@ -171,6 +173,16 @@ def extract(snapshot, ref, cand):
                        env={**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull})
 
 
+def _covers(own, added):
+    """Whether `own` starts what `added` starts, and writes whatever else `added` writes."""
+    def same(one, other):  # as the compose file holds them: 1 is not `true` there
+        return json.dumps(one, sort_keys=True) == json.dumps(other, sort_keys=True)
+
+    return (all(same(own.get(field), added.get(field)) for field in IS)
+            and all(same(own.get(field), value) for field, value in added.items() if field != "scripts")
+            and all(same(own["scripts"].get(name), value) for name, value in added["scripts"].items()))
+
+
 class Collector:
     """Turns the containers of a delivery made in `work` into containers that start from its copy `cand`."""
 
@@ -179,6 +191,7 @@ class Collector:
         self.run = os.path.dirname(cand)
         self.env = lk_stack.env_map(self.run)
         self.breaches, self.containers, self.sources = [], {}, {}
+        self.own = {}  # the containers of the folder's own file that carry their manifest's name
         self.refused = 0  # containers with a path outside the folder
 
     def inside(self, path, base):
@@ -212,7 +225,8 @@ class Collector:
                 yield path
 
     def moved(self, entry, base):
-        """The entry with its paths in the copy, and the paths that lie outside the folder."""
+        """The entry with its paths in the copy, the paths that lie outside the folder, its command, and
+        the name the manifest of its folder gives the worker."""
         new, outside = self.rewrite(entry), []
 
         def place(path):
@@ -221,13 +235,14 @@ class Collector:
                 outside.append(str(path))
             return copy
 
-        scripts = dict(_mapping(entry.get("scripts")))
+        scripts, known = dict(_mapping(entry.get("scripts"))), None
         if entry["worker"].startswith("path://"):
             folder = place(entry["worker"][len("path://"):])
             new["worker"] = f"path://{folder}"
             manifest = folder and self.inside(f"{self.work}{folder[len(self.cand):]}/iii.worker.yaml", "/")
             with contextlib.suppress(OSError, ValueError, yaml.YAMLError):  # Compose reports a broken one
-                start = manifest and _mapping(_read_yaml(manifest).get("scripts")).get("start")
+                read = _read_yaml(manifest) if manifest else {}
+                known, start = read.get("name"), _mapping(read.get("scripts")).get("start")
                 if isinstance(start, str) and not scripts.get("run"):
                     scripts["run"] = start
                     if self.rewrite(start) != start:
@@ -240,7 +255,23 @@ class Collector:
             if isinstance(script, str):
                 outside += self.strays(script)
         new.pop("required", None)  # a required container that fails stops the ones that did start
-        return new, outside
+        return new, outside, scripts.get("run"), known
+
+    def _twin(self, key, entry, source, run, known):
+        """The key under which the own file already starts this worker. An own entry is remembered here."""
+        scripts = entry.get("scripts")
+        if scripts is not None and not isinstance(scripts, dict):
+            return None  # Compose refuses the file for it: it hides nothing and nothing hides it
+        scripts = dict(scripts or {})
+        if scripts.get("run") is None:
+            scripts["run"] = run  # Compose starts the manifest's command then
+        said = {**entry, "worker": os.path.realpath(entry["worker"][len("path://"):]), "scripts": scripts}
+        if source == "work-file":
+            # A worker that names itself in its code is ready under that name alone: its manifest's, mostly.
+            if key == known:
+                self.own[key] = said
+            return None
+        return next((own for own, has in self.own.items() if _covers(has, said)), None)
 
     def add(self, key, entry, source, base):
         try:
@@ -268,14 +299,19 @@ class Collector:
             what = f"package {package}" if package else worker
             self.breaches.append(f"{key}: {what} is not in the contract, dropped")
             return
-        entry, outside = self.moved(entry, base)
+        entry, outside, run, known = self.moved(entry, base)
         if outside:
             self.refused += 1
             self.breaches.append(f"{key}: refused, outside the folder: {', '.join(outside)}")
             return
-        self.containers[key] = entry
         if not name:
+            twin = self._twin(key, entry, source, run, known)
+            if twin is not None:
+                # compose::add under one key and the own file under another: one worker, started once.
+                self.breaches.append(f"{key}: left out, {twin} of the folder's own file starts this worker")
+                return
             self.sources[key] = source
+        self.containers[key] = entry
 
     def collect(self, stacks, stack_dir):
         """The compose file to start, without its engine. `stacks` is the stack's file at t0 and at the cut."""

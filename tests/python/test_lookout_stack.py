@@ -129,6 +129,37 @@ class LookoutStack(unittest.TestCase):
             self.assertEqual(STACK.free_port(), 47101)
             self.assertEqual(STACK.free_port(exclude=[47101]), 47102)
 
+    def test_a_probe_holds_no_port_after_it(self):
+        left = []
+
+        class Recorded(socket.socket):
+            def connect_ex(self, address):
+                code = super().connect_ex(address)
+                left.append(self.getsockname()[1])
+                return code
+
+        with socket.create_server(("127.0.0.1", 0)) as server:
+            with mock.patch.object(STACK.socket, "socket", Recorded):
+                self.assertTrue(STACK._answers(server.getsockname()[1]))
+            server.settimeout(1)
+            with contextlib.suppress(OSError):  # the engine closes its side after the probe closed
+                server.accept()[0].close()
+            with socket.socket() as s:  # as `free_port` asks: Linux refused this for a minute after a usual close
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                s.bind(("127.0.0.1", left[0]))
+
+    def test_a_connection_that_reached_itself_is_no_listener(self):
+        class Itself(socket.socket):
+            def connect_ex(self, address):
+                self.bind(address)  # it leaves from the port it goes to, as Linux may choose by itself
+                return super().connect_ex(address)
+
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        with mock.patch.object(STACK.socket, "socket", Itself):
+            self.assertFalse(STACK._answers(port))
+
     def test_up_runs_under_the_wall(self):
         got, compose = self.start()
         self.assertEqual(got["argv"], ["-f", f"{self.trial}/wall.sb", "iii", "compose", "--up", "-f", compose])
