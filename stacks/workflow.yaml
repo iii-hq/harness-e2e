@@ -34,9 +34,10 @@ containers:
     version: latest
     config_override:
       inject_guidance: false
+  # shortcut: kanban stays at 0.2.14, the last inside the kit's ^0.2.7; back to latest when the kit takes 0.3
   kanban:
     worker: package://kanban
-    version: latest
+    version: 0.2.14
   github:
     worker: package://github
     version: latest
