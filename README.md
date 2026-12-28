@@ -1300,7 +1300,7 @@ native scenario contracts. There is no generated catalog to keep in sync.
 | Memory with tools | `memory-tools` | Opt-in, in no schedule: whether an agent that may call functions recalls what memory did not inject, and whether a fact found only in a function's output reaches a later session, four cases three times each, on the `memory` stack. Advisory. |
 | Memory gain | `memory-gain` | How much better the memory cases go with memory than without it: the cases of Memory quality and Memory learning, six precise cases and two consolidation cases, three times each, once per stack (`memory`, `memory-off`, `memory-consolidated`) and per model, on memory releases and on demand. `scripts/memory_gain.py` reports the gain per class, and for the crowding case alone. |
 | Large engineering work, for comparing agent profiles | `large-work` | Opt-in, in no schedule: three long host-only tasks, three times each: a generated Python package moved to an asynchronous storage client at 40 and at 80 modules, and importers for 16 bank statement formats. Hidden tests give partial credit per module and per bank. See [Large work](#large-work). |
-| Agent profile quality: the default profile and its challengers | `profile-quality` | Opt-in, in no schedule: the sixteen tests of `workflow` and `lookout_build`, an observability product built as workers and graded on hidden cases, once each, on the `workflow-base-kit` stack with no profile and with each profile to try. See [Profile quality](#profile-quality). |
+| Agent profile quality: the default profile and its challengers | `profile-quality` | Opt-in, in no schedule: the sixteen tests of `workflow` and `lookout_build`, an observability product built as workers and graded on hidden cases, once each, with no profile and with each profile to try, on the `profile-quality` stack, or for both arms on a stack that has the challenger's kit. See [Profile quality](#profile-quality). |
 | Essential checks before merge | `pr` | Four essential checks of a candidate stack before merging a change. |
 | Published stack checks | `after-release` | Five essential checks of the published stack. |
 
@@ -3535,18 +3535,31 @@ three questions:
 
 #### Running the arms
 
-Use the stack `workflow-base-kit`: it installs the kit `iii/base`, whose
-profile is `default`, and the kit `iii/workflow`, whose profile is `workflow`.
-Dispatch each arm at least twice:
+Use the stack `profile-quality`: it installs the kit `iii/base`, whose
+profile is `default`, and no other kit, as a product project starts. Dispatch
+each arm at least twice:
 
 ```bash
-gh workflow run exact-stack-e2e.yml -f suite=profile-quality -f stack=workflow-base-kit -f model=deepseek/deepseek-flash -f request=pq-default-1
+gh workflow run exact-stack-e2e.yml -f suite=profile-quality -f stack=profile-quality -f model=deepseek/deepseek-flash -f request=pq-default-1
+```
+
+A challenger that another kit ships needs that kit installed, so run both
+arms on a stack that has it. `workflow-base-kit` is this stack plus the kit
+`iii/workflow`, whose profile is `workflow`. A worker release outside a
+published kit's ranges stops such a stack at assembly: give it then as YAML
+with that worker pinned inside the range, the same YAML for both arms.
+
+```bash
+gh workflow run exact-stack-e2e.yml -f suite=profile-quality -f stack=workflow-base-kit -f model=deepseek/deepseek-flash -f request=pq-base-1
 gh workflow run exact-stack-e2e.yml -f suite=profile-quality -f stack=workflow-base-kit -f model=deepseek/deepseek-flash -f request=pq-workflow-1 -f profile=workflow
 ```
 
 The arms must differ by the profile alone, and a dispatch does not ensure
 that:
 
+- **Stack.** Both arms run on one stack. An execution on `workflow-base-kit`
+  has a second kit installed, so it is not a baseline for one on
+  `profile-quality`.
 - **Versions.** Each dispatch resolves the stack's `latest` again. Dispatch
   the arms of one comparison together and check that their results name the
   same versions: the engine's (`system_under_test.engine_version` in each
@@ -3563,9 +3576,10 @@ A profile reaches a dispatch in one of three ways:
 
 1. A kit the stack installs has it: name it in `profile`.
 2. A kit that is not published has it: give the stack as YAML with
-   `kits: [commit:<owner>/<repository>/<folder>@<full sha>]`. Both arms take
-   that same YAML, the default arm with no `profile`.
-3. It is a file in `config/agents/` on `main`: name it in `profile`.
+   `commit:<owner>/<repository>/<folder>@<full sha>` added to its `kits`. Both
+   arms take that same YAML, the default arm with no `profile`.
+3. It is a file in `config/agents/` on `main`: name it in `profile`. One that
+   extends a kit's profile needs that kit in the stack, as in 1.
 
 Each dispatch is 17 jobs. The `lookout_build` job takes up to about 170
 minutes, so a dispatch can end three hours or more after it starts.
@@ -3639,7 +3653,7 @@ apply to. Dispatch it with the slot of `lookout_build` alone:
 
 ```bash
 gh api repos/iii-hq/harness-e2e/actions/workflows/exact-stack-e2e.yml/dispatches -f ref=main \
-  -f 'inputs[suite]=profile-quality' -f 'inputs[stack]=workflow-base-kit' -f 'inputs[model]=deepseek/deepseek-flash' \
+  -f 'inputs[suite]=profile-quality' -f 'inputs[stack]=profile-quality' -f 'inputs[model]=deepseek/deepseek-flash' \
   -f 'inputs[slots]=[{"scenario_id":"lookout_build","repetition":0}]' -f 'inputs[lookout_level]=L4'
 ```
 
