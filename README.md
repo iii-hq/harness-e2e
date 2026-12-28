@@ -3557,6 +3557,9 @@ gh workflow run exact-stack-e2e.yml -f suite=profile-quality -f stack=workflow-b
 The arms must differ by the profile alone, and a dispatch does not ensure
 that:
 
+- **Stack.** Both arms run on one stack. An execution on `workflow-base-kit`
+  has a second kit installed, so it is not a baseline for one on
+  `profile-quality`.
 - **Versions.** Each dispatch resolves the stack's `latest` again. Dispatch
   the arms of one comparison together and check that their results name the
   same versions: the engine's (`system_under_test.engine_version` in each
