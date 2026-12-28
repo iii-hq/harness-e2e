@@ -18,9 +18,10 @@ containers:
   harness-e2e:
     worker: package://harness-e2e
     version: latest
+  # shortcut: kanban stays at 0.2.14, the last inside the kit's ^0.2.6; back to latest when the kit takes 0.3
   kanban:
     worker: package://kanban
-    version: latest
+    version: 0.2.14
   fp:
     worker: package://fp
     version: latest
