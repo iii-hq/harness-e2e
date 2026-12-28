@@ -3545,7 +3545,8 @@ gh workflow run exact-stack-e2e.yml -f suite=profile-quality -f stack=profile-qu
 
 A challenger that another kit ships needs that kit installed, so run both
 arms on a stack that has it. `workflow-base-kit` is this stack plus the kit
-`iii/workflow`, whose profile is `workflow`. A worker release outside a
+`iii/workflow`, whose profile is `workflow`, with a worker pinned where that
+kit's ranges hold it back. A worker release outside a
 published kit's ranges stops such a stack at assembly: give it then as YAML
 with that worker pinned inside the range, the same YAML for both arms.
 

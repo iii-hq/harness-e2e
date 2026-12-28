@@ -467,7 +467,14 @@ class DispatchTests(unittest.TestCase):
         self.assertEqual(prepare_execution.stack_kits(dispatch["stack"]),
                          [kit for kit in prepare_execution.stack_kits(both["stack"]) if not kit.startswith("iii/workflow@")])
         self.assertIsNone(dispatch["execution"]["profile"])
-        self.assertEqual({**dispatch["stack"], "kits": None}, {**both["stack"], "kits": None})
+
+        # Without kit iii/workflow nothing holds a worker back: every one is at latest, where
+        # workflow-base-kit pins what that kit's ranges ask for.
+        def at_latest(stack):
+            containers = {name: {**spec, "version": "latest"} for name, spec in stack["containers"].items()}
+            return {**stack, "kits": None, "containers": containers}
+
+        self.assertEqual({**dispatch["stack"], "kits": None}, at_latest(both["stack"]))
 
     def test_a_suite_and_a_stack_may_be_stated_whole(self):
         dispatch = prepare_execution.read_dispatch({

@@ -7,13 +7,13 @@
 # To measure a kit that is not published, give this stack as YAML with
 # commit:iii-hq/workers/kits/base@<full sha> in its place.
 #
-# The containers are those of stacks/workflow-base-kit.yaml, so the two stacks
-# differ by the kit iii/workflow alone: keep them in step. That kit is left
-# out on purpose. It is not what this suite measures, and installing a
-# published kit that needs another version of a worker the stack already
-# resolved fails the preparation, so one worker release outside the kit's
-# ranges stops every execution. To run its `workflow` profile as a challenger,
-# use workflow-base-kit for both arms.
+# The containers are those of stacks/workflow-base-kit.yaml, each at latest:
+# keep them in step. That stack has the kit iii/workflow too, and pins a worker
+# the kit's ranges hold back. The kit is left out here on purpose. It is not
+# what this suite measures, and installing a published kit that needs another
+# version of a worker the stack already resolved fails the preparation, so one
+# worker release outside the kit's ranges stops every execution. To run its
+# `workflow` profile as a challenger, use workflow-base-kit for both arms.
 iii: latest
 kits:
   - iii/base@0.1.2
