@@ -2991,7 +2991,7 @@ lock: a file it lists that the project does not hold, or holds with other
 bytes, fails the preparation. Runners up to 0.70.0 did neither, and now and
 then froze `iii/base` without its skill: such an execution's `kits.lock` has
 `requested: latest` for the kit. `workflow-base-kit` is the `workflow` stack plus the
-pinned kit `iii/base@0.1.2`, to run the `workflow` suite with the kit a
+pinned kit `iii/base@0.1.3`, to run the `workflow` suite with the kit a
 product project holds:
 
 ```bash
@@ -3605,10 +3605,14 @@ python3 scripts/harness_ab.py A_DIR B_DIR
    tests, so a gain on one rarely moves it. The suite's cost is their sum,
    which one 90-minute test with no token ceiling can dominate.
 4. **A test is compared only where both arms ran the same definition.** For
-   `lookout_build` that includes the seed, the pinned answer key and the
-   grader's revision.
+   `lookout_build` that includes the level, the seed, the pinned answer key
+   and the grader's revision. An execution dispatched with no level before
+   `U2` became the campaign's level ran `C2`. The level is in the suite's
+   digest too: a dispatch of some of an arm's `slots`, whatever the test,
+   names the arm's level.
 5. **Dispatch an invalid `lookout_build` run again before reading its row**,
-   with `slots` on the arm's pinned stack. An invalid run leaves the means, so
+   with `slots` on the arm's pinned stack and at the arm's level
+   (`inputs[lookout_level]`). An invalid run leaves the means, so
    a weak run that was lost flatters its arm. The rerun fills the row and does
    not remove the lost run: above 5% lost runs `compare` answers "cannot
    tell". Then dispatch the whole suite again in place of the dispatch that
@@ -3646,7 +3650,12 @@ bytes copied are not the size it was listed with. The score has four criteria:
 A domain counts for `split` or `language` only when its areas average at
 least 0.3.
 
-That is the level `C2`, the default. The level is an option of the test: `L4`
+That is the level `C2`, whose message tells the agent that split and those
+languages. A campaign runs `U2`, its unguided form (below), unless the
+dispatch names a level, `inputs[lookout_level]=C2` for this one: at `C2` the
+default profile scores 100, which leaves a better profile nothing to show.
+
+The level is an option of the test: `L4`
 is the whole product, six domains and 28 functions in 240 minutes, graded on
 704 hidden cases. There `level_passed` asks for a mean pass rate of 0.7 over
 its eight areas, and `split` and `language` are shares of the domains they

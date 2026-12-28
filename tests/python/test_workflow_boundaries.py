@@ -353,8 +353,10 @@ class WorkflowBoundaryTests(unittest.TestCase):
         self.assertEqual({name: step["env"][f"DISPATCH_{name.upper()}"] for name in names},
                          {name: "${{ inputs." + name + " }}" for name in names})
         self.assertIn("scripts/run_in_image.sh prepare resolve", step["run"])
-        # What a commit pin builds runs its code: that step gets no token.
-        self.assertNotIn("env", steps["Materialize the suite with the stack's runner"])
+        # What a commit pin builds runs its code: that step gets no token. It gets the validated level
+        # alone, part of lookout_build's definition: a snapshot taken without it names C2's.
+        self.assertEqual(steps["Materialize the suite with the stack's runner"]["env"],
+                         {"HARNESS_E2E_LOOKOUT_LEVEL": "${{ inputs.lookout_level }}"})
         self.assertIn("python3 scripts/prepare_execution.py dispatch --contract-dir \"$contract_dir\"",
                       (ROOT / "scripts/executor.sh").read_text(encoding="utf-8"))
         with tempfile.TemporaryDirectory() as directory:

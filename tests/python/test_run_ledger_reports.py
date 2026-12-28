@@ -456,7 +456,7 @@ class DispatchTests(unittest.TestCase):
         plain = prepare_execution.read_dispatch({**inputs, "stack": "workflow"})
         dispatch = prepare_execution.read_dispatch({**inputs, "stack": "workflow-base-kit"})
         self.assertEqual(prepare_execution.stack_kits(plain["stack"]), ["iii/workflow@0.2.5"])
-        self.assertEqual(prepare_execution.stack_kits(dispatch["stack"]), ["iii/workflow@0.2.5", "iii/base@0.1.2"])
+        self.assertEqual(prepare_execution.stack_kits(dispatch["stack"]), ["iii/workflow@0.2.5", "iii/base@0.1.3"])
         self.assertEqual(dispatch["execution"]["profile"], plain["execution"]["profile"])
         self.assertEqual({**dispatch["stack"], "kits": None}, {**plain["stack"], "kits": None})
 

@@ -74,6 +74,12 @@ class LookoutWorkflowTests(unittest.TestCase):
         config = json.loads((ROOT / "scripts/lookout/ci.json").read_text())
         self.assertEqual([config["level"], *config["levels"]], ["C2", "L4", "R2", "U2", "U4"])
 
+    def test_a_campaign_runs_the_unguided_level_unless_the_dispatch_names_one(self):
+        # At C2 the default profile scores 100, so a comparison of profiles needs the level that leaves the
+        # split and the languages to the agent. BaseLoader keeps the key `on` and reads the default as text.
+        inputs = self.campaign["on"]["workflow_dispatch"]["inputs"]
+        self.assertEqual(inputs["lookout_level"]["default"], "U2")
+
     def test_only_this_group_gets_the_level_and_only_the_whole_product_gets_more_time(self):
         whole = "${{ " + GROUP + " && (inputs.lookout_level == 'L4' || inputs.lookout_level == 'U4') && "
         self.assertEqual(self.groups["env"]["HARNESS_E2E_LOOKOUT_LEVEL"],

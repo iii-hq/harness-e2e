@@ -518,10 +518,11 @@ say whether the agent took one.
 
 ## In CI
 
-The test `lookout_build` of the suite `profile-quality` is `C2` in a campaign, `exact-stack-e2e.yml`: the iii
-harness only, one trial and one grading per job, on Linux. The level is an option of the test: a dispatch with
-`inputs[lookout_level]=L4` and the slot of `lookout_build` in `inputs[slots]` runs the whole product, 28 functions
-in 240 minutes, `R2` in place of `L4` runs the repair, and `U2` or `U4` runs an unguided level. The level reaches the runner and the watcher as
+The test `lookout_build` of the suite `profile-quality` is `U2` in a campaign, `exact-stack-e2e.yml`, unless the
+dispatch names a level. A campaign runs the iii harness only, one trial and one grading per job, on Linux. The
+level is an option of the test: a dispatch with `inputs[lookout_level]=C2` runs `U2`'s guided form, `L4` with the
+slot of `lookout_build` in `inputs[slots]` runs the whole product, 28 functions in 240 minutes, `R2` runs the
+repair, and `U4` the unguided whole product. The level reaches the runner and the watcher as
 `HARNESS_E2E_LOOKOUT_LEVEL` and `--level`, and both refuse one they do not know. The case, `grader.json` and
 `result.json` name the level of a run.
 
