@@ -1,0 +1,55 @@
+# Select suite=profile-quality: the default agent profile as a product project
+# holds it. The only kit is iii/base, so a dispatch that names no profile runs
+# its `default`, with its iii-backend skill and no other kit beside it.
+#
+# The kit is pinned to a published version, so every execution compared runs
+# the same kit prompts: raise the pin when a newer one is the one to measure.
+# To measure a kit that is not published, give this stack as YAML with
+# commit:iii-hq/workers/kits/base@<full sha> in its place.
+#
+# The containers are those of stacks/workflow-base-kit.yaml, so the two stacks
+# differ by the kit iii/workflow alone: keep them in step. That kit is left
+# out on purpose. It is not what this suite measures, and installing a
+# published kit that needs another version of a worker the stack already
+# resolved fails the preparation, so one worker release outside the kit's
+# ranges stops every execution. To run its `workflow` profile as a challenger,
+# use workflow-base-kit for both arms.
+iii: latest
+kits:
+  - iii/base@0.1.2
+
+containers:
+  harness:
+    worker: package://harness
+    version: latest
+    config_override:
+      filesystem_boundary: workspace
+  harness-e2e:
+    worker: package://harness-e2e
+    version: latest
+  # The worker's prompt guidance is off, as in stacks/workflow.yaml: a root
+  # with no profile would get advice to prefer workflow::start, which is not
+  # part of the profile under test.
+  workflow:
+    worker: package://workflow
+    version: latest
+    config_override:
+      inject_guidance: false
+  kanban:
+    worker: package://kanban
+    version: latest
+  github:
+    worker: package://github
+    version: latest
+  fp:
+    worker: package://fp
+    version: latest
+  provider-deepseek:
+    worker: package://provider-deepseek
+    version: latest
+  provider-zai:
+    worker: package://provider-zai
+    version: latest
+
+startup_timeout: 5m
+stop_timeout: 30s

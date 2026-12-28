@@ -460,6 +460,15 @@ class DispatchTests(unittest.TestCase):
         self.assertEqual(dispatch["execution"]["profile"], plain["execution"]["profile"])
         self.assertEqual({**dispatch["stack"], "kits": None}, {**plain["stack"], "kits": None})
 
+    def test_the_profile_quality_stack_is_the_base_kit_stack_without_the_workflow_kit(self):
+        inputs = {"suite": "profile-quality", "model": "zai/glm-5.1"}
+        both = prepare_execution.read_dispatch({**inputs, "stack": "workflow-base-kit"})
+        dispatch = prepare_execution.read_dispatch({**inputs, "stack": "profile-quality"})
+        self.assertEqual(prepare_execution.stack_kits(dispatch["stack"]),
+                         [kit for kit in prepare_execution.stack_kits(both["stack"]) if not kit.startswith("iii/workflow@")])
+        self.assertIsNone(dispatch["execution"]["profile"])
+        self.assertEqual({**dispatch["stack"], "kits": None}, {**both["stack"], "kits": None})
+
     def test_a_suite_and_a_stack_may_be_stated_whole(self):
         dispatch = prepare_execution.read_dispatch({
             "suite": '{"id": "smoke", "scenarios": ["minimal_path"]}',
