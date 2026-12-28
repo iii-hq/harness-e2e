@@ -16,7 +16,7 @@
 # `workflow` profile as a challenger, use workflow-base-kit for both arms.
 iii: latest
 kits:
-  - iii/base@0.1.2
+  - iii/base@0.1.3
 
 containers:
   harness:

@@ -11,7 +11,7 @@
 iii: latest
 kits:
   - iii/workflow@0.2.5
-  - iii/base@0.1.2
+  - iii/base@0.1.3
 
 containers:
   harness:

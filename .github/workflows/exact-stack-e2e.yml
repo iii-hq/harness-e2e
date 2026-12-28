@@ -39,9 +39,11 @@ on:
         required: false
         type: string
       lookout_level:
-        description: 'The Lookout level of lookout_build (optional): empty for the default, C2; L4, the whole product in 240 minutes; R2, a product with defects to repair in 60; or U2 and U4, which are C2 and L4 with the split and the languages left to the agent'
+        description: 'The Lookout level of lookout_build (optional): U2 when not given; C2, two domains with the split and the languages told; L4, the whole product in 240 minutes; R2, a product with defects to repair in 60; U2 and U4 are C2 and L4 with the split and the languages left to the agent'
         required: false
         type: string
+        # A campaign measures the agent's own decisions: at C2 the default profile scores 100.
+        default: U2
       subject_confinement:
         description: "Close the evaluator's files to the subject's shell in this run (optional): empty for the repository's setting, or landlock. lookout_build at U2 and U4 is always confined"
         required: false
@@ -103,7 +105,7 @@ jobs:
           case "$LOOKOUT_LEVEL" in
             C2 | L4 | R2 | U2 | U4) ;;
             *)
-              echo "::error::lookout_level takes C2, L4, R2, U2 or U4, or nothing for the default"
+              echo "::error::lookout_level takes C2, L4, R2, U2 or U4"
               exit 1
               ;;
           esac
@@ -173,6 +175,9 @@ jobs:
       # it reports.
       - name: Materialize the suite with the stack's runner
         id: stack_runner
+        env:
+          # The level is part of lookout_build's definition, which the snapshot names.
+          HARNESS_E2E_LOOKOUT_LEVEL: ${{ inputs.lookout_level }}
         run: |
           set -euo pipefail
           scripts/run_in_image.sh prepare materialize
@@ -330,7 +335,7 @@ jobs:
       HARNESS_E2E_SUBJECT_CONFINEMENT: ${{ matrix.group_id == 'case-lookout-build' && (inputs.lookout_level == 'U2' || inputs.lookout_level == 'U4') && 'landlock' || inputs.subject_confinement || vars.HARNESS_E2E_SUBJECT_CONFINEMENT }}
       # Where the host's Lookout grader writes what the runner reads.
       HARNESS_E2E_LOOKOUT_RESULT_DIR: ${{ matrix.group_id == 'case-lookout-build' && format('{0}/target/lookout-result', github.workspace) || '' }}
-      # The level its runner and its grader take; empty for the default.
+      # The level its runner and its grader take; empty is the runner's own default, C2.
       HARNESS_E2E_LOOKOUT_LEVEL: ${{ matrix.group_id == 'case-lookout-build' && inputs.lookout_level || '' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -429,7 +434,7 @@ jobs:
           export -n STORE_TOKEN
           lookout=$RUNNER_TEMP/lookout
           level=${HARNESS_E2E_LOOKOUT_LEVEL:-}
-          # A level with no entry of its own is the default, whose key is .store.cases; the watcher refuses an unknown one.
+          # A level with no entry of its own is C2, whose key is .store.cases; the watcher refuses an unknown one.
           read -r repository branch commit < <(jq -r --arg level "$level" '(.levels[$level] // .store).cases as $cases | "\(.store.repository) \($cases.branch) \($cases.commit)"' scripts/lookout/ci.json)
           GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader \
             GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$STORE_TOKEN" | base64 -w0)" \
