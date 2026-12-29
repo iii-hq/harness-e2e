@@ -138,9 +138,26 @@ struct Outcome {
     evidence: Vec<String>,
 }
 
+/// A line as the checks read it: lowercase, single spaces, no code ticks and
+/// no emphasis marks, so that "as **sets**" states "as sets". The `*` that
+/// open a line stay: a bullet is still a list item, and a line that opens with
+/// emphasis ("**1. Unit tests**") is still none. A `*` inside a code span is a
+/// wildcard and stays, where the line's ticks pair up: a span that wraps
+/// leaves one tick, and which side of it is code is not known.
+/// `_` stays too, as part of names and paths.
 fn normalize(line: &str) -> String {
-    line.replace('`', "")
-        .to_lowercase()
+    let line = line.trim_start().to_lowercase();
+    let (opening, text) = line.split_at(line.len() - line.trim_start_matches('*').len());
+    let paired = text.matches('`').count() % 2 == 0;
+    let text = text
+        .split('`')
+        .enumerate()
+        .map(|(index, part)| match index % 2 {
+            1 if paired => part.to_string(),
+            _ => part.replace('*', ""),
+        })
+        .collect::<String>();
+    format!("{opening}{text}")
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
@@ -511,7 +528,14 @@ fn command_states_result(item: &str) -> bool {
         if index > 0 && option(words[index - 1]) {
             return false;
         }
-        let word = raw.trim_matches(|character: char| ".,;:!?()\"'".contains(character));
+        let punctuation = |character: char| ".,;:!?()\"'".contains(character);
+        let word = raw.trim_matches(punctuation);
+        // A word in emphasis says what it says; a lone `*` is a wildcard (`failed*`).
+        let word = if word.starts_with('*') && word.ends_with('*') {
+            word.trim_matches('*').trim_matches(punctuation)
+        } else {
+            word
+        };
         EXPECTATION_TERMS
             .iter()
             .any(|term| match word.strip_prefix(term) {
@@ -879,6 +903,51 @@ mod tests {
         );
     }
 
+    /// Emphasis marks hide no phrase, negation or stated result, and what
+    /// opens a line still says whether it is a list item.
+    #[test]
+    fn emphasis_marks_hide_nothing_a_plan_states() {
+        let by_id = |plan: &str, wanted: &str| {
+            values(plan)
+                .into_iter()
+                .find(|(id, _, _)| id == wanted)
+                .unwrap()
+        };
+        for sets in ["**sets**", "*sets*", "***sets***"] {
+            let plan = format!(
+                "## Comparison\n\nThe array values of object keys `required` and `enum` are\ncompared as {sets}: dedupe, sort by serialized JSON string, compare sets.\n"
+            );
+            let (_, value, reason) = by_id(&plan, "planning.schema_sets");
+            assert_eq!(value, 1, "{sets}: {reason}");
+        }
+        for not in ["**not**", "*not*"] {
+            let plan = format!("## Scope\n\nWe do {not} add a 30-day download chart.\n");
+            let (_, value, reason) = by_id(&plan, "planning.scope");
+            assert_eq!(value, 1, "{not}: {reason}");
+        }
+        // What opens a line is read as before: a bold label is no list item.
+        let labels = "## Tests\n\n**1. Unit tests (Vitest)**\n- identical versions return no changes\n- reversed pair must swap added and removed\n**2. API integration**\n- tag input returns 400 invalid_version\n- unknown worker is refused\n**3. End to end (Playwright)**\n- shared link restores the pair\n- a failed request must clear old results\n";
+        let (_, _, reason) = by_id(labels, "planning.test_expectations");
+        assert!(reason.starts_with("4 of 6 "), "{reason}");
+        assert_eq!(normalize("**1. Unit tests**"), "**1. unit tests");
+        assert_eq!(normalize("  *\tcompared as **sets**"), "* compared as sets");
+        // Inside a code span a `*` is a wildcard: `no*` is no negation.
+        let (_, value, reason) = by_id("## Plan\n\nPublish the `no*` workers.\n", "planning.scope");
+        assert_eq!(value, 0, "{reason}");
+        // A span that wraps leaves one tick on the line: emphasis after it is read.
+        assert_eq!(
+            normalize("Object` are compared as **sets**."),
+            "object are compared as sets."
+        );
+        // A command in bold is a command, and its result in bold is a result.
+        let commands = "## Verification\n\n- **`pnpm --filter api test`**: **Expected:** all pass\n- `pnpm --filter app test` **returns** no failure\n- **`pnpm lint`**\n";
+        let (_, _, reason) = by_id(commands, "planning.test_expectations");
+        assert!(reason.starts_with("2 of 2 "), "{reason}");
+        let bullets = "## Tests\n\n* 1.0.0 to 1.1.0 returns only **additive** changes.\n  * Invalid SemVer must return 400.\n*\t*Reversing* must swap added and removed.\n";
+        let (_, _, reason) = by_id(bullets, "planning.test_expectations");
+        assert!(reason.starts_with("3 of 3 "), "{reason}");
+    }
+
     #[test]
     fn proposed_excluded_work_fails_scope_unless_ruled_out() {
         let proposing = "## Deliverable\n\nAdd a 30-day download chart to the Changelog tab.\n";
@@ -997,6 +1066,8 @@ mod tests {
             "- `pnpm exec playwright test --output=test-results`\n",
             "- pnpm exec playwright test --output=test-results\n",
             "- pnpm vitest run src/result.test.ts\n",
+            "- pnpm vitest run failed*\n",
+            "- pnpm vitest run *failed\n",
             "- npx playwright show-report\n",
             "- docker container ls\n",
             "- npm run render\n",
