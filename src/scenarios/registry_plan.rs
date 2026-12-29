@@ -141,13 +141,20 @@ struct Outcome {
 /// A line as the checks read it: lowercase, single spaces, no code ticks and
 /// no emphasis marks, so that "as **sets**" states "as sets". The `*` that
 /// open a line stay: a bullet is still a list item, and a line that opens with
-/// emphasis ("**1. Unit tests**") is still none. `_` stays too, as part of
-/// names and paths.
+/// emphasis ("**1. Unit tests**") is still none. A `*` inside a code span is a
+/// wildcard and stays. `_` stays too, as part of names and paths.
 fn normalize(line: &str) -> String {
-    let line = line.replace('`', "").to_lowercase();
-    let line = line.trim_start();
+    let line = line.trim_start().to_lowercase();
     let (opening, text) = line.split_at(line.len() - line.trim_start_matches('*').len());
-    format!("{opening}{}", text.replace('*', ""))
+    let text = text
+        .split('`')
+        .enumerate()
+        .map(|(index, part)| match index % 2 {
+            0 => part.replace('*', ""),
+            _ => part.to_string(),
+        })
+        .collect::<String>();
+    format!("{opening}{text}")
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
@@ -518,7 +525,14 @@ fn command_states_result(item: &str) -> bool {
         if index > 0 && option(words[index - 1]) {
             return false;
         }
-        let word = raw.trim_matches(|character: char| ".,;:!?()\"'*".contains(character));
+        let punctuation = |character: char| ".,;:!?()\"'".contains(character);
+        let word = raw.trim_matches(punctuation);
+        // A word in emphasis says what it says; a lone `*` is a wildcard (`failed*`).
+        let word = if word.starts_with('*') && word.ends_with('*') {
+            word.trim_matches('*').trim_matches(punctuation)
+        } else {
+            word
+        };
         EXPECTATION_TERMS
             .iter()
             .any(|term| match word.strip_prefix(term) {
@@ -914,6 +928,9 @@ mod tests {
         assert!(reason.starts_with("4 of 6 "), "{reason}");
         assert_eq!(normalize("**1. Unit tests**"), "**1. unit tests");
         assert_eq!(normalize("  *\tcompared as **sets**"), "* compared as sets");
+        // Inside a code span a `*` is a wildcard: `no*` is no negation.
+        let (_, value, reason) = by_id("## Plan\n\nPublish the `no*` workers.\n", "planning.scope");
+        assert_eq!(value, 0, "{reason}");
         // A command in bold is a command, and its result in bold is a result.
         let commands = "## Verification\n\n- **`pnpm --filter api test`**: **Expected:** all pass\n- `pnpm --filter app test` **returns** no failure\n- **`pnpm lint`**\n";
         let (_, _, reason) = by_id(commands, "planning.test_expectations");
@@ -1041,6 +1058,8 @@ mod tests {
             "- `pnpm exec playwright test --output=test-results`\n",
             "- pnpm exec playwright test --output=test-results\n",
             "- pnpm vitest run src/result.test.ts\n",
+            "- pnpm vitest run failed*\n",
+            "- pnpm vitest run *failed\n",
             "- npx playwright show-report\n",
             "- docker container ls\n",
             "- npm run render\n",
