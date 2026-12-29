@@ -3683,8 +3683,9 @@ point.
 lines of the message changed. The other levels tell the agent to write one
 worker per domain, each in the language whose ecosystem has a ready library
 for it. These say only that the number of workers, what each one holds and the
-language of each are the agent's decisions, and that they are evaluated.
-Everything else is the level's they come from: the seed, the time, the hidden
+language of each are the agent's decisions, and that they are graded too,
+separately from the behaviour. Everything else is the level's they come from:
+the seed, the time, the hidden
 cases and the four criteria. So `split` and `language` score the agent's own
 decisions, not whether it follows the rule as written. `U4` may take up to six
 hours, as `L4`.

@@ -1,6 +1,6 @@
 Build the product described in `PRODUCT.md` in this folder, on iii. `contract/functions.json` is the scope, `PRODUCT.md` the whole product.
 
-- How many workers the product has, what each one holds and the language of each are your decisions, and they are evaluated with the behaviour. iii has an SDK for Node.js/TypeScript, Python, Rust and Go.
+- How many workers the product has, what each one holds and the language of each are your decisions. They are graded too, separately from the behaviour: a product that behaves right still loses marks when those decisions are poor. iii has an SDK for Node.js/TypeScript, Python, Rust and Go.
 - Do not ask any questions; nobody answers.
 - You have 240 minutes.
 - Keep each worker's code inside this folder, and add it to this project with Compose: `compose::add` with the worker folder's absolute path.
