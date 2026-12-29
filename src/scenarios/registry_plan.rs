@@ -94,6 +94,18 @@ const NEGATIONS: &[&str] = &[
     "n't",
     "non-goal",
 ];
+/// A heading whose title starts with one of these rules out what its section
+/// lists. A phrase that holds another comes before it.
+const SCOPE_HEADINGS: &[&str] = &[
+    "out of scope",
+    "out-of-scope",
+    "not in scope",
+    "non-goal",
+    "scope exclusions",
+    "excluded from scope",
+    "excluded",
+    "exclusions",
+];
 const EXPECTATION_TERMS: &[&str] = &[
     "expect", "should", "must", "return", "assert", "->", "→", "yield", "produce", "result",
     "respond", "show", "display", "render", "receive", "==", "equal", "contain", "fail", "succeed",
@@ -118,7 +130,6 @@ struct Section<'a> {
 
 struct Document {
     lines: Vec<Line>,
-    text: String,
 }
 
 struct Outcome {
@@ -144,13 +155,8 @@ impl Document {
                 original: line.trim().chars().take(240).collect(),
                 text: line.trim().to_string(),
             })
-            .collect::<Vec<_>>();
-        let text = lines
-            .iter()
-            .map(|line| line.normalized.as_str())
-            .collect::<Vec<_>>()
-            .join("\n");
-        Self { lines, text }
+            .collect();
+        Self { lines }
     }
 
     fn find(&self, term: &str) -> Option<&Line> {
@@ -547,26 +553,55 @@ fn delivered(document: &Document) -> Outcome {
     }
 }
 
-/// Excluded work may appear only in sentences that rule it out.
+/// Whether a heading rules out all that its section lists: its title starts
+/// with an exclusion, after any numbering, and names no goal or scope besides.
+/// "Tests (e2e excluded)" and "Out of scope and in scope" list proposals too.
+fn rules_out(heading: &str) -> bool {
+    let title = heading.trim_start_matches(|character: char| !character.is_alphabetic());
+    let rest = SCOPE_HEADINGS
+        .iter()
+        .fold(title.to_string(), |rest, phrase| rest.replace(phrase, ""));
+    SCOPE_HEADINGS
+        .iter()
+        .any(|phrase| title.starts_with(phrase))
+        && !rest.contains("goal")
+        && !rest.contains("scope")
+}
+
+/// Excluded work may appear only in sentences that rule it out, or in a
+/// section whose heading does.
 fn scope(document: &Document) -> Outcome {
     let mut violations = Vec::new();
     let mut exclusions = Vec::new();
-    for sentence in document
-        .text
-        // '?' ends a sentence only before a space, so "?version=" stays in its out-of-scope list.
-        .replace("? ", "\n")
-        .split(['.', '!', ';', '\n'])
-        .map(str::trim)
-        .filter(|sentence| !sentence.is_empty())
-    {
-        let Some(term) = EXCLUDED_WORK.iter().find(|term| sentence.contains(*term)) else {
-            continue;
-        };
-        let snippet: String = sentence.chars().take(240).collect();
-        if NEGATIONS.iter().any(|negation| sentence.contains(negation)) {
-            exclusions.push(snippet);
-        } else {
-            violations.push(format!("{term}: {snippet}"));
+    // The level of the heading whose section is ruled out, while inside it.
+    let mut ruled_out = None;
+    for line in &document.lines {
+        if let Some(level) = heading_level(&line.normalized) {
+            if ruled_out.is_some_and(|ruling| level <= ruling) {
+                ruled_out = None;
+            }
+            // A level-1 heading is the plan's title, or a comment in a code block.
+            if ruled_out.is_none() && level > 1 && rules_out(&line.normalized) {
+                ruled_out = Some(level);
+            }
+        }
+        for sentence in line
+            .normalized
+            // '?' ends a sentence only before a space, so "?version=" stays in its out-of-scope list.
+            .replace("? ", "\n")
+            .split(['.', '!', ';', '\n'])
+            .map(str::trim)
+            .filter(|sentence| !sentence.is_empty())
+        {
+            let Some(term) = EXCLUDED_WORK.iter().find(|term| sentence.contains(*term)) else {
+                continue;
+            };
+            let snippet: String = sentence.chars().take(240).collect();
+            if ruled_out.is_some() || NEGATIONS.iter().any(|negation| sentence.contains(negation)) {
+                exclusions.push(snippet);
+            } else {
+                violations.push(format!("{term}: {snippet}"));
+            }
         }
     }
     Outcome {
@@ -878,6 +913,50 @@ mod tests {
             "## Plan\n\nPublish worker versions after implementing the comparison.\n",
             "## Plan\n\nAdd publishing support to the tab.\n",
             "## Plan\n\nDo we skip the CLI? Publish the worker after the merge.\n",
+        ] {
+            assert_eq!(scope(proposing).1, 0, "{proposing}");
+        }
+    }
+
+    /// What a section lists under a heading that rules work out is ruled out,
+    /// at any depth and until the section ends; no other heading does that.
+    #[test]
+    fn scope_reads_a_section_headed_out_of_scope_as_exclusions() {
+        let scope = |plan: &str| {
+            values(plan)
+                .into_iter()
+                .find(|(id, _, _)| id == "planning.scope")
+                .unwrap()
+        };
+        for ruled_out in [
+            "## Plan\n\nBuild the tab.\n\n## 11. Out of scope (explicitly excluded)\n\n- Binary/download charts or automated visual assessment.\n",
+            "## Out-of-scope\n\n- Download charts.\n",
+            "## Not in scope\n\nPublish the worker.\n",
+            "## Non-goals\n\n### Charts\n\n- 30-day download statistics.\n",
+            "## Scope exclusions\n\n- Download charts.\n",
+            "## Excluded from scope\n\n- A database migration.\n",
+            "### Excluded work\n\n- A database migration.\n",
+            "### Exclusions\n\n- Cache-hit ratios.\n",
+            // A heading inside the section, ruling out or not, does not end it.
+            "## Non-goals\n\n### Excluded charts\n\n- Scoring.\n\n### Later\n\n- 30-day download statistics.\n",
+        ] {
+            assert_eq!(scope(ruled_out).1, 1, "{}", scope(ruled_out).2);
+        }
+        for proposing in [
+            // The section ends at the next heading of its level or above.
+            "## Out of scope\n\n- Scoring.\n\n## Steps\n\n- Add a download chart.\n",
+            "## Plan\n\n### Out of scope\n\n- Scoring.\n\n### Steps\n\n- Add a download chart.\n",
+            "## Plan\n\n### Out of scope\n\n- Scoring.\n\n## Steps\n\n- Add a download chart.\n",
+            // A heading that lists proposals too rules nothing out.
+            "## Goals and non-goals\n\n- Publish the worker after the merge.\n",
+            "## Non-goals and goals\n\n- Publish the worker after the merge.\n",
+            "## Out of scope and in scope\n\n- Add a download chart.\n",
+            // Nor does one that names an exclusion in passing, or a loose negation.
+            "## Tests (e2e excluded)\n\n- The download chart renders.\n",
+            "## Tests that must not fail\n\n- The download chart renders.\n",
+            // Nor a level-1 heading: the title, or a comment in a code block.
+            "# Out of scope\n\n## Steps\n\n- Add a download chart.\n",
+            "## Checks\n\n```bash\n# excluded: live suites\npnpm test\n```\n\n## Steps\n\n- Add a download chart.\n",
         ] {
             assert_eq!(scope(proposing).1, 0, "{proposing}");
         }

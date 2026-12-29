@@ -221,8 +221,12 @@ impl Scenario for Registry {
     /// the direct path's page, and judges that path by regions alone when the
     /// successful page did not show. Verification runs the probe too, on a
     /// pinned delivery whose verdicts did not move.
+    ///
+    /// Revision 1 of test 1: `planning.scope` reads what a section headed
+    /// "Out of scope" lists as ruled out, where it took each item for a
+    /// proposal.
     fn grader_revision(&self) -> u32 {
-        u32::from(self.0 == 2)
+        u32::from(matches!(self.0, 1 | 2))
     }
 
     fn case(&self, _seed: u64) -> Result<ScenarioCase> {
