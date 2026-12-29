@@ -225,8 +225,15 @@ impl Scenario for Registry {
     /// Revision 1 of test 1: `planning.scope` reads what a section headed
     /// "Out of scope" lists as ruled out, where it took each item for a
     /// proposal.
+    ///
+    /// Revision 2 of test 1: the plan's lines are read without emphasis
+    /// marks, where "as **sets**" did not state "as sets".
     fn grader_revision(&self) -> u32 {
-        u32::from(matches!(self.0, 1 | 2))
+        match self.0 {
+            1 => 2,
+            2 => 1,
+            _ => 0,
+        }
     }
 
     fn case(&self, _seed: u64) -> Result<ScenarioCase> {

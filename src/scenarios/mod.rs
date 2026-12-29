@@ -1479,7 +1479,7 @@ mod tests {
     /// updates its line. The four workflow tests at the end joined with the
     /// grader revision.
     const PINNED_DIGESTS: &str = "\
-registry_planning sha256:6b9b598f0a40977b67289391d8df4aa43aae732e4d06613b4c4d509f24d01900
+registry_planning sha256:384e38f773805e7a193c52b95dbe0e9cb8c267eeefa7bef15284038a4e02f1f5
 registry_implementation sha256:a0f0f8ef3a12723f9e40a9d5296377bd22a254ca24510c1e33541e1a3630d4f1
 registry_environment sha256:53a0401db5840ba6615085e17afb4e68b8737792bb0fdf2b4bd5eef7f1995498
 registry_verification sha256:21c212f73f427fb9f947a2e823f17b48c836c39018db6794afef4993a03eea22
@@ -1609,7 +1609,7 @@ terminal_client_review sha256:fc1dbb96d31c6f8ba1f433a98b79dc1157bca5d26b2150dade
         for (id, revision) in [
             (ScenarioId::BindingContractProbe, 1),
             (ScenarioId::GitRegressionForensics, 3),
-            (ScenarioId::RegistryPlanning, 1),
+            (ScenarioId::RegistryPlanning, 2),
             (ScenarioId::RegistryImplementation, 1),
             (ScenarioId::ShellCoderSandbox, 2),
             (ScenarioId::TerminalClientReview, 2),
