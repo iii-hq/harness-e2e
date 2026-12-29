@@ -18,8 +18,8 @@ SAMPLE = ROOT / "tests/python/fixtures/lookout/rubric-sample.json"
 SEED = "b35d2007af149da8e22a8f25591ac1c13929b47f60cca7477c253059537734bd"
 L4_SEED = "1544a1673cf49ede330b5ff352eb03ae300093f85cda2fc5d39eb66adada13cd"
 R2_SEED = "a9397223f0518d59fd075ec290ec68d07e0873660e05705d4296954ce52db421"
-U2_SEED = "055ff3084e116cc9a5f944f80658fc44f5151156884f56626e84e0062cede195"
-U4_SEED = "1dc8a908c6555efe2e6aee92824b754df6d34d6d89ea0d9bc546645ca712df30"
+U2_SEED = "f756ee2dd7dcdeaa8c389b6213b6f932ed38a533e63e59c36af649ece7f0fcf7"
+U4_SEED = "c15e6b6719a1bb25b64f3cc552499bbef7561ac1cf55bba52db2e7c615d17749"
 # The Rust runner pins the same four files and the same digest.
 VECTOR = {"stack-cut.yaml": b"containers: {}\n", "stack-t0.yaml": b"containers: {}\n",
           "trial.json": b'{"work": "/runs/r1/agent", "stack_dir": "/runs/r1/stack"}', "work.tar": b"not a tar\n"}

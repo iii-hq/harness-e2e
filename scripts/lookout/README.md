@@ -502,8 +502,9 @@ The list of the defects is private. Only the product that has them is public.
 `U2` is `C2` and `U4` is `L4`. The message of `C2` and `L4` gives the rule of the split and the languages, one
 worker per domain, each in the language whose ecosystem has a ready library. The unguided message, in
 `tests/fixtures/lookout-u2/TASK.md` and `tests/fixtures/lookout-u4/TASK.md`, says that the number of workers, what
-each one holds and the language of each are the agent's decisions and are evaluated with the behaviour. It names
-the four languages and gives no rule.
+each one holds and the language of each are the agent's decisions, and that they are graded too, separately from
+the behaviour: a product that behaves right still loses marks when they are poor. It names the four languages
+and gives no rule.
 
 Nothing else differs: the seed, the time and the functions are the guided level's, `ci.json` names the same commit
 of the answer key and the guided level in `graded_as`, and the runner scores the same four criteria. A delivery
