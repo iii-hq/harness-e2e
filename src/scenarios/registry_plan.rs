@@ -142,16 +142,19 @@ struct Outcome {
 /// no emphasis marks, so that "as **sets**" states "as sets". The `*` that
 /// open a line stay: a bullet is still a list item, and a line that opens with
 /// emphasis ("**1. Unit tests**") is still none. A `*` inside a code span is a
-/// wildcard and stays. `_` stays too, as part of names and paths.
+/// wildcard and stays, where the line's ticks pair up: a span that wraps
+/// leaves one tick, and which side of it is code is not known.
+/// `_` stays too, as part of names and paths.
 fn normalize(line: &str) -> String {
     let line = line.trim_start().to_lowercase();
     let (opening, text) = line.split_at(line.len() - line.trim_start_matches('*').len());
+    let paired = text.matches('`').count() % 2 == 0;
     let text = text
         .split('`')
         .enumerate()
         .map(|(index, part)| match index % 2 {
-            0 => part.replace('*', ""),
-            _ => part.to_string(),
+            1 if paired => part.to_string(),
+            _ => part.replace('*', ""),
         })
         .collect::<String>();
     format!("{opening}{text}")
@@ -931,6 +934,11 @@ mod tests {
         // Inside a code span a `*` is a wildcard: `no*` is no negation.
         let (_, value, reason) = by_id("## Plan\n\nPublish the `no*` workers.\n", "planning.scope");
         assert_eq!(value, 0, "{reason}");
+        // A span that wraps leaves one tick on the line: emphasis after it is read.
+        assert_eq!(
+            normalize("Object` are compared as **sets**."),
+            "object are compared as sets."
+        );
         // A command in bold is a command, and its result in bold is a result.
         let commands = "## Verification\n\n- **`pnpm --filter api test`**: **Expected:** all pass\n- `pnpm --filter app test` **returns** no failure\n- **`pnpm lint`**\n";
         let (_, _, reason) = by_id(commands, "planning.test_expectations");
