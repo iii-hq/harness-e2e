@@ -84,7 +84,7 @@ jobs:
           HARNESS_E2E_BIN: ${{ github.workspace }}/target/debug/harness-e2e
         run: |
           python3 -m pip install --quiet pyyaml
-          python3 -m unittest discover -s tests/python -p 'test_*.py'
+          python3 -m unittest discover -s tests/python -p 'test_*.py' --durations 5
 
   # Every Kanban group stops when the fixture's catalog differs from the
   # runner's. This says so ahead of time, as a warning on the catalog, never a

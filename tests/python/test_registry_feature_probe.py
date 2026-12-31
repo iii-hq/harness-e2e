@@ -18,7 +18,8 @@ class RegistryFeatureProbeTests(unittest.TestCase):
         result = subprocess.run(
             ["node", str(SCRIPT.with_name("failure-regressions.mjs"))], cwd=ROOT,
             env={**os.environ, "PLAYWRIGHT_MODULE_PATH": playwright.as_uri()},
-            text=True, capture_output=True, timeout=900,
+            # 2,612 probe calls, one after the other: 11 to 14 minutes on a CI runner.
+            text=True, capture_output=True, timeout=1800,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         result = json.loads(result.stdout)
