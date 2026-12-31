@@ -215,6 +215,31 @@ class LookoutGradeCi(unittest.TestCase):
         self.assertEqual((got["stops"], set(got["probed"].values())), ({}, {False}))
         self.assertNotIn("compose::down", self.called)
 
+    def test_an_area_edge_that_hangs_leaves_time_for_the_stop_test(self):
+        table = json.loads(SAMPLE.read_text())
+        table["levels"]["C2"]["edge"] = True
+        (self.private / "rubric.json").write_text(json.dumps(table))
+        rows = [{"id": "e0", "lib": False, "steps": [self.step(self.listed[0])]},
+                *({"id": f"e{n}", "lib": False, "class": f"k{n:03}", "control": "e0",
+                   "steps": [self.step(self.listed[1])]} for n in range(1, 200))]
+        (self.private / "cases/hidden/edge.json").write_text(json.dumps(rows))
+        real = self.iii
+
+        def iii(*args, timeout):
+            if args[3] == self.listed[1]:
+                self.called.append(args[3])
+                self.clock += 30
+                raise subprocess.TimeoutExpired("iii", timeout)
+            return real(*args, timeout=timeout)
+
+        with mock.patch.object(STACK, "_iii", iii):
+            got = self.grade(self.snapshot({"api": {"worker": "path://api"}, "b": {"worker": "path://api"}}),
+                             deadline_s=3600)
+        self.assertEqual((got["edge"]["classes"], len(got["edge"]["failed"]), got["areas"]["edge"]), (199, 199, 0))
+        self.assertLess(self.called.count(self.listed[1]), 199)
+        self.assertEqual((set(got["stops"]), set(got["probed"].values())), ({"api", "b"}, {True}))
+        self.assertNotIn(0, [value for id, value in got["cases"].items() if not id.startswith("e")])
+
     def test_the_wait_for_the_functions_has_its_own_limit_inside_the_deadline(self):
         self.listed = []
         snapshot = self.snapshot({"api": {"worker": "path://api"}})

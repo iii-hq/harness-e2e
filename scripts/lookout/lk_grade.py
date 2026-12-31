@@ -40,6 +40,8 @@ LOG_TAIL = 8192  # bytes read from the end of the stack's log
 YAML_SIZE = 16 << 20  # characters a YAML file of the delivery may hold, on disk and with its aliases written out
 PUBLIC = lk_private.CONTRACT.parents[1] / "tests/public/cases.json"
 STOPS, BACK_S = 12, 60  # containers the stop test stops, and the seconds each has to come back
+REVIVES = 3  # restarts of the project during the area `edge`
+EDGE_RESERVE_S = 15 * 60  # what that area leaves of the grading's time to the probe and the stop test, on either start
 SYSTEM = ("/bin", "/sbin", "/usr", "/dev")  # the machine's own commands, the same in a trial and here
 # What a container is, beside its folder and its command: two entries that differ here are two workers.
 IS = ("working_dir", "environment", "env_file", "config_name", "config_override", "runtime")
@@ -354,14 +356,18 @@ def _ask(port, function, payload, key):
         return lk_stack.call(port, function, payload)[key]
 
 
-def wait_registered(port, functions, deadline, pid=None):
-    """Function id -> worker, once `functions` are there, the time is over, or Compose, `pid`, has exited."""
-    seen = {}
+def wait_registered(port, functions, deadline, pid=None, heard=False):
+    """Function id -> worker, once `functions` are there, the time is over, or Compose, `pid`, has exited.
+
+    With `heard`, only a list that answered says that they are there, and None that none did.
+    """
+    seen = None if heard else {}
     while True:
         rows = _ask(port, "engine::functions::list", {"prefix": "lookout::"}, "functions")
         if rows is not None:
             seen = {row["function_id"]: row["worker_name"] for row in rows if row["namespace"] == "default"}
-        if set(functions) <= set(seen) or time.monotonic() > min(deadline, _ends) or (pid and not lk_stack._alive(pid)):
+        if (seen is not None and set(functions) <= set(seen)) or time.monotonic() > min(deadline, _ends) \
+                or (pid and not lk_stack._alive(pid)):
             return seen
         time.sleep(POLL_S)
 
@@ -497,6 +503,93 @@ def _probe(port, probes, n):
             for domain, cases in probes.items()}
 
 
+def _revive(port, functions, ends):
+    """Starts the project again: whether every one of `functions` came back. A failure is the delivery's, not ours.
+
+    `ends` is the grading's end: a start that began inside the area is not cut by the area's, which would leave the
+    project down for what follows.
+    """
+    global _ends
+    area, _ends = _ends, ends
+    for name in ("compose::down", "compose::up"):
+        with contextlib.suppress(RuntimeError, subprocess.TimeoutExpired):
+            _compose(port, name, timeout_ms=STATUS_S * 1000)
+    back = wait_registered(port, functions, time.monotonic() + STATUS_S)
+    _ends = area
+    return set(functions) <= set(back)
+
+
+def run_edge(port, cases, probes):
+    """The score of each case of the area `edge` that was reached: the area has an end of its own, EDGE_RESERVE_S early.
+
+    Its requests can crash or hang a worker, which would cost every case after them, and the stop test. So a check
+    follows a case that scores below 1, and a project that is down is started again: a function noted is gone, or a
+    domain whose probe scored above 0 has 0. A probe that is only lower may move by itself, and spends no start. The
+    note is taken again after a start, so a domain that it does not bring back does not spend the others.
+
+    The area stops when a start does not bring every function back, or when the project is down after REVIVES starts:
+    one more start then serves what follows. Any other end is followed by one check, and a start if the project is
+    down, on the grading's time: what follows needs the project up. A worker that dies after its answer is seen at the
+    next case, which bears the cost. Without probes nothing is checked.
+
+    A case that cannot change its class is not called and has 0: its control failed, or its class already did.
+    """
+    global _ends
+    whole, _ends = _ends, _ends - EDGE_RESERVE_S
+    runs = itertools.count()
+    # The first list that answers: with none, a start would wait for no function.
+    there = (wait_registered(port, (), time.monotonic() + STATUS_S, heard=True) or {}) if probes and not _over() else {}
+    noted = _probe(port, probes, f"edge{next(runs)}")
+
+    def down():
+        if not probes or _over():
+            return False
+        # A list that misses a function gets a second look. One that does not answer says nothing: the probes do.
+        listed = wait_registered(port, there, time.monotonic() + POLL_S, heard=True)
+        lost = listed is not None and not set(there) <= set(listed)
+        if not lost:
+            now = _probe(port, probes, f"edge{next(runs)}")
+            lost = any(now[domain] == 0 < noted[domain] for domain in probes)
+        return lost and not _over()  # a check that was cut is no answer
+
+    scores, failed, revives, left, back = {}, set(), 0, False, True
+    for case in cases:
+        if _over():
+            break
+        if "class" in case and (scores[case["control"]] != 1 or case["class"] in failed):
+            scores[case["id"]] = 0
+            continue
+        scores[case["id"]] = _run_case(port, case)
+        if scores[case["id"]] == 1:
+            continue
+        if "class" in case:
+            failed.add(case["class"])
+        if down():
+            left = revives == REVIVES
+            back = not left and _revive(port, there, whole)
+            if not back:
+                break
+            revives += 1
+            noted = _probe(port, probes, f"edge{next(runs)}")
+    _ends = whole
+    if left or (back and down()):
+        _revive(port, there, whole)
+    return scores
+
+
+def edge_score(cases, scores):
+    """How many classes the area `edge` has, and the ids of those that fail. `scores` holds the cases reached.
+
+    A case counts when its control scored 1: a product that fails the case as it was is charged for it in the other
+    areas. A class passes when a case of it counts, every one that counts scored 1, and every case of it was reached.
+    """
+    classes = {case["class"]: [] for case in cases if "class" in case}
+    for case in cases:
+        if "class" in case and (case["id"] not in scores or scores[case["control"]] == 1):
+            classes[case["class"]].append(scores.get(case["id"], 0))
+    return {"classes": len(classes), "failed": sorted(id for id, rows in classes.items() if not rows or min(rows) < 1)}
+
+
 def stop_test(port, containers, probes):
     """Container key -> domain -> whether its probe scores above 0, and no lower with that container stopped.
 
@@ -604,8 +697,11 @@ def _started(collector, compose, run, containers, functions):
             _stop(run, t0)
 
 
-def start(result, collector, compose, run, level, cases, probes, again):
-    """Runs the collected containers and fills `result` with what they did. `again` collects them in a new folder."""
+def start(result, collector, compose, run, level, cases, probes, again, edge=()):
+    """Runs the collected containers and fills `result` with what they did. `again` collects them in a new folder.
+
+    `edge` is the cases of that area. They run after every other case, because they can take the product down.
+    """
     with _started(collector, compose, run, collector.containers, level["functions"]) as (port, seen, status):
         if seen is None:
             result["error"] = "iii compose exited: " + _log(f"{run}/compose.log")[-2000:]
@@ -621,6 +717,10 @@ def start(result, collector, compose, run, level, cases, probes, again):
                 result["stage"] = "ready"
             return
         result["cases"].update(run_cases(port, cases))
+        if edge:
+            scores = run_edge(port, edge, probes)
+            result["cases"].update(scores)
+            result["edge"] = edge_score(edge, scores)
         result["stage"] = "graded"
         if not probes:
             return
@@ -685,16 +785,16 @@ def grade(snapshot, ref, out, level="L4", keep=None, deadline_s=None, wait_s=Non
 def _grade(snapshot, ref, out, level, keep):
     snapshot, run = os.path.realpath(snapshot), f"{os.path.realpath(out)}/run"
     level = lk_private.level(level)
-    hidden = {area: json.loads(Path(lk_private.PRIVATE, f"cases/hidden/{area}.json").read_text())
-              for area in level["areas"]}
-    if not all(hidden.values()):
-        raise ValueError("an area has no hidden case")
     domains = lk_private.rubric()["domains"]
     probes, public = read_probes(level, domains), read_public(level)
-    rows = [case for areas in (hidden, public) for cases in areas.values() for case in cases]
+    hidden = lk_private.hidden(level, public)
+    edge = hidden["edge"] if level["edge"] else []
+    rows = [case for areas in (hidden, public) for area, cases in areas.items() if area != "edge" for case in cases]
     result = {"level": level["id"], "ref": ref, "extra": [], "stage": "copy", "breaches": [], "refused": 0,
               "containers": {}, "registered": {}, "workers": {}, "areas": {}, "lib_pass": {},
-              "cases": {case["id"]: 0 for case in rows}, "stops": {}, "probed": {}}
+              "cases": {case["id"]: 0 for case in rows + edge}, "stops": {}, "probed": {}}
+    if edge:
+        result["edge"] = edge_score(edge, {})
     collector = None
     try:
         collector, compose = collect(snapshot, ref, run, keep)
@@ -707,10 +807,13 @@ def _grade(snapshot, ref, out, level, keep):
     if collector and collector.sources:
         result["containers"] = describe(collector, None)
         start(result, collector, compose, run, level, rows, probes,
-              lambda: collect(snapshot, ref, f"{os.path.dirname(run)}/stop-test", keep))
+              lambda: collect(snapshot, ref, f"{os.path.dirname(run)}/stop-test", keep), edge)
     for key, areas in (("areas", hidden), ("public_areas", public)):
         result[key] = {area: sum(result["cases"][case["id"]] for case in cases) / len(cases)
                        for area, cases in areas.items()}
+    if edge:
+        classes = result["edge"]["classes"]
+        result["areas"]["edge"] = (classes - len(result["edge"]["failed"])) / classes
     for name in level["domains"]:
         lib = [result["cases"][case["id"]] for area in domains[name]["areas"] for case in hidden[area] if case["lib"]]
         if lib:

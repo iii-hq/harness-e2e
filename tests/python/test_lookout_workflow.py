@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -127,6 +128,7 @@ class LookoutWorkflowTests(unittest.TestCase):
         none = {**full, "stage": "compose", "built": 0, "pass": False}
         baseline = json.loads((ROOT / "scripts/lookout/ci.json").read_text())["levels"]["R2"]["baseline"]
         seed = {**full, "level": "R2", "built": baseline + 1e-9, "pass": False}
+        edge = {**full, "level": "U2", "areas": {"one": 1.0, "edge": 1.0}, "edge": {"classes": 3, "failed": []}}
         for name, good, broken in (
                 ("Hand in the reference", full,
                  [{"stage": "ready"}, {"functions": {"registered": 10, "of": 11}}, {"built": 0.99},
@@ -135,7 +137,12 @@ class LookoutWorkflowTests(unittest.TestCase):
                  [{"stage": "snapshot"}, {"built": 0.1}, {"pass": True}, {"grader": {"error": "timeout"}}]),
                 ("Hand in the seed of R2", seed,
                  [{"stage": "ready"}, {"functions": {"registered": 10, "of": 11}}, {"level": "C2"},
-                  {"built": baseline + 1e-5}, {"built": baseline - 1e-5}, {"grader": {"error": "failed"}}])):
+                  {"built": baseline + 1e-5}, {"built": baseline - 1e-5}, {"grader": {"error": "failed"}}]),
+                ("Hand in the reference at U2", edge,
+                 [{"stage": "ready"}, {"functions": {"registered": 10, "of": 11}}, {"built": 0.99},
+                  {"split_score": 0.5}, {"language_score": 0.5}, {"pass": False}, {"level": "C2"},
+                  {"areas": {"one": 1.0}}, {"areas": {"one": 1.0, "edge": 0.9}}, {"edge": None},
+                  {"edge": {"classes": 3, "failed": ["k1"]}}, {"grader": {"error": "failed"}}])):
             expected = named(self.control_job["steps"], name)["env"]["EXPECTED"]
             for change, status in [({}, 0), *((change, 1) for change in broken)]:
                 with self.subTest(name, change=change):
@@ -154,6 +161,21 @@ class LookoutWorkflowTests(unittest.TestCase):
         self.assertIn('--argjson baseline "$(jq .levels.R2.baseline scripts/lookout/ci.json)"', hand_in["run"])
         for name in ("the reference", "an empty folder"):
             self.assertNotIn("LEVEL", named(steps, f"Start the grader for {name}")["env"])
+
+    def test_the_control_hands_the_reference_to_a_watcher_at_u2_on_the_key_of_u2(self):
+        steps = self.control_job["steps"]
+        start, hand_in = (named(steps, name) for name in ("Start the grader for the reference at U2",
+                                                          "Hand in the reference at U2"))
+        self.assertEqual({key: start["env"][key] for key in ("DELIVERY", "LEVEL", "STORE")},
+                         {"DELIVERY": "reference-u2", "LEVEL": "U2", "STORE": "store-u2"})
+        self.assertEqual(hand_in["env"]["DELIVERY"], "reference-u2")
+        self.assertIn('--store "$RUNNER_TEMP/lookout/${STORE:-store}"', start["run"])
+        self.assertIn('if [[ "$DELIVERY" == reference* ]]; then\n  sudo install ', hand_in["run"])
+        starts = [step for step in steps if step.get("name", "").startswith("Start the grader for ")]
+        self.assertEqual([step["env"].get("STORE") for step in starts], [None, None, None, "store-u2"])
+        # A round has a folder of its own beside the stores.
+        rounds = [step["env"]["DELIVERY"] for step in starts]
+        self.assertEqual(len({*rounds, "store", "control", "store-u2"}), 7)
 
 
 class LookoutStepsRunTests(unittest.TestCase):
@@ -197,14 +219,22 @@ class LookoutStepsRunTests(unittest.TestCase):
         self.git("checkout", "-q", "-b", "cases-l4")
         self.git("commit", "-q", "--allow-empty", "-m", "pinned at L4")
         self.l4_pin = self.git("rev-parse", "HEAD")
+        self.git("checkout", "-q", "-b", "cases-u2")
+        self.git("commit", "-q", "--allow-empty", "-m", "pinned at U2")
+        self.u2_pin = self.git("rev-parse", "HEAD")
+        self.git("checkout", "-q", "-b", "control")
+        self.git("commit", "-q", "--allow-empty", "-m", "the reference")
+        self.control_pin = self.git("rev-parse", "HEAD")
 
-    def step(self, name, **env):
-        config = {"store": {"repository": "example/key", "cases": {"branch": "cases", "commit": self.pin}},
+    def step(self, name, workflow="exact-stack-e2e.yml", job="groups", **env):
+        config = {"store": {"repository": "example/key", "cases": {"branch": "cases", "commit": self.pin},
+                            "control": {"branch": "control", "commit": self.control_pin}},
                   "levels": {"L4": {"cases": {"branch": "cases-l4", "commit": self.l4_pin}},
                              "R2": {"cases": {"branch": "cases", "commit": self.pin}, "graded_as": "C2"},
+                             "U2": {"cases": {"branch": "cases-u2", "commit": self.u2_pin}, "graded_as": "C2"},
                              "U4": {"cases": {"branch": "cases-l4", "commit": self.l4_pin}, "graded_as": "L4"}}}
         (self.checkout / "scripts/lookout/ci.json").write_text(json.dumps(config))
-        script = named(load("exact-stack-e2e.yml")["jobs"]["groups"]["steps"], name)["run"]
+        script = named(load(workflow)["jobs"][job]["steps"], name)["run"]
         return subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script], cwd=self.checkout,
                               env={**self.env, **env}, capture_output=True, text=True, timeout=60)
 
@@ -234,13 +264,42 @@ class LookoutStepsRunTests(unittest.TestCase):
         self.assertFalse(lookout.exists())
 
     def test_the_level_names_the_store_and_reaches_the_watcher(self):
-        for level, pin in (("C2", self.pin), ("L4", self.l4_pin), ("R2", self.pin), ("U4", self.l4_pin)):
+        for level, pin in (("C2", self.pin), ("L4", self.l4_pin), ("R2", self.pin), ("U2", self.u2_pin),
+                           ("U4", self.l4_pin)):
             with self.subTest(level):
                 self.assertEqual(self.step(START, HARNESS_E2E_LOOKOUT_LEVEL=level).returncode, 0)
                 self.assertEqual((self.temp / "lookout/store/.git/HEAD").read_text().strip(), pin)
                 self.assertIn(f"lk_ci.py watch --level {level} --out ", self.calls.read_text())
                 self.assertEqual(self.step(STOP).returncode, 0)
                 (self.checkout / "target/lookout-result/grader.json").unlink()  # a job has one watcher
+
+    def test_the_control_fetches_each_key_at_its_pin(self):
+        done = self.step("Fetch the answer key and the reference", "lookout-control.yml", "control")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        for folder, pin in (("store", self.pin), ("control", self.control_pin), ("store-u2", self.u2_pin)):
+            path = self.temp / "lookout" / folder
+            self.assertEqual((path / ".git/HEAD").read_text().strip(), pin)
+            self.assertEqual(path.stat().st_mode & 0o077, 0)
+            self.assertIn(f"sudo chown -R root:root {path}\n", self.calls.read_text())
+
+    def test_the_control_needs_every_case_of_the_reference_at_u2(self):
+        lookout = self.temp / "lookout"
+        (lookout / "control").mkdir(parents=True)
+        (lookout / "control/reference.tar").touch()
+        for delivery, value, status in (("reference-u2", 1, 0), ("reference-u2", 0.5, 1), ("reference", 0.5, 0)):
+            with self.subTest(delivery, value=value):
+                shutil.rmtree(lookout / delivery, ignore_errors=True)
+                (lookout / delivery / "result").mkdir(parents=True)
+                (lookout / delivery / "work/grade/grade").mkdir(parents=True)
+                (lookout / delivery / "watch.pid").write_text("0")
+                (lookout / delivery / "result/result.json").write_text('{"grader": {"seconds": 5}}')
+                (lookout / delivery / "work/grade/grade/grade.json").write_text(
+                    json.dumps({"cases": {"c1": 1, "c2": value}}))
+                done = self.step("Hand in the reference at U2", "lookout-control.yml", "control", DELIVERY=delivery,
+                                 EXPECTED=".grader.seconds == 5")
+                self.assertEqual(done.returncode, status, done.stderr)
+                self.assertEqual("a hidden case of the reference" in done.stdout, bool(status))
+                self.assertNotIn("c2", done.stdout + done.stderr)
 
     def test_a_watcher_that_ends_is_not_waited_for(self):
         started = self.step(START, BROKEN="1")

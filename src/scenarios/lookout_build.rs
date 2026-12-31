@@ -111,7 +111,8 @@ static R2: Level = Level {
     product: PRODUCT,
     assessments: REPAIR_ASSESSMENTS,
 };
-/// `C2` without the rule of the split and the languages in its message.
+/// `C2` without the rule of the split and the languages in its message. Its
+/// answer key has one more area of hidden cases.
 static U2: Level = Level {
     id: "U2",
     task: include_str!("../../tests/fixtures/lookout-u2/TASK.md"),
@@ -1039,8 +1040,8 @@ fn nothing_handed_in(level: &Level) -> Value {
         "schema": 1, "level": level.id, "stage": "snapshot",
         "functions": {"registered": 0, "of": functions}, "areas": {},
         "built": 0.0, "split_score": 0.0, "language_score": 0.0,
-        "pass": false, "fail": ["start"], "breaches": 0, "snapshot_sha256": "",
-        "grader": {"seconds": 0, "error": null},
+        "pass": false, "fail": ["start"], "edge": null, "breaches": 0,
+        "snapshot_sha256": "", "grader": {"seconds": 0, "error": null},
     })
 }
 
@@ -1271,6 +1272,7 @@ pub(crate) mod tests {
         assert_eq!(completion, CompletionState::Completed);
 
         let mut empty = nothing_handed_in(&C2);
+        assert_eq!(empty.get("edge"), Some(&Value::Null));
         empty["snapshot_sha256"] = json!("mine");
         empty["stage"] = json!("compose");
         let (awards, completion, evaluation) = scored(empty);
@@ -1606,7 +1608,12 @@ pub(crate) mod tests {
         assert_eq!((r2.functions, r2.cases), (C2.functions, C2.cases));
         assert!((0.0..1.0).contains(&r2.baseline().unwrap()));
 
-        // The unguided levels: another message, and all the rest of the level that grades them.
+        // The unguided levels: another message, and all the rest of the level that grades them, but
+        // that the slice of the answer key `U2` names has one more area of cases.
+        assert_eq!(
+            Level::named("U2").unwrap().store(),
+            "69b7687e86af8342a24e73c91d2607bfcb036ab3"
+        );
         for (id, guided, sha256) in [("U2", &C2, U2_SEED_SHA256), ("U4", &L4, U4_SEED_SHA256)] {
             let level = Level::named(id).unwrap();
             assert_eq!(
@@ -1614,7 +1621,7 @@ pub(crate) mod tests {
                 json!({"task": "lookout-build", "level": id, "minutes": guided.minutes, "seed_sha256": sha256})
             );
             assert_eq!(ci["levels"][id]["graded_as"], guided.id);
-            assert_eq!(level.store(), guided.store());
+            assert_eq!(level.store() == guided.store(), id == "U4");
             assert_eq!(
                 (
                     level.functions,
@@ -1827,7 +1834,7 @@ pub(crate) mod tests {
                 assert!(error.contains(&format!("the grader's {key} is")), "{error}");
             }
         }
-        // A level and the one that grades it have the same store, not the same level or seed.
+        // Another level's grader is refused also when the store is the same.
         for (level, guided) in [(&U2, &C2), (&U4, &L4), (&R2, &C2)] {
             let grader = temporary.path().join("grader.json");
             fs::write(grader, ready(guided).to_string()).unwrap();

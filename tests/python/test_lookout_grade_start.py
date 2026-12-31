@@ -207,6 +207,46 @@ class LookoutGradeStart(unittest.TestCase):
         self.assertEqual((got["public_areas"], got["areas"]["amber"]), ({"amber": 0.5}, 0))
         self.assertEqual(self.grade(snapshot, level="L3")[0]["public_areas"], {})
 
+    def test_the_area_edge_runs_after_every_other_case_and_needs_a_level_with_the_flag(self):
+        table, private = json.loads(SAMPLE.read_text()), Path(GRADE.lk_private.PRIVATE)
+        for level in ("L4", "L1"):
+            table["levels"][level]["edge"] = True
+        (private / "rubric.json").write_text(json.dumps(table))
+        rows = [{"id": "c1"}, {"id": "e1", "class": "k1", "control": "c1"},
+                {"id": "e2", "class": "k2", "control": "c1"}]
+        (private / "cases/hidden/edge.json").write_text(json.dumps(
+            [{**row, "lib": False, "steps": [{"function": "lookout::x", "payload": {}, "expected": 1,
+                                              "compare": "exact"}]} for row in rows]))
+        snapshot = self.snapshot({"containers": {"api": {"worker": "path://api"}}})
+        ran = mock.Mock(side_effect=lambda port, case: float(case["id"] != "e2"))
+        with mock.patch.dict(os.environ, LOOKOUT_RUBRIC=str(private / "rubric.json")), \
+                mock.patch.object(GRADE, "_run_case", ran):
+            for level in ("L4", "L1"):  # the sample names no probe, so at both the area is run and nothing more
+                both = mock.Mock()
+                self.run_cases.reset_mock()
+                ran.reset_mock()
+                both.attach_mock(self.run_cases, "others")
+                both.attach_mock(ran, "edge")
+                got, _ = self.grade(snapshot, level=level)
+                self.assertEqual([call[0] for call in both.mock_calls], ["others"] + ["edge"] * 3)
+                first = [case["id"] for case in self.run_cases.call_args.args[1]]
+                last = [call.args[1]["id"] for call in ran.call_args_list]
+                self.assertEqual((last, set(first) & set(last)), (["c1", "e1", "e2"], set()))
+                self.assertEqual("p002" in first, level == "L4")
+                self.assertEqual(set(got["cases"]), {*first, *last})
+                self.assertEqual((got["areas"]["edge"], got["edge"]), (0.5, {"classes": 2, "failed": ["k2"]}))
+                self.assertEqual(list(got["areas"])[-1], "edge")
+            # Nothing starts, and every class fails.
+            got, started = self.grade(self.snapshot(), level="L1")
+            self.assertEqual((started, got["stage"], got["areas"]["edge"], got["edge"]),
+                             (None, "compose", 0, {"classes": 2, "failed": ["k1", "k2"]}))
+            # A file that breaks a rule is refused before anything starts.
+            (private / "cases/hidden/edge.json").write_text('[{"id": "c1", "steps": []}]')
+            with self.assertRaisesRegex(ValueError, "no case has a class"):
+                self.grade(snapshot, level="L1")
+            self.assertFalse(Path(self.tmp, "record.json").exists())
+        self.assertNotIn("edge", self.grade(snapshot, level="L1")[0])
+
     def test_containers_added_to_the_stack_file_are_graded_with_their_source(self):
         self.answer([functions(self.contract)], containers=[
             {"container": "api", "state": "ready"},

@@ -25,7 +25,7 @@ VECTOR = {"stack-cut.yaml": b"containers: {}\n", "stack-t0.yaml": b"containers: 
           "trial.json": b'{"work": "/runs/r1/agent", "stack_dir": "/runs/r1/stack"}', "work.tar": b"not a tar\n"}
 VECTOR_SHA256 = "b2896d6808009a68ca7d95406fe2a66420c1e589b047c9654933097ae6b19326"
 FIELDS = {"schema", "level", "stage", "functions", "areas", "built", "split_score", "language_score", "pass", "fail",
-          "breaches", "grader"}
+          "edge", "breaches", "grader"}
 sys.path.insert(0, str(ROOT / "scripts/lookout"))
 import lk_grade  # noqa: E402
 import lk_private  # noqa: E402
@@ -37,6 +37,7 @@ CI = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(CI)
 PIN = json.loads((ROOT / "scripts/lookout/ci.json").read_text())["store"]["cases"]["commit"]
 L4_PIN = "2c01ff47376e4116fc7fd1d1ad18441e4b2e8c53"
+U2_PIN = "69b7687e86af8342a24e73c91d2607bfcb036ab3"
 
 
 class Case(unittest.TestCase):
@@ -97,6 +98,15 @@ class Digests(Case):
         level = config["levels"]["R2"]
         self.assertEqual((level["cases"], level["graded_as"]), (config["store"]["cases"], config["level"]))
         self.assertTrue(0 <= level["baseline"] < 1)
+
+    def test_the_default_unguided_level_alone_has_a_key_of_its_own(self):
+        config = json.loads((ROOT / "scripts/lookout/ci.json").read_text())
+        levels = config["levels"]
+        self.assertEqual(levels["U2"], {"cases": {"branch": "cases-u2", "commit": U2_PIN}, "graded_as": "C2"})
+        self.assertEqual(levels["U4"], {"cases": levels["L4"]["cases"], "graded_as": "L4"})
+        self.assertEqual((levels["L4"]["cases"], config["grader"]), ({"branch": "cases-l4", "commit": L4_PIN}, 2))
+        self.assertEqual(config["store"]["cases"],
+                         {"branch": "cases", "commit": "ddca78b32731e66c4dee3d40b396708ef372b42d"})
 
 
 class Watch(Case):
@@ -177,7 +187,7 @@ class Watch(Case):
                 (("--level", ""), "C2", PIN, SEED, 11, "C2"), (("--level", "C2"), "C2", PIN, SEED, 11, "C2"), \
                 (("--level", "L4"), "L4", L4_PIN, L4_SEED, 28, "L4"), \
                 (("--level", "R2"), "R2", PIN, R2_SEED, 11, "C2"), \
-                (("--level", "U2"), "U2", PIN, U2_SEED, 11, "C2"), \
+                (("--level", "U2"), "U2", U2_PIN, U2_SEED, 11, "C2"), \
                 (("--level", "U4"), "U4", L4_PIN, U4_SEED, 28, "L4"):
             with self.subTest(more):
                 for folder in (self.out, self.work, self.result):
@@ -202,7 +212,7 @@ class Watch(Case):
     def test_a_store_of_another_level_or_an_unknown_level_writes_no_grader(self):
         for level, commit, why in (("L4", PIN, L4_PIN), ("", L4_PIN, PIN), ("l4", L4_PIN, "none of C2, L4, R2, U2, U4"),
                                    ("L3", PIN, "none of C2, L4, R2, U2, U4"),
-                                   ("U2", L4_PIN, PIN), ("U4", PIN, L4_PIN)):
+                                   ("U2", PIN, U2_PIN), ("C2", U2_PIN, PIN), ("U4", PIN, L4_PIN)):
             with self.subTest(level):
                 shutil.rmtree(self.work, ignore_errors=True)
                 self.preflight = {"commit": commit, "error": None}
@@ -384,13 +394,22 @@ class Grade(Case):
                          ("graded", {"registered": n, "of": n}, grade["areas"], 0.9, 2, False))
         self.assertEqual(got["fail"], lk_score.milestones(grade, lk_score.score(grade, lk_private.rubric()))["fail"])
         self.assertIsNone(got["grader"]["error"])
+        self.assertIsNone(got["edge"])
         self.assertNotIn("delivery", json.dumps(got) + self.printed)
+        edge = {"classes": 3, "failed": ["k2"]}
+        grade.update(edge=edge, areas={**grade["areas"], "edge": 0.5})
+        with mock.patch.object(lk_grade, "grade", fake):
+            self.grade("--snapshot", "/in")
+        got = self.result()
+        self.assertEqual((len(level["areas"]), got["edge"], got["built"]), (3, edge, 0.8))
+        self.assertIn("area:edge", got["fail"])
 
     def test_a_grader_that_fails_still_writes_a_result(self):
         with mock.patch.object(lk_grade, "grade", side_effect=RuntimeError("text of the delivery")):
             self.grade("--snapshot", "/in")
         got = self.result()
-        self.assertEqual((got["grader"]["error"], got["built"], got["areas"], got["pass"]), ("failed", 0, {}, False))
+        self.assertEqual((got["grader"]["error"], got["built"], got["areas"], got["edge"], got["pass"]),
+                         ("failed", 0, {}, None, False))
         self.assertNotIn("delivery", json.dumps(got) + self.printed)
         self.assertIn("RuntimeError", self.printed)
 
@@ -440,6 +459,27 @@ class Grade(Case):
     def test_the_preflight_needs_the_levels_cases(self):
         (self.store / f"cases/hidden/{self.level['areas'][0]}.json").unlink()
         self.assertTrue(self.preflight()["error"])
+
+    def test_the_preflight_refuses_a_bad_edge_file_with_no_word_of_it(self):
+        rubric = json.loads(SAMPLE.read_text())
+        rubric["levels"]["C2"]["edge"] = True
+        (self.store / "rubric.json").write_text(json.dumps(rubric))
+        for n, area in enumerate(self.level["areas"]):
+            (self.store / f"cases/hidden/{area}.json").write_text(json.dumps([{"id": f"a{n}"}]))
+        good = [{"id": "c1"}, {"id": "e1", "class": "k1", "control": "c1"}]
+        for rows, error in ((good, None), ([], "no case has a class"), (good[:1], "no case has a class"),
+                            (good[1:], "the control of a case"),
+                            ([*good, {**good[1], "id": "e2", "class": 2}], "the class of a case"),
+                            ([*good, {**good[1], "id": "e2", "class": "made-up words"}], "the class of a case"),
+                            ([*good, {"id": "a0"}], "two cases of the grade")):
+            with self.subTest(error):
+                (self.store / "cases/hidden/edge.json").write_text(json.dumps(rows))
+                shutil.rmtree(self.out)
+                self.out.mkdir()
+                got = self.preflight()["error"]
+                self.assertEqual(got is None, error is None, got)
+                self.assertIn(error or "", got or "")
+                self.assertNotRegex(got or "", r"\b[acek]\d\b|\b2\b|made-up|words")
 
 
 class ExportStore(Case):
@@ -519,6 +559,30 @@ class ExportStore(Case):
         (self.slice / "cases/public-index.json").unlink()  # a store without the index is still refused
         with mock.patch.object(lk_private, "PRIVATE", str(self.slice)), self.assertRaises(FileNotFoundError):
             lk_grade.read_public(lk_private.level("L4"))
+
+    def test_a_slice_with_the_area_edge_is_made_from_the_slice_without_it(self):
+        self.export()
+        plain, whole = self.slice, self.tmp / "slice-u2"
+        rubric = json.loads((plain / "rubric.json").read_text())
+        self.assertNotIn("edge", rubric["levels"]["C2"])
+        rubric["levels"]["C2"]["edge"] = True
+        (plain / "rubric.json").write_text(json.dumps(rubric))
+        cases = [{"id": "c1", "lib": False, "steps": [{"function": "lookout::twig"}]},
+                 {"id": "e1", "lib": False, "class": "k1", "control": "c1", "steps": [{"function": "lookout::twig"}]}]
+        (plain / "cases/hidden/edge.json").write_text(json.dumps(cases))
+        self.slice = whole
+        with mock.patch.object(lk_private, "PRIVATE", str(plain)):
+            self.export()
+            self.assertEqual(self.names(), ["cases/hidden/edge.json", "cases/hidden/elm_area.json",
+                                            "cases/hidden/oak_area.json", "cases/public-index.json", "rubric.json"])
+            self.assertEqual(json.loads((whole / "rubric.json").read_text()), rubric)
+            self.assertEqual(json.loads((whole / "cases/hidden/edge.json").read_text()), cases)
+            # The look-through of the command covers the file too.
+            cases[0]["steps"][0]["function"] = "lookout::bark"
+            (plain / "cases/hidden/edge.json").write_text(json.dumps(cases))
+            self.slice = self.tmp / "refused"
+            with self.assertRaises(ValueError):
+                self.export()
 
     def test_a_reference_it_cannot_cut_is_refused(self):
         self.sources["elm"] = "knot leaf twig"  # two workers name all of oak's functions

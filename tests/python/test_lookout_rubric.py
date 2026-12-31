@@ -84,13 +84,14 @@ class LookoutRubric(unittest.TestCase):
         self.assertEqual(set(self.rubric["levels"]), {"L1", "L2", "L3", "L4", "C1", "C2"})
         levels = {id: self.private.level(id) for id in self.rubric["levels"]}
         for id, level in levels.items():
-            self.assertEqual(set(level), {"id", "name", "domains", "functions", "areas", "flows", "limit_min"})
+            self.assertEqual(set(level), {"id", "name", "domains", "functions", "areas", "flows", "edge", "limit_min"})
             self.assertEqual(level["id"], id)
             whole = {name for d in level["domains"] for name in self.domains[d]["functions"]}
             self.assertEqual(level["functions"], [name for name in self.contract if name in whole], id)
             areas = [area for d in level["domains"] for area in self.domains[d]["areas"]]
             self.assertEqual(level["areas"], areas + ["flows"] * (id == "L4"), id)
             self.assertIs(level["flows"], id == "L4", id)
+            self.assertIs(level["edge"], False, id)
         self.assertEqual({id: (level["name"], level["limit_min"]) for id, level in levels.items()},
                          {"L1": ("worker", 45), "L2": ("library", 45), "L3": ("split", 90), "L4": ("product", 240),
                           "C1": ("calibration", 60), "C2": ("ecosystems", 90)})
@@ -100,6 +101,13 @@ class LookoutRubric(unittest.TestCase):
         self.assertEqual(sorted(domains["L4"]), sorted(self.domains))
         self.assertNotIn(domains["C1"][0], domains["L3"])
         self.assertEqual(domains["C2"], domains["C1"] + domains["L2"])
+
+    def test_a_level_with_the_flag_ends_with_the_area_edge(self):
+        for id in ("C2", "L4"):
+            plain, table = self.private.level(id), self.private.rubric()
+            table["levels"][id]["edge"] = True
+            with mock.patch.object(self.private, "rubric", return_value=table):
+                self.assertEqual(self.private.level(id), {**plain, "edge": True, "areas": [*plain["areas"], "edge"]})
 
 
 if __name__ == "__main__":
