@@ -201,14 +201,14 @@ class LookoutGradeCases(unittest.TestCase):
             self.grade("C1", self.AREAS, {}, [control, case])
 
     def run_edge(self, cases, dies=(), wedges=(), late=(), down=(), restarts=99, hangs=False, asked=None, ends=None,
-                 takes=0, then=lambda asked: None, steps=1, up_s=0, back_s=0, deaf=None):
+                 takes=0, then=lambda asked: None, steps=1, up_s=0, back_s=0, deaf=None, slow=0):
         """run_edge over a fake project of the workers `a` and `b`; a case is (id, worker[, class, control]).
 
         A case of `dies` fails and takes its worker down, one of `wedges` leaves it registered with no answer, one of
         `late` is answered first, and a call in a space of `down` just fails. The project comes back `restarts` times;
         then its start fails, or with `hangs` never ends. A call takes `takes` seconds and the grading ends at `ends`.
         A case has `steps` equal steps. A start takes `up_s` seconds, and its workers are there `back_s` later. The
-        list of functions number `deaf`, from 0, fails.
+        list of functions number `deaf`, from 0, fails, after `slow` seconds.
         """
         gone, clock, left, back, lists = {}, [0], [restarts], [float("inf")], itertools.count()
         self.log, self.probes = [], []
@@ -247,6 +247,7 @@ class LookoutGradeCases(unittest.TestCase):
             if name == "engine::functions::list":
                 clock[0] += 0.01  # a look whose deadline is now is the only one
                 if next(lists) == deaf:
+                    clock[0] += slow
                     return subprocess.CompletedProcess(args, 1, "", "failed")
                 there = [f"lookout::{key}" for key in "ab" if gone.get(key) != "dies"]
                 return subprocess.CompletedProcess(args, 0, json.dumps(functions(there)), "")
@@ -308,9 +309,13 @@ class LookoutGradeCases(unittest.TestCase):
         # Workers that are listed only a while after the start are waited for.
         self.assertEqual(self.run_edge(cases, dies=["x1"], back_s=60), {"x1": 0, "x2": 1, "x3": 1})
         self.assertEqual(self.log, ["x1", "down", "up", "x2", "x3"])
-        # One list of functions that fails is no function lost.
-        self.assertEqual(self.run_edge(cases, down=["x1"], deaf=1), {"x1": 0, "x2": 1, "x3": 1})
-        self.assertEqual(self.log, ["x1", "x2", "x3"])
+        # One list of functions that fails is no function lost, also when it took the whole wait.
+        for slow in (0, GRADE.POLL_S + 1):
+            self.assertEqual(self.run_edge(cases, down=["x1"], deaf=1, slow=slow), {"x1": 0, "x2": 1, "x3": 1})
+            self.assertEqual(self.log, ["x1", "x2", "x3"])
+        # Nor is it the note: a start still waits for the functions that were there before the area.
+        self.assertEqual(self.run_edge(cases, dies=["x1"], back_s=60, deaf=0), {"x1": 0, "x2": 1, "x3": 1})
+        self.assertEqual(self.log, ["x1", "down", "up", "x2", "x3"])
 
     def test_a_domain_that_a_start_does_not_bring_back_is_not_down_again(self):
         cases = [("x0", "a"), ("x1", "b"), ("x2", "b"), ("x3", "b"), ("x4", "b"), ("x5", "b")]

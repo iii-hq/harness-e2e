@@ -544,8 +544,9 @@ project while it does, at a level that has probes:
 - a case that cannot change its class any more is not called: its control failed, or its class did. It has 0;
 - the functions and each domain's probe are noted before the area, and the probes again after each start. After a
   case that scored below 1 the grader checks the project: it is down when a function noted is gone, or when a domain
-  whose probe was above 0 at the last note has 0; a probe that is only lower is not. A project that is down is
-  started again, three times at most. The case that failed is not called again;
+  whose probe was above 0 at the last note has 0; a probe that is only lower is not. A list of functions that does
+  not answer says nothing, and the probes decide. A project that is down is started again, three times at most. The
+  case that failed is not called again;
 - the area ends when a start does not bring every function back, or when the project is down after the third. In the
   second case one more start follows, for the probe and the stop test;
 - it also ends 15 minutes before the grading's time is over, which leaves that time to the probe and the stop test.

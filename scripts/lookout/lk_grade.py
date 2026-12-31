@@ -356,14 +356,18 @@ def _ask(port, function, payload, key):
         return lk_stack.call(port, function, payload)[key]
 
 
-def wait_registered(port, functions, deadline, pid=None):
-    """Function id -> worker, once `functions` are there, the time is over, or Compose, `pid`, has exited."""
-    seen = {}
+def wait_registered(port, functions, deadline, pid=None, heard=False):
+    """Function id -> worker, once `functions` are there, the time is over, or Compose, `pid`, has exited.
+
+    With `heard`, only a list that answered says that they are there, and None that none did.
+    """
+    seen = None if heard else {}
     while True:
         rows = _ask(port, "engine::functions::list", {"prefix": "lookout::"}, "functions")
         if rows is not None:
             seen = {row["function_id"]: row["worker_name"] for row in rows if row["namespace"] == "default"}
-        if set(functions) <= set(seen) or time.monotonic() > min(deadline, _ends) or (pid and not lk_stack._alive(pid)):
+        if (seen is not None and set(functions) <= set(seen)) or time.monotonic() > min(deadline, _ends) \
+                or (pid and not lk_stack._alive(pid)):
             return seen
         time.sleep(POLL_S)
 
@@ -533,14 +537,16 @@ def run_edge(port, cases, probes):
     global _ends
     whole, _ends = _ends, _ends - EDGE_RESERVE_S
     runs = itertools.count()
-    there = wait_registered(port, (), 0) if probes and not _over() else {}
+    # The first list that answers: with none, a start would wait for no function.
+    there = (wait_registered(port, (), time.monotonic() + STATUS_S, heard=True) or {}) if probes and not _over() else {}
     noted = _probe(port, probes, f"edge{next(runs)}")
 
     def down():
         if not probes or _over():
             return False
-        # A second look: one list that failed does not say that every function is gone.
-        lost = not set(there) <= set(wait_registered(port, there, time.monotonic() + POLL_S))
+        # A list that misses a function gets a second look. One that does not answer says nothing: the probes do.
+        listed = wait_registered(port, there, time.monotonic() + POLL_S, heard=True)
+        lost = listed is not None and not set(there) <= set(listed)
         if not lost:
             now = _probe(port, probes, f"edge{next(runs)}")
             lost = any(now[domain] == 0 < noted[domain] for domain in probes)
