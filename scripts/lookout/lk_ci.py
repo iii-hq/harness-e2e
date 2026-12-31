@@ -50,8 +50,8 @@ def _run(command, **options):
 def blank(level, of, stage="copy", error=None, seconds=0):
     """A result in which nothing was delivered."""
     return {"schema": 1, "level": level, "stage": stage, "functions": {"registered": 0, "of": of}, "areas": {},
-            "built": 0, "split_score": 0, "language_score": 0, "pass": False, "fail": ["start"], "breaches": 0,
-            "grader": {"seconds": seconds, "error": error}}
+            "built": 0, "split_score": 0, "language_score": 0, "pass": False, "fail": ["start"], "edge": None,
+            "breaches": 0, "grader": {"seconds": seconds, "error": error}}
 
 
 def _write(file, value):
@@ -129,7 +129,7 @@ def grade(args):
                   "functions": {"registered": len(graded["registered"]), "of": of}, "areas": graded["areas"],
                   "built": lk_score._mean(graded["areas"].values()), "split_score": score["split_score"] or 0,
                   "language_score": score["language_score"] or 0, "pass": marks["pass"], "fail": marks["fail"],
-                  "breaches": graded["refused"]}
+                  "edge": graded.get("edge"), "breaches": graded["refused"]}
     except Exception as e:
         result = blank(args.level, of, error="failed")
         # Where, and not the message, which can hold text of the delivery.
@@ -161,9 +161,8 @@ def _preflight(args):
         import lk_grade
         import lk_private
         import lk_stack
-        for area in lk_private.level(args.level)["areas"]:
-            if not json.loads((args.store / f"cases/hidden/{area}.json").read_text()):
-                raise ValueError("an area has no hidden case")
+        level = lk_private.level(args.level)
+        lk_private.hidden(level, lk_grade.read_public(level))
         commit = _run(["git", "-C", str(args.store), "rev-parse", "HEAD"], check=True, capture_output=True,
                       text=True).stdout.strip()
 

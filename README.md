@@ -3684,11 +3684,15 @@ lines of the message changed. The other levels tell the agent to write one
 worker per domain, each in the language whose ecosystem has a ready library
 for it. These say only that the number of workers, what each one holds and the
 language of each are the agent's decisions, and that they are graded too,
-separately from the behaviour. Everything else is the level's they come from:
-the seed, the time, the hidden
-cases and the four criteria. So `split` and `language` score the agent's own
-decisions, not whether it follows the rule as written. `U4` may take up to six
-hours, as `L4`.
+separately from the behaviour. The rest of the seed, the time and the four
+criteria are those of the level they come from, and `U4` has the hidden cases
+of `L4`. `U2` has those of `C2` and one more area, made of inputs at the edge
+of what the product's standards define and scored by class: a class of cases
+passes or fails as a whole. So at `U2` `behaviour` is the mean of four areas,
+`level_passed` asks for each of the four at 0.7 or more, and a delivery that
+scores 100 at `C2` may not at `U2`. At both levels `split` and `language`
+score the agent's own decisions, not whether it follows the rule as written.
+`U4` may take up to six hours, as `L4`.
 
 The rule is on the disk of the group that runs the test: it mounts
 `scripts/`, and the seed's own message and the Lookout README there state it.

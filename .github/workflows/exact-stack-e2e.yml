@@ -39,7 +39,7 @@ on:
         required: false
         type: string
       lookout_level:
-        description: 'The Lookout level of lookout_build (optional): U2 when not given; C2, two domains with the split and the languages told; L4, the whole product in 240 minutes; R2, a product with defects to repair in 60; U2 and U4 are C2 and L4 with the split and the languages left to the agent'
+        description: 'The Lookout level of lookout_build (optional): U2 when not given; C2, two domains with the split and the languages told; L4, the whole product in 240 minutes; R2, a product with defects to repair in 60; U2 and U4 are C2 and L4 with the split and the languages left to the agent, and U2 has one more area of hidden cases'
         required: false
         type: string
         # A campaign measures the agent's own decisions: at C2 the default profile scores 100.

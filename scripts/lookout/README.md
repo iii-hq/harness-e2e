@@ -178,7 +178,8 @@ contract, sample requests, the model, and the public cases with their runner. `l
 copies it for one level. Below the whole product (`L4`) it cuts the contract and the public cases to
 the level's functions and states the level's minutes; the private rubric names the levels.
 
-The hidden cases fall into eight areas. An area's score is the mean of its cases, each from 0 to 1:
+The hidden cases fall into eight areas, and a ninth, `edge`, that only `U2` has and that is scored by class (below).
+The score of each of the eight is the mean of its cases, each from 0 to 1:
 
 | Area | Domain | Hidden cases | Public cases |
 | --- | --- | --- | --- |
@@ -506,10 +507,10 @@ each one holds and the language of each are the agent's decisions, and that they
 the behaviour: a product that behaves right still loses marks when they are poor. It names the four languages
 and gives no rule.
 
-Nothing else differs: the seed, the time and the functions are the guided level's, `ci.json` names the same commit
-of the answer key and the guided level in `graded_as`, and the runner scores the same four criteria. A delivery
-that would score 100 at `C2` scores 100 at `U2`. What the pair of levels shows is how much of `split` and
-`language` an agent gets without being told the rule.
+The rest of the seed, the time and the functions are the guided level's, `ci.json` names the guided level in
+`graded_as`, and the runner scores the same four criteria. `U4` is graded on the hidden cases of `L4`. `U2` has those
+of `C2` and one more area, `edge` (below), so a delivery that scores 100 at `C2` no longer scores 100 at `U2` by that
+alone. What a pair of levels shows is how much of `split` and `language` an agent gets without being told the rule.
 
 The rule is on disk where the test runs: a group mounts `scripts/`, which holds the seed's own message and this
 file. The campaign therefore always confines the subject at these levels (`landlock`, which closes the checkout to
@@ -517,13 +518,50 @@ the agent's shell): one unconfined agent found the checkout and read the grader.
 unconfined and the repository is public, so both are still ways around it; the run's transcript and its workers
 say whether the agent took one.
 
+### The area `edge`
+
+`U2` has this area; `C2`, `R2`, `L4` and `U4` do not. Its hidden cases come from generated ones by changing one input to
+something at the edge of what the product's standards define. The classes they fall into, and how they are made, are
+private. A level has the area when its entry in the rubric holds `"edge": true`, and the cases are in
+`cases/hidden/edge.json`, in the usual shape. A case with no `class` is a control: a generated case as it was, which
+scores nothing by itself. Every other case names its `class` and, as its `control`, a control that comes before it in
+the file. The grader and its preflight refuse a file that breaks this, that has no case with a class, or that
+repeats an id of the grade.
+
+The area is scored by class, not by case:
+
+- a case counts when its control scored 1. The other areas already charge a product that fails the case as it was;
+- a class passes when at least one of its cases counts, every one that counts scored 1, and the area did not end
+  before one of its cases;
+- the score is the share of the classes that pass. It enters `built` and has the mark of 0.7, as any area.
+
+`edge` in `grade.json` and in `result.json` says how many `classes` there are and the ids of those that `failed`. The
+ids are opaque: the grader and its preflight refuse one that is not a lowercase letter followed by digits.
+
+These requests can crash or hang a worker, so the area runs after every other case and the grader looks after the
+project while it does, at a level that has probes:
+
+- a case that cannot change its class any more is not called: its control failed, or its class did. It has 0;
+- the functions and each domain's probe are noted before the area, and the probes again after each start. After a
+  case that scored below 1 the grader checks the project: it is down when a function noted is gone, or when a domain
+  whose probe was above 0 at the last note has 0; a probe that is only lower is not. A project that is down is
+  started again, three times at most. The case that failed is not called again;
+- the area ends when a start does not bring every function back, or when the project is down after the third. In the
+  second case one more start follows, for the probe and the stop test;
+- it also ends 15 minutes before the grading's time is over, which leaves that time to the probe and the stop test.
+  A start that began before that end is not cut by it;
+- unless the area ended in one of those two ways, one more check follows it, whatever its last case scored, and a
+  start if the project is down. Both may begin in those 15 minutes: what follows needs the project up.
+
+A worker that answers and dies afterwards is seen at the next case, and that case bears the cost.
+
 ## In CI
 
 The test `lookout_build` of the suite `profile-quality` is `U2` in a campaign, `exact-stack-e2e.yml`, unless the
 dispatch names a level. A campaign runs the iii harness only, one trial and one grading per job, on Linux. The
-level is an option of the test: a dispatch with `inputs[lookout_level]=C2` runs `U2`'s guided form, `L4` with the
-slot of `lookout_build` in `inputs[slots]` runs the whole product, 28 functions in 240 minutes, `R2` runs the
-repair, and `U4` the unguided whole product. The level reaches the runner and the watcher as
+level is an option of the test: a dispatch with `inputs[lookout_level]=C2` runs `U2`'s guided form, without the area
+`edge`, `L4` with the slot of `lookout_build` in `inputs[slots]` runs the whole product, 28 functions in 240 minutes,
+`R2` runs the repair, and `U4` the unguided whole product. The level reaches the runner and the watcher as
 `HARNESS_E2E_LOOKOUT_LEVEL` and `--level`, and both refuse one they do not know. The case, `grader.json` and
 `result.json` name the level of a run.
 
@@ -567,7 +605,7 @@ The watcher writes `target/lookout-result/`, which the group container mounts re
 | File | What it holds |
 | --- | --- |
 | `grader.json` | the level, the answer key's commit, the grader's revision and the digest of the seed |
-| `result.json` | the stage, the scores, the areas, `pass`, the codes in `fail`, `breaches` (containers refused for a path outside the folder), the digest of the four files graded, and the grader's seconds and error. No text of the delivery |
+| `result.json` | the stage, the scores, the areas, `pass`, the codes in `fail`, `edge` (how many classes that area has and which failed; null at a level without it, and when nothing was graded: a refused hand-in, a timeout or a failed grading), `breaches` (containers refused for a path outside the folder), the digest of the four files graded, and the grader's seconds and error. No text of the delivery |
 
 Files the watcher refuses score 0, at the stage `snapshot`. A `grader.error` of `timeout` or `failed` is an
 infrastructure error, not a score. The agent can write the out folder too, so the runner takes the same digest
@@ -591,14 +629,16 @@ through `setpriv`. `lk_ci.py grade` sets the variable itself; without it nothing
 
 ### The answer key's repository
 
-`ci.json` names a private repository, one commit of each of its three branches, and the grader's revision:
+`ci.json` names a private repository, one commit of each of its four branches, and the grader's revision:
 
 - `cases` holds the rubric cut to `C2` and its two domains, and the hidden cases of its three areas. A campaign
-  clones this branch only, or `cases-l4` at `L4` and `U4`. `R2` and `U2` name the same commit of it under
-  `levels`;
-- `cases-l4`, named under `levels`, holds the same for `L4`: the whole rubric's six domains and eight areas;
-- `control` holds the same and `reference.tar`, cut to the workers of the two domains. Only the control workflow
-  fetches it, so no agent runs on a machine that has it. There is none for `L4`. One credential reads every branch.
+  clones the one branch of its level. `R2` names the same commit of this one under `levels`;
+- `cases-u2`, which `U2` names under `levels`, is the slice of `cases` with the area `edge`;
+- `cases-l4`, which `L4` and `U4` name under `levels`, holds the same for `L4`: the whole rubric's six domains and
+  eight areas;
+- `control` holds what `cases` does and `reference.tar`, cut to the workers of the two domains. Only the control
+  workflow fetches it, so no agent runs on a machine that has it. There is none for `L4`. One credential reads every
+  branch.
 
 The owner makes the slices from `$LOOKOUT_PRIVATE`, each in a fresh folder, and pushes them:
 
@@ -607,6 +647,11 @@ $PY -I scripts/lookout/lk_ci.py export-store --level C2 <fresh folder>
 $PY -I scripts/lookout/lk_ci.py export-store --level C2 --control <fresh folder>
 $PY -I scripts/lookout/lk_ci.py export-store --level L4 <fresh folder>
 ```
+
+Keep the flag of the area `edge` out of the rubric of `$LOOKOUT_PRIVATE`: the slice of `cases` is cut without it.
+The one of `cases-u2` is a copy of that slice with `"edge": true` added to the entry of its level, which is `C2`
+because `U2` is graded as `C2`, and with `cases/hidden/edge.json`. Run the first command again with
+`LOOKOUT_PRIVATE` at that copy: it copies the flag and the file, and checks the file as below. Push what it writes.
 
 A slice holds an empty index of the public cases: they are graded on the owner's machine alone, and the grader,
 which reads the index at `L4`, finds none there.
@@ -624,13 +669,16 @@ the slice before the push.
 gh workflow run lookout-control.yml --ref main -f iii_version=<tag>
 ```
 
-It hands in three deliveries as the runner would, each to a watcher of its own, and must show:
+It hands in four deliveries as the runner would, each to a watcher of its own, and must show:
 
 - the reference: stage `graded`, every function registered, `built`, `split_score` and `language_score` at 1,
   `pass` true and no grader error;
 - an empty folder: stage `compose`, `built` at 0, `pass` false and no grader error;
 - the seed of `R2` unchanged, to a watcher at that level: stage `graded`, every function registered, `level` `R2`,
-  `built` at the `baseline` of `ci.json` and no grader error. `lk_ci.py seed --level R2 <new folder>` writes it.
+  `built` at the `baseline` of `ci.json` and no grader error. `lk_ci.py seed --level R2 <new folder>` writes it;
+- the reference again, to a watcher at `U2` on the key of `U2`: what the first one must show, and `level` `U2`,
+  `areas.edge` at 1, no class in `edge.failed`, and every case of `grade.json` at 1: a class can pass without a case
+  whose control failed.
 
 It grades in the campaign's image plus one package the reference needs to build, which no delivery can count on.
 It prints how long each grading took and the disk it left in use, and uploads nothing. Run it after every change
@@ -642,8 +690,8 @@ The runner is a `harness-e2e` release, and the grader is `main`. The runner embe
 refuses a `grader.json` whose answer key, revision or seed is not its own. So a change of one of these needs a
 `harness-e2e` release right after its merge:
 
-- the pin of `cases` in `ci.json`, at any level: those of `C2`, `R2` and `U2` move together, and those of `L4`
-  and `U4`;
+- the pin of `cases` in `ci.json`, at any level: those of `C2` and `R2` move together, and those of `L4` and `U4`.
+  `U2` has its own, and its slice is made again from the one of `C2` when that one changes;
 - `baseline` in `ci.json`. Measure it again after a change of the pin of `R2`, of the grader's revision or of the
   seed of `R2`: the control shows it;
 - `grader` in `ci.json`, the revision. Raise it with every change of the grader that can change a score;
@@ -657,7 +705,10 @@ $PY -I scripts/lookout/lk_ci.py seed-digest
 ```
 
 Until a stack installs that release, `lookout_build` fails in setup, before any model spend. Runs on either side
-of such a change are not compared as one test.
+of such a change are not compared as one test. A change of `ci.json` under `levels` changes the definition digest of
+every level but `C2`, which leaves `levels` out of its own; one elsewhere in the file changes that of `C2` too. So the
+release that gave `U2` its key also starts a new series for `L4`, `R2` and `U4`, though their scores did not change:
+runs before and after it are not one series.
 
 ## The smoke, ladder-1 and the pilot
 
