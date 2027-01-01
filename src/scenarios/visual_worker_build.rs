@@ -1303,15 +1303,33 @@ const down=e.dispatchEvent(new KeyboardEvent('keydown',init)),t=document.activeE
 if(t===e&&document.activeElement===e&&(e instanceof HTMLButtonElement||(e instanceof HTMLInputElement&&['checkbox','radio','button','submit','reset','image'].includes(e.type)))&&down&&up)e.click();
 return {active_tag:e.tagName.toLowerCase(),keyup_tag:t.tagName.toLowerCase(),cancelled:!(down&&up)};"#;
 
-fn keyboard_and_theme_passed(keyboard: &Value, appearance: &Value) -> bool {
+fn keyboard_passed(keyboard: &Value) -> bool {
     keyboard["passed"] == true
         && keyboard["focus"]["focused"] == true
         && keyboard["effect_before"] == false
         && keyboard["effect_observed"] == true
-        && appearance["passed"] == true
+}
+
+fn theme_passed(appearance: &Value) -> bool {
+    appearance["passed"] == true
         && appearance["theme_changed"] == true
         && appearance["light"]["usable"] == true
         && appearance["dark"]["usable"] == true
+}
+
+fn browser_failure_reason(parts: &[(&str, bool)], edit_error: Option<&str>) -> String {
+    let failed: Vec<_> = parts
+        .iter()
+        .filter(|(_, passed)| !passed)
+        .map(|(name, _)| *name)
+        .collect();
+    let mut reason = format!("Failed: {}", failed.join("; "));
+    // The page edit is the last part, so its error text ends the line.
+    if let Some(error) = edit_error {
+        let error: String = error.replace(['\r', '\n'], " ").chars().take(160).collect();
+        reason.push_str(&format!(" ({error})"));
+    }
+    reason
 }
 
 /// The outer error is infrastructure: the browser could not size its window or
@@ -1598,21 +1616,43 @@ return {passed:!!pane&&pane.scrollWidth<=pane.clientWidth+1&&document.documentEl
         && graph["rendered_graph"] == true;
     let page_evidence =
         browser_evidence_complete([&before, &after, &canvas, &narrow_dark], canvas_evidence_ok);
-    let passed = canvas_evidence_ok
-        && before_state["passed"] == true
-        && after_state["passed"] == true
-        && reloaded_state["passed"] == true
-        && persisted_canvas_id["result"] == true
-        && keyboard_and_theme_passed(&keyboard, &mobile["result"])
-        && visual_worker_rpc_observed(
-            &worker_rpc["result"],
-            domain_function,
-            canvas_function,
-            identity["canvas_id"].as_str().unwrap_or_default(),
-            edited_source(kind),
-            kind,
-        )
-        && interaction["result"].get("error").is_none();
+    let parts = [
+        ("opening the painted Canvas graph", canvas_evidence_ok),
+        (
+            "Console layout or state before the edit",
+            before_state["passed"] == true,
+        ),
+        (
+            "Console layout or state after the edit",
+            after_state["passed"] == true,
+        ),
+        (
+            "Console layout or state after reload",
+            reloaded_state["passed"] == true,
+        ),
+        (
+            "reload persistence of the Canvas id",
+            persisted_canvas_id["result"] == true,
+        ),
+        ("keyboard action", keyboard_passed(&keyboard)),
+        (
+            "narrow layout or theme check",
+            theme_passed(&mobile["result"]),
+        ),
+        (
+            "matched Worker RPC",
+            visual_worker_rpc_observed(
+                &worker_rpc["result"],
+                domain_function,
+                canvas_function,
+                identity["canvas_id"].as_str().unwrap_or_default(),
+                edited_source(kind),
+                kind,
+            ),
+        ),
+        ("page edit", interaction["result"].get("error").is_none()),
+    ];
+    let passed = parts.iter().all(|(_, passed)| *passed);
     let captures = json!([
         {"id":"before","caption":format!("The {} page alone in the Console before editing",kind.page_id()),"url":url,"status":"captured","screenshot":"before.png","session_id":session,"identity":identity,"sha256":before["sha256"]},
         {"id":"after","caption":format!("The {} page alone in the Console after editing",kind.page_id()),"url":url,"status":"captured","screenshot":"after.png","session_id":session,"identity":identity,"sha256":after["sha256"]},
@@ -1620,7 +1660,7 @@ return {passed:!!pane&&pane.scrollWidth<=pane.clientWidth+1&&document.documentEl
         {"id":"narrow_dark","caption":format!("The {} page after reload in a narrow dark Console",kind.page_id()),"url":url,"status":"captured","screenshot":"narrow_dark.png","session_id":session,"identity":identity,"sha256":narrow_dark["sha256"]}
     ]);
     Ok(
-        json!({"passed":passed,"page_evidence":page_evidence,"reason":if passed {"Worker page delegated domain actions, persisted its edit, passed keyboard and theme checks, and opened a painted Canvas graph"} else {"Console layout, matched Worker RPC, keyboard action, reload persistence, painted Canvas graph, or narrow theme check failed"},"url":url,"captures":captures,"before":before,"after":after,"canvas":canvas,"narrow_dark":narrow_dark,"navigation":{"initial":navigation,"reload":reload},"interaction":{"domain":interaction["result"],"worker_rpc":worker_rpc["result"],"keyboard":keyboard,"open_canvas_action":open_canvas["result"],"canvas_graph":graph,"initial":before_state,"edited":after_state,"reloaded":reloaded_state,"persisted_canvas_id":persisted_canvas_id["result"],"mobile":mobile["result"]}}),
+        json!({"passed":passed,"page_evidence":page_evidence,"reason":if passed {"Worker page delegated domain actions, persisted its edit, passed keyboard and theme checks, and opened a painted Canvas graph".to_string()} else {browser_failure_reason(&parts, interaction["result"]["error"].as_str())},"url":url,"captures":captures,"before":before,"after":after,"canvas":canvas,"narrow_dark":narrow_dark,"navigation":{"initial":navigation,"reload":reload},"interaction":{"domain":interaction["result"],"worker_rpc":worker_rpc["result"],"keyboard":keyboard,"open_canvas_action":open_canvas["result"],"canvas_graph":graph,"initial":before_state,"edited":after_state,"reloaded":reloaded_state,"persisted_canvas_id":persisted_canvas_id["result"],"mobile":mobile["result"]}}),
     )
 }
 
@@ -2244,22 +2284,53 @@ mod tests {
             "light": {"usable": true},
             "dark": {"usable": true}
         });
-        assert!(keyboard_and_theme_passed(&keyboard, &appearance));
+        assert!(keyboard_passed(&keyboard) && theme_passed(&appearance));
 
         let mut mouse_only = keyboard.clone();
         mouse_only["focus"]["focused"] = false.into();
-        assert!(!keyboard_and_theme_passed(&mouse_only, &appearance));
+        assert!(!keyboard_passed(&mouse_only));
 
         let mut fixed_light = appearance.clone();
         fixed_light["theme_changed"] = false.into();
-        assert!(!keyboard_and_theme_passed(&keyboard, &fixed_light));
+        assert!(!theme_passed(&fixed_light));
 
         let mut effect_already_present = keyboard.clone();
         effect_already_present["effect_before"] = true.into();
-        assert!(!keyboard_and_theme_passed(
-            &effect_already_present,
-            &appearance
-        ));
+        assert!(!keyboard_passed(&effect_already_present));
+    }
+
+    #[test]
+    fn a_failed_page_edit_is_named_with_its_error() {
+        assert_eq!(
+            browser_failure_reason(
+                &[("keyboard action", false), ("page edit", false)],
+                Some("missing editable expected-behavior")
+            ),
+            "Failed: keyboard action; page edit (missing editable expected-behavior)"
+        );
+    }
+
+    #[test]
+    fn failed_browser_parts_are_named_in_order() {
+        let parts = [("a", false), ("b", true), ("c", false), ("page edit", true)];
+        assert_eq!(browser_failure_reason(&parts, None), "Failed: a; c");
+    }
+
+    #[test]
+    fn a_failed_page_edit_without_an_error_text_is_only_named() {
+        assert_eq!(
+            browser_failure_reason(&[("a", false), ("page edit", false)], None),
+            "Failed: a; page edit"
+        );
+    }
+
+    #[test]
+    fn a_page_edit_error_is_one_line_of_at_most_160_characters() {
+        let error = format!("é\r\n{}", "x".repeat(200));
+        assert_eq!(
+            browser_failure_reason(&[("page edit", false)], Some(&error)),
+            format!("Failed: page edit (é  {})", "x".repeat(157))
+        );
     }
 
     #[test]
