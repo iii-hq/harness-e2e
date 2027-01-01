@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { BaselineMenu, baselineText } from '@/components/trends/BaselineMenu'
 import { PointPanel } from '@/components/trends/PointPanel'
 import { LargeChart, SmallChart } from '@/components/trends/TrendsChart'
@@ -31,6 +31,8 @@ import {
 } from '@/pages/TrendsPage'
 import { seriesPoints, trendSeries } from '@/test-fixtures/trends'
 
+// The page parts read the clock, and the fixture's year is 2026.
+vi.setSystemTime(new Date(2026, 8, 28, 12))
 const regression = seriesPoints('regression', 'default')
 const changes = regression.map((_, index) => changesAt(regression, index))
 
