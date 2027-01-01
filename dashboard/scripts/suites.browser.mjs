@@ -251,10 +251,11 @@ try {
 
   // A suite's tests with their last result here: a test that changed since
   // it ran is said, and a sequential group runs whole, in order.
+  // The fixture's run is from 2026, so its day carries the year.
   await inRepository.locator('[data-suite="software-engineering"]').click()
   await detail
     .locator('[data-test-id="kanban_c1_foundation"]')
-    .getByText('Sep 8 · older definition')
+    .getByText('Sep 8, 2026 · older definition')
     .waitFor()
   await detail
     .getByText('1 of these 14 tests changed definition', { exact: false })
@@ -591,7 +592,7 @@ try {
   await kanban.getByText('none current', { exact: true }).waitFor()
   await page
     .locator('[data-test-id="kanban_c1_foundation"]')
-    .getByText('Sep 8 · older definition')
+    .getByText('Sep 8, 2026 · older definition')
     .waitFor()
   await page
     .getByRole('checkbox', { name: 'Select every test in registry' })
