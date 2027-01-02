@@ -38,18 +38,16 @@ diff --git a/harness/src/description.rs b/harness/src/description.rs
 index dcc028536..9eb16be8b 100644
 --- a/harness/src/description.rs
 +++ b/harness/src/description.rs
-@@ -251,7 +251,11 @@ pub fn ends_on_reply<'a>(
-     let all = calls.all(|(id, args)| {
-         any = true;
-         (id == crate::todo::TODO_ID && crate::todo::closes(args))
-+            // Lab: `description-ends-turn` (pre-fix #2063): a description beside
-+            // the reply never ends the turn, whatever `work_remains` says; the
-+            // model is asked again.
-             || (id == SET_DESCRIPTION_ID
-+                && !crate::lab::on("description-ends-turn")
+@@ -255,5 +255,8 @@ pub fn ends_on_reply<'a>(
                  && !crate::call::arguments_degraded(args)
                  && args.get("work_remains").and_then(Value::as_bool) == Some(false))
      });
+-    any && all && has_reply_text && !has_submit
++    // Lab: `description-ends-turn` (pre-fix #2063): bookkeeping beside the
++    // reply, a description or a finished list, never ends the turn; the model
++    // is asked again.
++    any && all && has_reply_text && !has_submit && !crate::lab::on("description-ends-turn")
+ }
 diff --git a/harness/src/functions/observe.rs b/harness/src/functions/observe.rs
 index ea66c684a..22cef3e2f 100644
 --- a/harness/src/functions/observe.rs

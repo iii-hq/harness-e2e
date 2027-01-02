@@ -35,7 +35,7 @@ Na campanha de 17/12, quatro bugs críticos e duas mutações críticas passaram
 
 | caso | cenário | critério | o que lê | como o caminho é exercitado |
 |---|---|---|---|---|
-| `description-ends-turn` | `persistent_state` | `reply_beside_description_ends_turn` | nenhum passo do modelo depois da resposta final que vem ao lado de `harness::set-description` com `work_remains: false` | o runner roda um turno roteirizado numa sessão lateral, com um provedor próprio |
+| `description-ends-turn` | `persistent_state` | `reply_beside_description_ends_turn` | nenhum passo do modelo depois da resposta final que vem ao lado de uma lista `harness::todo` sem item aberto (até o workers#2684, de `harness::set-description` com `work_remains: false`) | o runner roda um turno roteirizado numa sessão lateral, com um provedor próprio |
 | `cut-reply-ends-turn` | `truncated_call_guard` | `cut_reply_goes_on` | o turno continua depois de uma resposta cortada no limite de saída antes de qualquer chamada | turno roteirizado: o primeiro passo para por `length`, o segundo responde |
 | `agent-forges-harness-events` | `dispatch_pipeline` | `harness_controls` | `harness::on-timer`, `harness::unqueue` e `harness::teardown`, chamadas como agente da sessão, recebem `policy_denied`, e o timer forjado não chega a nenhum observador | o runner chama pelo `harness::function::call` da sessão raiz |
 | `observer-sees-other-sessions` | `binding_contract_probe` | `session_isolation` | o observador da sessão raiz recebe a própria chamada e nenhuma chamada de outra sessão | o runner chama a mesma função pela sessão raiz e por uma sessão estranha |
