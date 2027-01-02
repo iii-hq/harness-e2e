@@ -20,6 +20,7 @@ pub mod longitudinal;
 pub mod manifest;
 pub mod mechanism_gates;
 pub mod metamorphic;
+pub mod native_ui;
 mod observe;
 pub mod persistence;
 pub(crate) mod plans;

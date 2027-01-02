@@ -7,6 +7,7 @@ fn main() {
     println!("cargo:rerun-if-changed=stacks");
     println!("cargo:rerun-if-changed=config/agents");
     ensure_console_bundle();
+    ensure_native_ui_bundle();
     println!(
         "cargo:rustc-env=TARGET={}",
         env::var("TARGET").expect("Cargo sets TARGET")
@@ -83,6 +84,70 @@ fn ensure_console_bundle() {
             );
         }
     }
+}
+
+/// The iii app's Harness E2E app (`native-ui/`): built like the Console page
+/// when stale, and embedded behind `harness_native_ui`. A build that skips the
+/// frontends (`SKIP_NATIVE_UI_BUILD`, or `SKIP_CONSOLE_UI_BUILD` as the release
+/// does) and finds no bundle compiles the worker without the app.
+fn ensure_native_ui_bundle() {
+    println!("cargo:rustc-check-cfg=cfg(harness_native_ui)");
+    for path in NATIVE_UI_INPUTS {
+        println!("cargo:rerun-if-changed=native-ui/{path}");
+    }
+    println!("cargo:rerun-if-changed=native-ui/dist/native.js");
+    println!("cargo:rerun-if-env-changed=SKIP_NATIVE_UI_BUILD");
+
+    let app_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("native-ui");
+    let bundle = app_dir.join("dist").join("native.js");
+    let fresh = bundle.exists() && native_ui_dist_is_fresh(&bundle, &app_dir);
+    let skip = env::var_os("SKIP_NATIVE_UI_BUILD").is_some()
+        || env::var_os("SKIP_CONSOLE_UI_BUILD").is_some();
+    if !fresh && !skip {
+        let pnpm = locate_pnpm();
+        run_pnpm(&pnpm, &app_dir, &["install", "--frozen-lockfile"]);
+        run_pnpm(&pnpm, &app_dir, &["build"]);
+        if !bundle.exists() {
+            panic!(
+                "native-ui build completed without producing {}",
+                bundle.display()
+            );
+        }
+    }
+    if bundle.exists() {
+        println!("cargo:rustc-cfg=harness_native_ui");
+    } else {
+        println!(
+            "cargo:warning=native-ui/dist/native.js is missing: the worker is built without its iii app (`pnpm --dir native-ui install && pnpm --dir native-ui build`)"
+        );
+    }
+}
+
+/// What the app's bundle is made from, relative to `native-ui/`.
+const NATIVE_UI_INPUTS: [&str; 7] = [
+    "src",
+    "package.json",
+    "pnpm-lock.yaml",
+    "build.mjs",
+    "tsconfig.json",
+    "vendor/native-ui/src",
+    "vendor/native-ui/package.json",
+];
+
+fn native_ui_dist_is_fresh(bundle: &Path, app_dir: &Path) -> bool {
+    let Ok(built) = bundle.metadata().and_then(|metadata| metadata.modified()) else {
+        return false;
+    };
+    NATIVE_UI_INPUTS.iter().all(|relative| {
+        let path = app_dir.join(relative);
+        if path.is_dir() {
+            subtree_older_than(&path, built)
+        } else {
+            path.metadata()
+                .and_then(|metadata| metadata.modified())
+                .is_ok_and(|modified| modified <= built)
+        }
+    })
 }
 
 fn run_pnpm(pnpm: &Path, dashboard_dir: &Path, args: &[&str]) {

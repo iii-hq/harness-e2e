@@ -274,6 +274,7 @@ pub async fn serve(_args: WorkerArgs) -> Result<()> {
     .context("restore the E2E control plane")?;
     control.register();
     crate::console_ui::register(&iii);
+    crate::native_ui::register(&iii);
     crate::dashboard::register_worker_functions(
         &iii,
         control.clone(),
