@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { pointInvestigation } from '@/components/trends/PointPanel'
 import { betterWhen } from '@/lib/execution-comparison'
 import { overviewMetric } from '@/lib/release-overview'
@@ -402,6 +402,14 @@ describe('measures', () => {
 })
 
 describe('a baseline', () => {
+  // `referenceText` takes no now: it reads the clock.
+  beforeAll(() => {
+    vi.setSystemTime(NOW)
+  })
+  afterAll(() => {
+    vi.useRealTimers()
+  })
+
   const all = seriesPoints('regression')
   const score = trendMetric('score')
   const BASE = at(all, 'github-35821773226-2')
