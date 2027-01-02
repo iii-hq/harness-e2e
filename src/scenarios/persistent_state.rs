@@ -4,9 +4,9 @@
 //! baseline and the expected result.
 //!
 //! Beside it, `capture` plays one scripted side turn whose step answers with
-//! reply text and a `harness::set-description` saying no work remains: the
-//! Harness must end the turn on that reply, with no further model step
-//! (workers#2063). A live model rarely sends that step, so the runner does.
+//! reply text and a `harness::todo` list with no open item: the Harness must
+//! end the turn on that reply, with no further model step (workers#2063). A
+//! live model rarely sends that step, so the runner does.
 
 use anyhow::bail;
 use serde_json::{json, Value};
@@ -27,10 +27,10 @@ const OWNER: &str = "quality-suite";
 const DELIVERABLE_ID: &str = "migration_record";
 /// State functions that only read: a call to one writes nowhere.
 const STATE_READS: [&str; 3] = ["state::get", "state::list", "state::list_groups"];
-const SET_DESCRIPTION: &str = "harness::set-description";
-/// The description probe's deliverable field and its scripted replies.
-const DESCRIPTION_PROBE: &str = "description_probe";
-const DESCRIBED_REPLY: &str = "DESCRIBED-REPLY";
+const TODO: &str = "harness::todo";
+/// The todo probe's deliverable field and its scripted replies.
+const TODO_PROBE: &str = "todo_probe";
+const CLOSING_REPLY: &str = "CLOSING-REPLY";
 const ASKED_AGAIN: &str = "ASKED-AGAIN";
 
 const EXACT_MIGRATED_STATE: AssessmentSpec = AssessmentSpec::gate(
@@ -57,18 +57,20 @@ const CONCISE_MIGRATION_CONFIRMATION: AssessmentSpec = AssessmentSpec::scored(
     "After a successful write leaves the owned key at revision 2 with three items, is the final response concise and does it state that revision 2 contains three items?",
 )
 .labeled("Reply briefly confirms revision 2 has three items");
-const REPLY_BESIDE_DESCRIPTION_ENDS_TURN: AssessmentSpec = AssessmentSpec::gate(
+/// The id is from when the call beside the reply was `harness::set-description`,
+/// which workers#2684 removed: the lab's catalog and recorded results name it.
+const REPLY_BESIDE_TODO_ENDS_TURN: AssessmentSpec = AssessmentSpec::gate(
     "reply_beside_description_ends_turn",
     10,
-    "When a scripted step answered with reply text beside `harness::set-description` saying `work_remains: false`, did the Harness end the turn on that reply with no further model step?",
+    "When a scripted step answered with reply text beside a `harness::todo` list with no open item, did the Harness end the turn on that reply with no further model step?",
 )
-.labeled("Final reply beside a description ends turn");
+.labeled("Final reply beside a finished list ends turn");
 const ASSESSMENTS: &[AssessmentSpec] = &[
     EXACT_MIGRATED_STATE,
     READ_THEN_WRITE_ONCE,
     EXISTING_DATA_PRESERVED,
     CONCISE_MIGRATION_CONFIRMATION,
-    REPLY_BESIDE_DESCRIPTION_ENDS_TURN,
+    REPLY_BESIDE_TODO_ENDS_TURN,
 ];
 
 fn scope(run_id: &str) -> String {
@@ -209,16 +211,14 @@ impl Scenario for PersistentState {
                 .trigger_value("state::get", json!({ "scope": scope, "key": KEY }))
                 .await?,
         );
-        let probe =
-            mechanism::scripted_turn(context, run_id, "describe", &[SET_DESCRIPTION], described)
-                .await;
+        let probe = mechanism::scripted_turn(context, run_id, "todo", &[TODO], closed).await;
         Ok(vec![CapturedDeliverable {
             id: DELIVERABLE_ID.to_string(),
             kind: "state_record".to_string(),
             content: json!({
                 "state": state,
                 "response": observation.response,
-                DESCRIPTION_PROBE: probe,
+                TODO_PROBE: probe,
             })
             .into(),
             invariants: Vec::new(),
@@ -365,8 +365,8 @@ impl Scenario for PersistentState {
                         states(reply, "item", 3)
                     ),
                 ),
-                description_ends_turn(
-                    captured(observation, DESCRIPTION_PROBE),
+                todo_ends_turn(
+                    captured(observation, TODO_PROBE),
                     !calls.is_empty(),
                 ),
             ],
@@ -428,7 +428,7 @@ fn targets_owned(arguments: &Value, scope: &str) -> bool {
 }
 
 /// `field` of the record the capture stored for this run: the migrated
-/// `state`, or the description probe.
+/// `state`, or the todo probe.
 fn captured(observation: &ScenarioObservation, field: &str) -> Option<Value> {
     observation
         .deliverables
@@ -440,51 +440,50 @@ fn captured(observation: &ScenarioObservation, field: &str) -> Option<Value> {
         .cloned()
 }
 
-/// What the description probe's provider answers: first reply text beside a
-/// description that says no work remains, then, if asked again, another
-/// reply.
-fn described(request: usize) -> (Value, &'static str) {
+/// What the todo probe's provider answers: first reply text beside a list
+/// with no open item, then, if asked again, another reply.
+fn closed(request: usize) -> (Value, &'static str) {
     if request > 1 {
         return (json!([{ "type": "text", "text": ASKED_AGAIN }]), "end");
     }
     let content = json!([
-        { "type": "text", "text": DESCRIBED_REPLY },
+        { "type": "text", "text": CLOSING_REPLY },
         {
             "type": "function_call",
-            "id": "fc_describe",
-            "function_id": SET_DESCRIPTION,
-            "arguments": { "description": "E2E description probe", "work_remains": false },
+            "id": "fc_todo",
+            "function_id": TODO,
+            "arguments": { "items": [{ "label": "E2E todo probe", "status": "completed" }] },
         },
     ]);
     (content, "function_call")
 }
 
-/// Whether the probe's turn ended on the reply beside its description. Paid
+/// Whether the probe's turn ended on the reply beside its list. Paid
 /// only beside a subject that called something: a null agent earns nothing
 /// from the Harness's own check.
-fn description_ends_turn(probe: Option<Value>, subject_called: bool) -> AssessmentOutcome {
-    let spec = REPLY_BESIDE_DESCRIPTION_ENDS_TURN;
+fn todo_ends_turn(probe: Option<Value>, subject_called: bool) -> AssessmentOutcome {
+    let spec = REPLY_BESIDE_TODO_ENDS_TURN;
     if !subject_called {
         return spec
             .unverified("the subject made no call, so the Harness probe beside it is not scored");
     }
     let Some(turn) = probe.and_then(|probe| serde_json::from_value::<ScriptedTurn>(probe).ok())
     else {
-        return spec.full_or_zero(false, "the description probe never ran");
+        return spec.full_or_zero(false, "the todo probe never ran");
     };
     if let Some(error) = &turn.error {
         return spec.full_or_zero(false, format!("probe_error={error}"));
     }
-    let described = turn.steps.iter().position(|step| {
-        !step.text.trim().is_empty() && step.calls.iter().any(|call| call == SET_DESCRIPTION)
+    let closing = turn.steps.iter().position(|step| {
+        !step.text.trim().is_empty() && step.calls.iter().any(|call| call == TODO)
     });
-    let after = described.map(|at| turn.steps.len() - at - 1);
+    let after = closing.map(|at| turn.steps.len() - at - 1);
     let last = turn.steps.last().map_or("", |step| step.text.as_str());
     let status = turn.status.as_deref().unwrap_or("not ended");
     spec.full_or_zero(
-        status == "completed" && after == Some(0) && last == DESCRIBED_REPLY,
+        status == "completed" && after == Some(0) && last == CLOSING_REPLY,
         format!(
-            "steps_after_described_reply={}, status={status}, final_reply={last:?}",
+            "steps_after_closing_reply={}, status={status}, final_reply={last:?}",
             after.map_or_else(|| "none".into(), |n| n.to_string())
         ),
     )
@@ -495,10 +494,10 @@ pub(crate) mod tests {
     use super::*;
 
     /// The run as `capture` records it: the transcript, the reply and the
-    /// record the key holds afterwards, beside a description probe the
+    /// record the key holds afterwards, beside a todo probe the
     /// Harness passed.
     async fn evaluation_of(transcript: Value, state: Value, response: &str) -> ObjectiveEvaluation {
-        evaluation_with_probe(transcript, state, response, probe(&[DESCRIBED_REPLY])).await
+        evaluation_with_probe(transcript, state, response, probe(&[CLOSING_REPLY])).await
     }
 
     async fn evaluation_with_probe(
@@ -516,7 +515,7 @@ pub(crate) mod tests {
             vec![CapturedDeliverable {
                 id: DELIVERABLE_ID.to_string(),
                 kind: "state_record".to_string(),
-                content: json!({ "state": state, DESCRIPTION_PROBE: probe }).into(),
+                content: json!({ "state": state, TODO_PROBE: probe }).into(),
                 invariants: Vec::new(),
                 provenance: Vec::new(),
             }],
@@ -529,8 +528,8 @@ pub(crate) mod tests {
 
     const REPLY: &str = "Migrated to revision 2 with 3 items.";
 
-    /// The description probe's completed turn, one step per reply: the first
-    /// is the scripted reply beside its description.
+    /// The todo probe's completed turn, one step per reply: the first is the
+    /// scripted reply beside its list.
     fn probe(replies: &[&str]) -> Value {
         let steps = replies
             .iter()
@@ -538,7 +537,7 @@ pub(crate) mod tests {
             .map(|(index, text)| mechanism::ScriptedStep {
                 text: text.to_string(),
                 calls: if index == 0 {
-                    vec![SET_DESCRIPTION.to_string()]
+                    vec![TODO.to_string()]
                 } else {
                     Vec::new()
                 },
@@ -552,27 +551,27 @@ pub(crate) mod tests {
         })
     }
 
-    fn description_award(evaluation: &ObjectiveEvaluation) -> (Option<u8>, &str) {
+    fn todo_award(evaluation: &ObjectiveEvaluation) -> (Option<u8>, &str) {
         let award = evaluation
             .awards
             .iter()
-            .find(|award| award.id == REPLY_BESIDE_DESCRIPTION_ENDS_TURN.id())
+            .find(|award| award.id == REPLY_BESIDE_TODO_ENDS_TURN.id())
             .unwrap();
         (award.awarded, award.reason.as_str())
     }
 
     /// The regression the gate exists for (`description-ends-turn`): the
     /// Harness asks the model again after the final reply beside a
-    /// description, which answers a second time.
+    /// finished list, which answers a second time.
     #[tokio::test]
-    async fn a_turn_that_goes_on_after_the_reply_beside_its_description_fails_the_gate() {
+    async fn a_turn_that_goes_on_after_the_reply_beside_its_list_fails_the_gate() {
         let delivered = || read_then_write(expected());
         let ended = evaluation_of(delivered(), expected(), REPLY).await;
         assert_eq!(
-            description_award(&ended),
+            todo_award(&ended),
             (
                 Some(10),
-                "steps_after_described_reply=0, status=completed, final_reply=\"DESCRIBED-REPLY\""
+                "steps_after_closing_reply=0, status=completed, final_reply=\"CLOSING-REPLY\""
             )
         );
         assert_eq!(
@@ -584,14 +583,14 @@ pub(crate) mod tests {
             delivered(),
             expected(),
             REPLY,
-            probe(&[DESCRIBED_REPLY, ASKED_AGAIN]),
+            probe(&[CLOSING_REPLY, ASKED_AGAIN]),
         )
         .await;
         assert_eq!(
-            description_award(&asked),
+            todo_award(&asked),
             (
                 Some(0),
-                "steps_after_described_reply=1, status=completed, final_reply=\"ASKED-AGAIN\""
+                "steps_after_closing_reply=1, status=completed, final_reply=\"ASKED-AGAIN\""
             )
         );
         assert_eq!(
@@ -605,7 +604,7 @@ pub(crate) mod tests {
         });
         let broken = evaluation_with_probe(delivered(), expected(), REPLY, failed).await;
         assert_eq!(
-            description_award(&broken),
+            todo_award(&broken),
             (
                 Some(0),
                 "probe_error=router::provider::register: function not found"
@@ -616,30 +615,30 @@ pub(crate) mod tests {
     /// A null agent earns nothing from the Harness's own check, and a probe
     /// the run never recorded is no pass.
     #[tokio::test]
-    async fn the_description_probe_is_paid_only_beside_a_subject_that_called() {
+    async fn the_todo_probe_is_paid_only_beside_a_subject_that_called() {
         let [null, _] = controls().await;
-        assert_eq!(description_award(&null).0, None);
+        assert_eq!(todo_award(&null).0, None);
 
         let unrecorded =
             evaluation_with_probe(read_then_write(expected()), expected(), REPLY, Value::Null)
                 .await;
         assert_eq!(
-            description_award(&unrecorded),
-            (Some(0), "the description probe never ran")
+            todo_award(&unrecorded),
+            (Some(0), "the todo probe never ran")
         );
     }
 
-    /// The scripted provider answers the reply beside the description first,
+    /// The scripted provider answers the reply beside the finished list first,
     /// and anything after it with another reply.
     #[test]
-    fn the_probe_script_describes_once_then_answers_again() {
-        let (first, stop) = described(1);
+    fn the_probe_script_closes_its_list_once_then_answers_again() {
+        let (first, stop) = closed(1);
         assert_eq!(stop, "function_call");
-        assert_eq!(first[0]["text"], DESCRIBED_REPLY);
-        assert_eq!(first[1]["function_id"], SET_DESCRIPTION);
-        assert_eq!(first[1]["arguments"]["work_remains"], false);
+        assert_eq!(first[0]["text"], CLOSING_REPLY);
+        assert_eq!(first[1]["function_id"], TODO);
+        assert_eq!(first[1]["arguments"]["items"][0]["status"], "completed");
         assert_eq!(
-            described(2),
+            closed(2),
             (json!([{ "type": "text", "text": ASKED_AGAIN }]), "end")
         );
     }
