@@ -1,6 +1,6 @@
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use crate::plans::store::{
     execution_summary, native_runs, ExecutionSource, PlanExecution, PlanStore, Slot,
@@ -13,6 +13,12 @@ impl PlanStore {
     ) -> Result<(Vec<Value>, std::collections::BTreeMap<String, String>)> {
         let mut values = Vec::new();
         let mut children = std::collections::BTreeMap::new();
+        // Reversed, so the first summary of an id is the one kept.
+        let native_by_id: HashMap<&str, &Value> = native_summaries
+            .iter()
+            .rev()
+            .filter_map(|summary| Some((summary["id"].as_str()?, summary)))
+            .collect();
         for execution in self.executions().await? {
             let parameters = execution.parameters.as_ref();
             let model = parameters.map(|p| p.model.as_str()).unwrap_or_default();
@@ -60,7 +66,7 @@ impl PlanStore {
                 "totals": {"expected_reports": execution.slots.len(), "received_reports": summary["observed"], "missing_reports": execution.slots.len() as u64 - summary["observed"].as_u64().unwrap_or(0),
                     "report_coverage": summary["observed"].as_f64().map(|observed| observed / execution.slots.len().max(1) as f64), "passed_scenarios": summary["passed"], "total_tokens": null, "total_cost_usd": null},
                 "first_failure": execution.error.as_ref().map(|error| json!({"kind": "execution", "message": error}))});
-            project_measurements(&mut value, &execution, native_summaries);
+            project_measurements(&mut value, &execution, &native_by_id);
             values.push(value);
         }
         Ok((values, children))
@@ -223,7 +229,11 @@ fn slot_reports(
     }
 }
 
-fn project_measurements(value: &mut Value, execution: &PlanExecution, native_summaries: &[Value]) {
+fn project_measurements(
+    value: &mut Value,
+    execution: &PlanExecution,
+    native_by_id: &HashMap<&str, &Value>,
+) {
     let Some(cohorts) = execution
         .measurements
         .as_ref()
@@ -248,11 +258,11 @@ fn project_measurements(value: &mut Value, execution: &PlanExecution, native_sum
     let native = execution
         .slots
         .iter()
-        .map(|slot| &slot.execution_id)
+        .map(|slot| slot.execution_id.as_str())
         .filter(|id| !id.is_empty())
         .collect::<BTreeSet<_>>()
         .into_iter()
-        .map(|id| native_summaries.iter().find(|summary| summary["id"] == *id))
+        .map(|id| native_by_id.get(id))
         .collect::<Option<Vec<_>>>();
     for key in [
         "wall_time_seconds",

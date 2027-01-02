@@ -4599,6 +4599,69 @@ esac"#,
     }
 
     #[tokio::test]
+    async fn dashboard_summaries_total_the_first_summary_of_each_run() {
+        let root = tempfile::tempdir().unwrap();
+        let manager = manager(root.path(), Arc::new(FakeRunner::new(root.path().into())));
+        let ids = |range: std::ops::Range<usize>| range.map(|n| format!("run-{n}")).collect();
+        let executions: [(&str, Vec<String>); 5] = [
+            ("plan-many", ids(0..2_000)),
+            // One run for two slots counts once; a slot without a run, never.
+            (
+                "plan-repeated",
+                vec!["run-3".into(), "run-3".into(), String::new()],
+            ),
+            ("plan-missing", vec!["run-1".into(), "run-gone".into()]),
+            // Only a summary whose id is the number 7 could match.
+            ("plan-number", vec!["7".into()]),
+            ("plan-no-runs", vec![String::new()]),
+        ];
+        for (id, runs) in &executions {
+            let slots: Vec<Value> = runs
+                .iter()
+                .map(|run| {
+                    json!({"round": 1, "group_id": "group", "scenario_id": "direct_answer",
+                        "execution_id": run, "request": {}, "state": "completed", "observed": 1,
+                        "completed": 1, "passed": 1, "technical_valid": 1, "eligible": true})
+                })
+                .collect();
+            let execution = serde_json::from_value(json!({
+                "id": id, "idempotency_key": id, "state": "completed", "cancel_requested": false,
+                "started_at": "2026-09-11T00:00:00Z", "updated_at": "2026-09-11T00:00:00Z",
+                "slots": slots, "measurements": {"cohorts": []},
+            }))
+            .unwrap();
+            manager.write_execution(&execution).await.unwrap();
+        }
+        let summary = |id: Value, turns: usize| json!({"id": id, "totals": {"turns": turns}});
+        let mut natives = vec![
+            json!({"totals": {"turns": 1}}),
+            summary(Value::Null, 1),
+            summary(json!(7), 1),
+            summary(json!(""), 1),
+        ];
+        natives.extend((0..2_000).map(|n| summary(json!(format!("run-{n}")), n)));
+        natives.extend((0..2_000).map(|n| summary(json!(format!("run-{n}")), 1_000_000)));
+
+        let (summaries, _) = manager.dashboard_summaries(&natives).await.unwrap();
+        assert_eq!(summaries.len(), executions.len());
+        for (id, runs) in executions {
+            // The linear search the lookup replaced.
+            let found = runs
+                .iter()
+                .filter(|run| !run.is_empty())
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .map(|run| natives.iter().find(|summary| summary["id"] == *run))
+                .collect::<Option<Vec<_>>>();
+            let expected: Option<f64> = found
+                .filter(|runs| !runs.is_empty())
+                .and_then(|runs| runs.iter().map(|run| run["totals"]["turns"].as_f64()).sum());
+            let summary = summaries.iter().find(|value| value["id"] == id).unwrap();
+            assert_eq!(summary["totals"]["turns"], json!(expected), "{id}");
+        }
+    }
+
+    #[tokio::test]
     async fn native_coordination_covers_every_suite_of_the_master_plan() {
         for (suite, expected_slots, expected_submissions) in [
             ("regression", 242, 242),
