@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { pointInvestigation } from '@/components/trends/PointPanel'
 import { betterWhen } from '@/lib/execution-comparison'
 import { overviewMetric } from '@/lib/release-overview'
@@ -63,8 +63,6 @@ import { seriesPoints, trendSeries } from '@/test-fixtures/trends'
 // The fixture's times are UTC−3 (TZ is pinned in vite.config.ts) and its
 // year 2026: dates read without the year against this now.
 const NOW = new Date(2026, 8, 28, 12)
-// `referenceText` takes no now: it reads the clock.
-vi.setSystemTime(NOW)
 const regression = seriesPoints('regression', 'default')
 const at = (points: TrendPoint[], id: string) =>
   points.findIndex((point) => point.execution_id === id)
@@ -404,6 +402,14 @@ describe('measures', () => {
 })
 
 describe('a baseline', () => {
+  // `referenceText` takes no now: it reads the clock.
+  beforeAll(() => {
+    vi.setSystemTime(NOW)
+  })
+  afterAll(() => {
+    vi.useRealTimers()
+  })
+
   const all = seriesPoints('regression')
   const score = trendMetric('score')
   const BASE = at(all, 'github-35821773226-2')
